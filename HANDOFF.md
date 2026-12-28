@@ -12,9 +12,11 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
-The last changes to native code, to scans and to the cleanup after a failed C build were run on `Ubuntu 24 x86_64` only, in Release and with ASan and UBSan. Open are macOS x86_64 and arm64, Linux arm64, the exhaustive campaigns and the whole list of planted defects. The [measurements](benchmarks/results.md) are of that one host too, and macOS needs its own against its own baseline.
+The last changes to native code, to scans and to the cleanup after a failed C build are qualified by the CI runs of the exact commit and by nothing else: the C17 matrix, the exhaustive campaigns with every planted defect on Linux and macOS, and the qualification of Linux arm64. A result for an earlier commit does not count. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
 
-Every planted defect that a run on main had left unnoticed has a test now. Those in files of the macOS linker were tried on files of another linker, so only the campaign on macOS shows that the tests hold for its own.
+Every planted defect that a run on main had left unnoticed has a test now. Those in files of the macOS linker are decided only by the campaign on macOS, as other hosts have files of another linker.
+
+tests/conformance/driver.c failed once on `macOS 15 x86_64` with sanitizers, in a build that has to succeed, and passed there on the next commit. The cause is not known. Its tools have one second, so a slow start would do it. It now prints which build it was and how long it took.
 
 Run the host-relevant local profile during development. The [CI qualification matrix](DEVELOPMENT.md#profiles) covers Release and ASan/UBSan builds. Exhaustive differential campaigns and planted defects run in CI. See the [target reference](docs/internals/targets.md) for the distinction between cross emission and execution.
 

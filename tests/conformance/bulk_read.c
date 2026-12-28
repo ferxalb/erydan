@@ -85,6 +85,22 @@ static void take(void *context, unsigned function, Claim *made) {
   REQUIRE(w);
   REQUIRE(witness_function(w, function, &claim));
   accepted++;
+  /* Nor may it stand for the other one that takes the same: a search is no
+     count, and a comparison of the whole none of a beginning. */
+  IR another = {0};
+  ir_copy(&another, t->ir);
+  static const unsigned char pair[READERS] = {COUNT_BYTE, FIND_BYTE,
+                                              PREFIX_BYTES, EQUAL_BYTES};
+  for (unsigned n = 0; n < another.count; n++)
+    if (another.ins[n].op == pair[(r - readers) ^ 1])
+      another.ins[n].op = pair[r - readers];
+  Witness *swapped = witness_open(&another, &layout);
+  REQUIRE(swapped && !witness_function(swapped, function, &claim));
+  REQUIRE(!strcmp(witness_reason(swapped),
+                  "bytes are not scanned as they must be"));
+  refused++;
+  witness_close(swapped);
+  ir_discard(&another);
   for (size_t k = 0; k < r->size; k++)
     for (unsigned bit = 0; bit < 8; bit++) {
       code[at + k] ^= (unsigned char)(1u << bit);

@@ -400,6 +400,9 @@ static const Forged forged[] = {
     {CHECK, "fn go(k:u64)->u64{if k<@{return k*1152921504606846976} 0}", "15",
      "16", "17"},
     {ENTRY, "fn go(k:u64)->u64{if k!=0{return k-@} 0}", "1", "1", "2"},
+    /* A product of two bounds: 2^32 - 1 times 2^32 + 1 is 2^64 - 1. */
+    {CHECK, "fn go(k:u64)->u64{if k<@{return k*((k>>1)&4294967295)} 0}",
+     "4294967297", "4294967298", "4294967299"},
     /* Bits that a shift may lose. */
     {CHECK, "fn go(k:u64)->u64{let x=cast(u32,k&65535) cast(u64,(x&@u32)<<26)}",
      "62", "63", "64"},

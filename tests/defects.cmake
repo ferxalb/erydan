@@ -42,9 +42,9 @@ set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read turned)
-set(code bulk bulk_read turned spared image reach facts reciprocal forged forged_memory forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(code bulk bulk_read turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
-set(served http network_programs)
+set(served std_edges http network_programs streams_programs access_programs)
 set(netx netx)
 set(wasm wasm command wasm_host wasm_modules) # the last two need an engine
 find_program(NODE node)
@@ -53,7 +53,7 @@ if(NOT NODE)
 endif()
 set(targets context_test whole_test guard_test compose_test hostile_test separate_test flow_test modules_test
   compose_generated generated_tool native_test witness_test forged_test mutant_test driver_test
-  oom_test reach_test forged_memory_test heap_test abi_test reciprocal_test facts_test runtime_test
+  oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
   library_test dylib_test bulk_test bulk_read_test turned_test spared_test image_test http_test network_client netx_test
@@ -739,7 +739,7 @@ plant(${f} "  changed(w, i->arg[0], 0);
 plant(${f} "  returned(w, 0);
   changed(w, i->arg[0], 0);" "  changed(w, i->arg[0], 0);")
 plant(${f} "if (n < 3 || code[0] != 0x45 || code[1] != 0x31)" "if (n < 2 || code[0] != 0x45)")
-plant(${f} "!memcmp(code, table[k].bytes, table[k].size)" "!memcmp(code, table[k].bytes, 3)")
+plant(${f} "!memcmp(code + 2, table[k].bytes + 2, table[k].size - 2)" "!memcmp(code + 2, table[k].bytes + 2, 1)")
 plant(${f} "if (next_event(w).kind != want)" "if ((void)want, next_event(w).kind == E_REFUSED)")
 set(f compiler/backend/check/meaning.c)
 plant(${f} "if (!narrow_fits(w, i->op, i->type, a, b))" "if (false)")

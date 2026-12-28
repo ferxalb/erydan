@@ -389,6 +389,10 @@ if(BUILD_TESTING)
   target_link_libraries(forged_memory_test PRIVATE ery)
   target_include_directories(forged_memory_test PRIVATE compiler)
   add_test(NAME forged_memory COMMAND forged_memory_test)
+  add_executable(forged_claims_test tests/conformance/forged_claims.c)
+  target_link_libraries(forged_claims_test PRIVATE ery)
+  target_include_directories(forged_claims_test PRIVATE compiler)
+  add_test(NAME forged_claims COMMAND forged_claims_test)
   add_executable(forged_streams_test tests/conformance/forged_streams.c)
   target_link_libraries(forged_streams_test PRIVATE ery)
   target_include_directories(forged_streams_test PRIVATE compiler)
@@ -747,6 +751,10 @@ if(BUILD_TESTING)
       -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target} -Dfaults=${faults}
       -P ${PROJECT_SOURCE_DIR}/tests/differential/access.cmake)
     set_tests_properties(access_programs PROPERTIES TIMEOUT 120)
+    add_test(NAME std_edges COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
+      -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target}
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/std_edges.cmake)
+    set_tests_properties(std_edges PROPERTIES TIMEOUT 120)
   endif()
   # The same for sockets.
   add_executable(network_generated tests/differential/network.c)

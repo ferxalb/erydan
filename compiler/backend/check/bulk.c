@@ -178,11 +178,12 @@ unsigned bulk_read_at(const unsigned char *code, size_t n, EventKind *kind) {
                {count_seq, sizeof count_seq, E_COUNT},
                {eq_seq, sizeof eq_seq, E_EQ},
                {prefix_seq, sizeof prefix_seq, E_PREFIX}};
+  /* All of them begin with these two, which are not compared again. */
   if (n < 3 || code[0] != 0x45 || code[1] != 0x31)
     return 0;
   for (unsigned k = 0; k < sizeof table / sizeof *table; k++)
     if (n >= table[k].size && code[2] == table[k].bytes[2] &&
-        !memcmp(code, table[k].bytes, table[k].size)) {
+        !memcmp(code + 2, table[k].bytes + 2, table[k].size - 2)) {
       *kind = table[k].kind;
       return table[k].size;
     }

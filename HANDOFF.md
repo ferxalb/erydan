@@ -10,5 +10,6 @@ Run the host-relevant local profile during development. The [CI qualification ma
 
 ## Release work
 
-- Release archives embed the maintainer’s minisign public key from `tooling/release.pub`. release-package.yml signs with the secret key in the environment `release`. That job has not run yet.
-- Qualify the exact release commit in CI, then build, sign and publish the archives using the [release procedure](DEVELOPMENT.md#publishing-a-release).
+- Release archives embed the maintainer’s minisign public key from `tooling/release.pub`. `release-package.yml` now automates validation (`prepare`), multi-target packaging (`package`), minisign signing plus `SHA256SUMS` and `RELEASE_NOTES.md` generation (`sign`, via `tooling/release_notes.cmake`), and isolated draft-then-publish GitHub Release creation (`publish`, outside the `release` environment with no signing secrets).
+- The GitHub environment `release` (allowing `main` and tags `v[0-9]*.[0-9]*.[0-9]*`) is not yet configured on GitHub. `ERYDAN_MINISIGN_KEY` currently exists as a repository secret rather than inside the `release` environment, and `ERYDAN_MINISIGN_PASSWORD` is not yet set. No release or tag has been published yet.
+- The latest `C17` workflow run on `main` (`da9da72`) failed on Ubuntu (`serve_conc`, `stream_web`) and had a cancelled `macos-15` Release job. Resolve and qualify the exact release commit before running the [release procedure](DEVELOPMENT.md#publishing-a-release).

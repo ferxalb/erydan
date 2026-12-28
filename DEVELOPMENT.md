@@ -49,7 +49,7 @@ The mode `qualification` of the ARM Lab does not plant defects. Its report names
 
 ## Publishing a release
 
-release-package.yml builds the archives and signs them. It uses minisign 0.11 or later (ISC license) from the packages of Ubuntu, which no build and no gate needs. The secret key and its password are secrets of the environment `release`, which only the branch main can use. They are never in the repository.
+release-package.yml validates, builds, signs, documents and publishes each release. It uses minisign 0.11 or later (ISC license) from the packages of Ubuntu, which no build and no gate needs. The secret key and its password are secrets of the environment `release`, which only the branch `main` and release tags `v[0-9]*.[0-9]*.[0-9]*` can use. They are never in the repository.
 
 Once, make the key with a password, keep a copy of it offline, and commit the public half:
 
@@ -57,26 +57,41 @@ Once, make the key with a password, keep a copy of it offline, and commit the pu
 minisign -G -p tooling/release.pub -s ~/.minisign/erydan.key
 ```
 
-Then make the environment and give it both secrets. The last command asks for the password:
+Then make the environment, allow `main` and semver tags, and give it both secrets. The last command asks for the password:
 
 ```sh
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
   gh api --method PUT "repos/$REPO/environments/release" --input -
-gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name=main
+gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name=main -f type=branch
+gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
 gh secret set ERYDAN_MINISIGN_KEY --repo "$REPO" --env release < ~/.minisign/erydan.key
 gh secret set ERYDAN_MINISIGN_PASSWORD --repo "$REPO" --env release
 ```
 
-For each release, after its commit is qualified:
+Before releasing `X.Y.Z`, update `CMakeLists.txt`, `editors/vscode/package.json` and add a non-empty `## vX.Y.Z` section to `CHANGELOG.md`, then qualify the exact commit in CI.
+
+For each release, push the tag (pointing to a commit on `main`) or run the workflow manually from `main`:
 
 ```sh
-gh workflow run release-package.yml --ref main -f version=X.Y.Z    # builds, signs and checks
-gh run download RUN --name signed-X.Y.Z --dir dist
-gh release create vX.Y.Z dist/* --target SHA
+# Option 1: tag push (validates, packages, signs, generates notes and publishes)
+git tag vX.Y.Z SHA
+git push origin vX.Y.Z
+
+# Option 2: manual dispatch (version defaults to CMakeLists.txt; pass -f publish=false for a dry run)
+gh workflow run release-package.yml --ref main -f version=X.Y.Z
 ```
 
-From another branch the workflow builds and does not sign. Without the hosting, `cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake` signs the archives in `dist` on any machine that has the key.
+Manual dispatch also accepts `-f draft=true` to stop at a draft release and `-f require_ci=false` to bypass the non-PR `ci.yml` check on that exact commit. From another branch the workflow builds packages only and neither signs nor publishes.
+
+The workflow runs four separated jobs:
+
+1. `prepare` checks `tooling/public.cmake`, validates version syntax (`driver/release.c`), checks that `CMakeLists.txt`, `editors/vscode/package.json` and `CHANGELOG.md` match, verifies tag ancestry on `main`, refuses existing releases and conflicting tags, and checks for a passing non-PR `ci.yml` run on the exact commit when required.
+2. `package` builds and smoke-tests relocatable archives for `x86_64-macos`, `aarch64-macos` and `x86_64-linux` in a prefix containing spaces.
+3. `sign` runs inside the `release` environment with `contents: read`. It signs the release index and every archive via tooling/release.cmake, deletes the secret key before running the packaged compiler with `erydan update --check --from dist`, then runs tooling/release_notes.cmake to write consolidated `SHA256SUMS` and `RELEASE_NOTES.md`, and uploads `signed-X.Y.Z`.
+4. `publish` runs outside the `release` environment (with no signing secrets) and holds `contents: write` only to publish the GitHub Release. It re-verifies `SHA256SUMS` and every minisign signature against `tooling/release.pub`, creates the release as a draft with all 15 assets and the generated notes, checks the uploaded asset count, and promotes it to the latest non-draft, non-prerelease release.
+
+Without the hosting, `cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake` signs the archives in `dist` on any machine that has the key, and `cmake -Ddir=dist -Dversion=X.Y.Z -Dcommit=SHA -P tooling/release_notes.cmake` writes `SHA256SUMS` and `RELEASE_NOTES.md`.
 
 The version is the one in CMakeLists.txt. tooling/package.cmake refuses another. tooling/release.cmake refuses archives of two versions, an archive that differs from its checksum and a compiler without the keys of tooling/release.pub. It then writes the [index](docs/internals/artifact-format.md#release-index), signs it and each archive, and checks every signature by the public key. The tag has to be `v` and the version, and the release must be marked neither as a draft nor as a pre-release, or `ery update` does not find it. Its files are never exchanged afterwards. A repair is a new version.
 

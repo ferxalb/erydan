@@ -26,7 +26,11 @@
 static void pause_ms(long ms) {
   nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000}, NULL);
 }
+/* The directory has to be the owner's alone, whatever the caller's umask. */
 static int produce(void) {
+  struct stat is;
+  if (stat(".", &is) || (is.st_mode & 0777) != 0700)
+    return 1;
   FILE *f = fopen("program", "w");
   return !f || fputs("built", f) < 0 || fclose(f) ? 1 : 0;
 }
@@ -112,8 +116,12 @@ static double build(const Program *p, const char *how, bool expected) {
   strcpy(level, how);
   unlink("driver-output");
   double start = now();
-  REQUIRE(native(p, MODE_RESULT, "driver-output", level) == expected);
+  const bool built = native(p, MODE_RESULT, "driver-output", level);
   double taken = now() - start;
+  if (built != expected)
+    fprintf(stderr, "%s: %s after %.2f s\n", how, built ? "built" : "refused",
+            taken);
+  REQUIRE(built == expected);
   REQUIRE((access("driver-output", F_OK) == 0) == expected);
   REQUIRE(scratch() == 0);
   return taken;
@@ -260,6 +268,12 @@ static void whole(const Program *p) {
   REQUIRE(!stat("driver-output", &is) && is.st_nlink == 1 &&
           is.st_size == (off_t)image.size && !access("driver-output", X_OK));
   REQUIRE(!publish_program(&image, "driver-output") && scratch() == 0);
+  /* A umask that takes the owner's right to read leaves nothing behind. */
+  unlink("driver-output");
+  const mode_t usual = umask(0400);
+  const bool made = publish_program(&image, "driver-output");
+  umask(usual);
+  REQUIRE(made && scratch() == 0);
 #if WRAPS_WRITE
   shortest = 1;
   unsigned failed = 0;
@@ -294,6 +308,9 @@ int main(int argc, char **argv) {
   REQUIRE(p);
   unlink("survived");
   build(p, "ok", true);
+  const mode_t usual = umask(0400);
+  build(p, "ok", true);
+  umask(usual);
   build(p, "fail", false);
   build(p, "crash", false);
   build(p, "talk", true);

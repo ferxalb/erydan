@@ -124,6 +124,11 @@ static bool scratch_open(Scratch *s, const char *out, const char *unit) {
   strcpy(s->dir + n, ".ery-XXXXXX");
   if (!mkdtemp(s->dir))
     return false;
+  /* The caller's umask may have taken a right that the cleanup needs. */
+  if (chmod(s->dir, 0700)) {
+    rmdir(s->dir);
+    return false;
+  }
   snprintf(s->unit, sizeof s->unit, "%s/%s", s->dir, unit);
   snprintf(s->program, sizeof s->program, "%s/program", s->dir);
   snprintf(s->image, sizeof s->image, "%s/image", s->dir);

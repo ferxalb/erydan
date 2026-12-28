@@ -792,7 +792,7 @@ set(f compiler/backend/native/live.c)
 plant(${f} "mask != (UINT64_C(1) << r) - 1)" "false)")
 plant(${f} "l != 32 - r)" "false)")
 plant(${f} "w->uses[part[n]] != 1 ||" "false ||")
-plant(${f} "if (w->role[s] != ROLE_PLACE || w->last[v] > k + AHEAD)" "if (w->last[v] > k + AHEAD)")
+plant(${f} "if (w->role[s] != ROLE_PLACE || w->last[v] > k + AHEAD)" "if (((void)s, false) || w->last[v] > k + AHEAD)")
 set(f compiler/backend/native/x64/select.c)
 plant(${f} "i->op == WMUL) /* by 1" "false) /* by 1")
 # A round more than a counter of one byte can hold.

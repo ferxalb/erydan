@@ -504,21 +504,42 @@ jobs:
             exit 1
           fi
 
+          # Uploading took time, and publishing makes the tag if there is none, so
+          # look again before a draft is kept or published, and once more after.
+          existing="$(tag_commit)"
+          if [ -n "$existing" ]; then
+            require_prepared_commit "$existing"
+          fi
+
           if [ "$DRAFT" = "true" ]; then
             release_url="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
             echo "## Draft release created: $release_url ($uploaded_count assets)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          # Uploading took time, and publishing makes the tag if there is none, so
-          # look right before and once more after.
-          existing="$(tag_commit)"
-          if [ -n "$existing" ]; then
-            require_prepared_commit "$existing"
-          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
             --draft=false --prerelease=false --latest
-          existing="$(tag_commit)"
-          require_prepared_commit "$existing"
+          # Only a tag that was read and is wrong withdraws the release. One that
+          # cannot be read says nothing about it.
+          existing=""
+          for attempt in 1 2 3 4 5; do
+            if existing="$(tag_commit)" && [ -n "$existing" ]; then break; fi
+            existing=""
+            sleep "$attempt"
+          done
+          if [ -z "$existing" ]; then
+            echo "release $TAG is public, but its tag could not be read: check by hand that it is at $COMMIT_SHA" >&2
+            exit 1
+          fi
+          if [ "$existing" != "$COMMIT_SHA" ]; then
+            echo "tag $TAG moved to $existing while the release built from $COMMIT_SHA was published" >&2
+            if gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true &&
+               [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true" ]; then
+              echo "the release is a draft again: correct the tag, then follow the recovery of a draft in DEVELOPMENT.md" >&2
+            else
+              echo "THE RELEASE IS STILL PUBLIC and could not be withdrawn: withdraw it by hand now" >&2
+            fi
+            exit 1
+          fi
           release_url="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
           echo "## Published release: $release_url ($uploaded_count assets)" >> "$GITHUB_STEP_SUMMARY"

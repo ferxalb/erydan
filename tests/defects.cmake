@@ -33,7 +33,9 @@ if(NOT parts)
   set(part 0)
   set(parts 1)
 endif()
-foreach(entry CMakeLists.txt tooling compiler interpreter include runtime driver tests examples benchmarks schemas)
+# Include the same configure and install inputs as a fresh source build.
+foreach(entry CMakeLists.txt LICENSE README.md cmake tooling compiler interpreter
+    include runtime driver tests examples benchmarks schemas docs editors)
   file(COPY "${root}/${entry}" DESTINATION "${work}/src")
 endforeach()
 set(build "${work}/build")

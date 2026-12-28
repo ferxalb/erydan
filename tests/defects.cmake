@@ -771,13 +771,16 @@ plant(${f} "      return spared(w, i) ||
 set(f compiler/backend/native/native.h)
 plant(${f} "g->block_end - g->block == 1 && g->end - g->first == 1 &&" "g->block_end - g->block == 1 &&")
 plant(${f} "if (i->op != CALL || i->n || w->every_check)" "if (i->op != CALL || i->n)")
-# Rotations, wrapping in 32 bits and narrow shifts without a check. A defect with
-# which the compiler refuses its own tools is seen by the build and is not here.
+# Rotations, wrapping in 32 bits and narrow shifts without a check.
 set(f compiler/backend/check/machine.c)
 plant(${f} "if (!x || !t->node[x].half)" "if (!x)")
 plant(${f} "t_constant(t, (UINT64_C(1) << r) - 1)" "t_constant(t, UINT32_MAX)")
+plant(${f} "return write_operand(w, &d->a, t_extend(t, r, 4, false));" "return write_operand(w, &d->a, r);")
 set(f compiler/backend/check/decode.c)
 plant(${f} "d->a.at == AT_REG && d->a.reg != 4 &&" "d->a.at == AT_REG &&")
+plant(${f} "d->half = halves(b, d);
+    b->bad |= !d->op || !prefixed" "d->half = false;
+    b->bad |= !d->op || !prefixed")
 set(f compiler/backend/check/facts.c)
 plant(${f} "x <= limit >> y;" "x <= limit;")
 set(f compiler/backend/check/meaning.c)
@@ -789,6 +792,12 @@ set(f compiler/backend/native/live.c)
 plant(${f} "mask != (UINT64_C(1) << r) - 1)" "false)")
 plant(${f} "l != 32 - r)" "false)")
 plant(${f} "w->uses[part[n]] != 1 ||" "false ||")
+plant(${f} "if (w->role[s] != ROLE_PLACE || w->last[v] > k + AHEAD)" "if (w->last[v] > k + AHEAD)")
+set(f compiler/backend/native/x64/select.c)
+plant(${f} "i->op == WMUL) /* by 1" "false) /* by 1")
+# A round more than a counter of one byte can hold.
+set(f compiler/backend/native/x64/bulk.c)
+plant(${f} "0xb8, 0x3f, 0x00, 0x00, 0x00," "0xb8, 0x40, 0x00, 0x00, 0x00,")
 # What a tool of the C backend left in its directory.
 set(f driver/posix.c)
 plant(${f} "again |= !unlinkat(dirfd(d), e->d_name, 0);" "again = false;")

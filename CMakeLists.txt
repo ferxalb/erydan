@@ -113,6 +113,13 @@ if(NOT ERYDAN_C_PARTS AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL
 endif()
 add_executable(stage tooling/stage.c)
 target_link_libraries(stage PRIVATE ery)
+# tests/harness.cmake plants defects in the compiler and still needs the parts, to
+# run the suites that say so. It names a stage that was built without one.
+set(ERYDAN_STAGE "" CACHE FILEPATH "Another build of stage that makes the parts, for tests")
+set(maker stage)
+if(ERYDAN_STAGE)
+  set(maker "${ERYDAN_STAGE}")
+endif()
 set(made ${CMAKE_CURRENT_BINARY_DIR}/made)
 file(MAKE_DIRECTORY ${made})
 # erydan_part(FILE.c ROOT [MODULE...]): FILE.c includes what is made of these
@@ -131,7 +138,7 @@ function(erydan_part file root)
     set(how ${out})
   endif()
   add_custom_command(OUTPUT ${out}
-    COMMAND stage ${how} ${sources} DEPENDS stage ${sources} VERBATIM)
+    COMMAND ${maker} ${how} ${sources} DEPENDS ${maker} ${sources} VERBATIM)
   set_source_files_properties(${file} PROPERTIES OBJECT_DEPENDS "${out}"
     INCLUDE_DIRECTORIES "${made};${PROJECT_SOURCE_DIR}/tooling/erydan")
   set(parts ${parts} ${out} PARENT_SCOPE)

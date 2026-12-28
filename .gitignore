@@ -1,0 +1,28 @@
+/target/
+/build*/
+/archive/
+
+# Local tool and editor state
+.claude/
+/CLAUDE.md
+.codex/
+.cursor/
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets, logs and dumps
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.log
+*.dmp
+core.[0-9]*
+
+# Private research notes
+/research/
+/docs/research/
+
+proto/http-bench

@@ -1,0 +1,76 @@
+# Manual packaging workflow for relocatable Erydan release archives.
+# Builds artifacts for macOS x86_64, macOS arm64 and Linux x86_64 without
+# publishing or signing anything. The secret key of releases is on no server: a
+# maintainer signs what this made, see DEVELOPMENT.md.
+name: Package Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version that the compiler has to say
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  package:
+    name: package (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            target: x86_64-macos
+          - os: macos-15
+            target: aarch64-macos
+          - os: ubuntu-24.04
+            target: x86_64-linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cmake
+      - run: cmake -P tooling/public.cmake
+      - name: Require the public key of releases
+        shell: bash
+        run: test -f tooling/release.pub
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 4
+      - name: Package archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -Dbuild=build -Dout=dist -Dtarget="${{ matrix.target }}" \
+            -Dversion="${{ inputs.version }}" \
+            -P tooling/package.cmake
+      - name: Verify install outside source/build tree (with spaces)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          prefix="$tmp/Erydan Preview"
+          archive="dist/erydan-${{ inputs.version }}-${{ matrix.target }}.tar.gz"
+          tar -xzf "$archive" -C "$tmp"
+          extracted="$tmp/erydan-${{ inputs.version }}-${{ matrix.target }}"
+          sh "$extracted/install.sh" --verify-only
+          sh "$extracted/install.sh" --prefix "$prefix"
+          "$prefix/bin/ery" version
+          "$prefix/bin/ery" doctor
+          (
+            cd "$tmp"
+            "$prefix/bin/ery" new smoke_app
+            cd smoke_app
+            "$prefix/bin/ery" check
+            "$prefix/bin/ery" test
+            "$prefix/bin/ery" build --release --backend native --json
+          )
+          sh "$extracted/install.sh" --prefix "$prefix" --uninstall
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: erydan-${{ inputs.version }}-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

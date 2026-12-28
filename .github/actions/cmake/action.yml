@@ -1,0 +1,34 @@
+name: CMake
+description: The pinned CMake release, since the runner images ship one older than the floor.
+runs:
+  using: composite
+  steps:
+    # Fetch the pinned official release, check its digest, then unpack it outside
+    # the checkout.
+    - name: Provision CMake
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)
+            name=cmake-4.5.2-linux-x86_64 bin=bin
+            sum=0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a ;;
+          Linux-ARM64)
+            name=cmake-4.5.2-linux-aarch64 bin=bin
+            sum=293b43e1be5c99147cdbe5eac3b217991df9da70657f45f04bf017d809faf553 ;;
+          macOS-X64 | macOS-ARM64)
+            name=cmake-4.5.2-macos-universal bin=CMake.app/Contents/bin
+            sum=55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778 ;;
+          *) echo "no CMake for $RUNNER_OS $RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        cd "$RUNNER_TEMP"
+        gh release download v4.5.2 --repo Kitware/CMake --pattern "$name.tar.gz"
+        if [ "$RUNNER_OS" = macOS ]; then check="shasum -a 256"; else check=sha256sum; fi
+        echo "$sum *$name.tar.gz" | $check -c -
+        cmake -E tar xf "$name.tar.gz"
+        echo "$RUNNER_TEMP/$name/$bin" >> "$GITHUB_PATH"
+    - name: Confirm CMake
+      shell: bash
+      run: cmake --version | grep -F 'version 4.5.2'

@@ -51,5 +51,5 @@ if(native)
   endif()
 endif()
 
-generated(4000 24)
+generated(4000 2000 24)
 no_leftovers()

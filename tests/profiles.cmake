@@ -105,6 +105,7 @@ set(suites
   resource_native:pr:12:all
   compose_native:pr:8:all
   compose_random:pr:8:all
+  compose_random_1:pr:4:all
   typed_native:pr:8:all
   typed_random:pr:5:all
   typed_programs:pr:6:all

@@ -623,12 +623,15 @@ if(BUILD_TESTING)
     -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
     -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
     -P ${PROJECT_SOURCE_DIR}/tests/differential/compose.cmake)
-  add_test(NAME compose_random COMMAND ${CMAKE_COMMAND} -Dpart=random -Dcli=$<TARGET_FILE:erydan>
-    -Dtool=$<TARGET_FILE:generated_tool> -Dgenerator=$<TARGET_FILE:compose_generated>
-    -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
-    -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
-    -P ${PROJECT_SOURCE_DIR}/tests/differential/compose.cmake)
-  set_tests_properties(compose_native compose_random PROPERTIES TIMEOUT 170)
+  foreach(part random random_1)
+    add_test(NAME compose_${part} COMMAND ${CMAKE_COMMAND} -Dpart=${part}
+      -Dcli=$<TARGET_FILE:erydan>
+      -Dtool=$<TARGET_FILE:generated_tool> -Dgenerator=$<TARGET_FILE:compose_generated>
+      -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
+      -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/compose.cmake)
+  endforeach()
+  set_tests_properties(compose_native compose_random compose_random_1 PROPERTIES TIMEOUT 170)
   add_executable(typed_generated tests/differential/typed.c tests/differential/typed_program.c
     tests/differential/typed_run.c tests/differential/typed_pairs.c)
   target_link_libraries(typed_generated PRIVATE once ery)

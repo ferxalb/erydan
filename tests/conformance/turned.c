@@ -187,10 +187,10 @@ static void bytes(Witness *w, unsigned k, Claim *c, unsigned char *code) {
   for (uint32_t at = 0; at < c->size; at++)
     for (unsigned by = 1; by < 256; by++) {
       code[at] = (unsigned char)(code[at] + by);
-      if (witness_function(w, k, c)) {
+      const bool accepted = witness_function(w, k, c);
+      if (accepted)
         fprintf(stderr, "byte %u of %u is %02x now\n", at, c->size, code[at]);
-        REQUIRE(!"a changed byte is refused");
-      }
+      REQUIRE(!accepted);
       code[at] = (unsigned char)(code[at] - by);
       judged++;
     }

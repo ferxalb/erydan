@@ -194,8 +194,10 @@ plant(${f} "  if (moved_away(p, &b, at))
   Access a = reach" "  Access a = reach")
 # Byte literals.
 set(f compiler/frontend/storage.c)
-plant(${f} "a.root = a.base;" "a.root = a.base;
-  a.lend = true;")
+plant(${f} "a.root = a.base;
+  return" "a.root = a.base;
+  a.lend = true;
+  return")
 plant(${f} "w = literal_byte(p, s, &value);
     if (!cells(p, 1, at) ||" "w = literal_byte(p, s, &value);
     if (")

@@ -47,6 +47,7 @@ set(suites
   witness_1:pr:3:all
   witness_2:pr:3:all
   bulk:fast:3:all
+  bulk_read:fast:3:all
   arm64:fast:2:all
   image:fast:1:all
   macho:fast:1:all
@@ -181,7 +182,7 @@ set(local_suites
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
   guard infer context whole types modules flow driver native modules_native
   direct streams_programs access_programs network_programs ready
-  library_programs tools x64_selection x64_native streams_probe)
+  library_programs tools x64_selection x64_native streams_probe bulk_read)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

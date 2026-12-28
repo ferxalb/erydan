@@ -259,9 +259,9 @@ What the 141 bytes do is trusted like the contract of a routine, and tests follo
 
 * Parameters arrive in `rdi`, `rsi`, `rdx` and `rcx`; the result is returned in `rax`.
 * Each sequence preserves `rbx`, `rbp`, `rsp` and `r12`–`r15`, touches no stack word, and reads strictly within `[ptr, ptr + len)` with zero out-of-bounds vector loads (including tails and page boundaries).
-* SSE2 is the baseline. `FIND_BYTE`, `EQUAL_BYTES` and `PREFIX_BYTES` look at the first 16 bytes alone, so an early answer costs no more, and then at 64 at a time from an address that is a multiple of 16. `COUNT_BYTE` has a branchless scalar tail.
-* Only `FIND_BYTE` and `COUNT_BYTE` have an AVX2 loop, for 8192 bytes or more that remain. Each verifies `CPUID(1)` (`OSXSAVE` and `AVX`), `XGETBV(0)` (OS saves XMM and YMM) and `CPUID(7,0)` (`AVX2`) before it, preserves `rbx` in a register, falls back to SSE2 otherwise, and issues `vzeroupper` after it. The question is asked by each such call, because a program without buffers has no writable state that could hold the answer. The comparisons ask nothing.
-* The sizes are 415, 364, 316 and 322 bytes. `PUT_BYTES` has 164 and uses `rep movsb` from 1024 bytes.
+* SSE2 is the baseline. `FIND_BYTE`, `EQUAL_BYTES` and `PREFIX_BYTES` look at the first 16 bytes alone, so an early answer costs no more, and then at 64 at a time from an address that is a multiple of 16. `COUNT_BYTE` counts 64 at a time in 16 counters of one byte, which it empties after at most 63 rounds, and has a scalar tail of at most 15 bytes.
+* None asks what the processor is, and none has an instruction beyond the baseline. `CPUID` leaves the guest under a hypervisor and costs microseconds there. A program that looks for each line of a large buffer would pay for it at every line, since a program without buffers has no writable state that could hold the answer. What AVX2 would give without that question, less than twice the speed for lengths between about 8 KiB and 1 MiB, does not outweigh it.
+* The sizes are 244, 240, 316 and 322 bytes. `PUT_BYTES` has 164 and uses `rep movsb` from 1024 bytes.
 * Each x86_64 sequence begins with a `0x31` opcode form refused by `check/decode.c` and is accepted by the witness only as a complete exact byte match inside one block. None invalidates existing memory windows or known elements.
 
 ### Short functions

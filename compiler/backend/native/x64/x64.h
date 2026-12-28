@@ -130,8 +130,8 @@ struct Selection {
 /* bulk.c. Fixed byte sequences for PUT_BYTES and bulk read operations. */
 enum {
   BULK_BYTES = 164,
-  BULK_FIND_BYTES = 415,
-  BULK_COUNT_BYTES = 364,
+  BULK_FIND_BYTES = 244,
+  BULK_COUNT_BYTES = 240,
   BULK_EQ_BYTES = 316,
   BULK_PREFIX_BYTES = 322
 };

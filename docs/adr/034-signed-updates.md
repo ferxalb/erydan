@@ -10,7 +10,7 @@ Releases are unsigned archives with checksums beside them. Whoever can exchange 
 
 * **One key of the project, one signed file.** The signature is over an index that names the version, the date, and the size and SHA-256 of the archive for each target. Everything else follows from it, so nothing that is fetched is used before it was compared with something signed.
 * **The keys are part of the compiler.** tooling/release.pub is compiled in. No option, variable or file of the host adds one. Several keys can be there, which is how one follows another.
-* **The secret key is on no server.** Hosted jobs build the archives. A maintainer signs them on their own machine, so neither the hosting nor a workflow can make a release that a compiler accepts.
+* **A hosted job signs.** The maintainer wants no step by hand for a signature. The secret key and its password are secrets of an environment that only the branch main can use, and the job that has them runs nothing that was built while they are there. So whoever controls the hosting, the repository or main can sign a release.
 * **The check is in the driver.** It has SHA-512, BLAKE2b and the Ed25519 check by their standards and needs no library or tool. It cannot sign.
 * **The transport is not trusted.** The `curl` of the system fetches, by https alone. The driver bounds what it reads by itself. The same files can come from a directory.
 * **Only on request.** No other command fetches anything or says that there is a newer release.
@@ -20,6 +20,6 @@ Releases are unsigned archives with checksums beside them. Whoever can exchange 
 ## Consequences
 
 * A build without tooling/release.pub, one that was not installed by install.sh, and one that another user owns do not update.
-* A lost key ends updates for the compilers that know no other. A stolen one signs for them until they are replaced by hand. No revocation reaches an installed compiler.
+* A lost key ends updates for the compilers that know no other. A stolen one, or a hosting account that was taken over, signs for them until they are replaced by hand. No revocation reaches an installed compiler.
 * Whoever controls the network can hide that there is a newer release. The date of the index is shown for that reason.
 * macOS refuses a program that a browser fetched and nobody notarized. `curl` leaves no such mark, so updates are not affected and a first install is when a browser is used.

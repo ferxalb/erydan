@@ -10,5 +10,5 @@ Run the host-relevant local profile during development. The [CI qualification ma
 
 ## Release work
 
-- Release archives embed the maintainer’s minisign public key from `tooling/release.pub`. The signing key stays with the maintainer.
-- Qualify the exact release commit in CI, then build, sign and verify the archives using the [release procedure](DEVELOPMENT.md#publishing-a-release).
+- Release archives embed the maintainer’s minisign public key from `tooling/release.pub`. release-package.yml signs with the secret key in the environment `release`. That job has not run yet.
+- Qualify the exact release commit in CI, then build, sign and publish the archives using the [release procedure](DEVELOPMENT.md#publishing-a-release).

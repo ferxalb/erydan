@@ -3,8 +3,8 @@
 #   cmake -Ddir=dist -P tooling/release.cmake                    # the index alone
 #   cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake   # and signatures
 #
-# It runs on the machine that has the secret key, which minisign reads by itself
-# and asks the password for. Nothing is uploaded.
+# minisign reads the secret key by itself, and its password from the terminal or
+# the standard input. release-package.yml runs this. Nothing is uploaded.
 cmake_minimum_required(VERSION 4.5)
 if(NOT DEFINED dir)
   message(FATAL_ERROR "usage: cmake -Ddir=DIR [-Dkey=SECRET_KEY] -P tooling/release.cmake")

@@ -1,7 +1,7 @@
 # Manual packaging workflow for relocatable Erydan release archives.
-# Builds artifacts for macOS x86_64, macOS arm64 and Linux x86_64 without
-# publishing or signing anything. The secret key of releases is on no server: a
-# maintainer signs what this made, see DEVELOPMENT.md.
+# Builds archives for macOS x86_64, macOS arm64 and Linux x86_64, then signs them
+# with the key in the environment `release`, which only main can use. It gives one
+# artifact that is ready to publish and publishes nothing. See DEVELOPMENT.md.
 name: Package Release
 on:
   workflow_dispatch:
@@ -71,6 +71,69 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: erydan-${{ inputs.version }}-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+  sign:
+    name: sign
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cmake
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends minisign
+      - name: Collect the archives of this run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir parts
+          mkdir dist
+          mv parts/*/* dist/
+          for target in x86_64-macos aarch64-macos x86_64-linux; do
+            test -f "dist/erydan-$VERSION-$target.tar.gz"
+          done
+      # Nothing that was built runs while the key is here.
+      - name: Sign
+        shell: bash
+        env:
+          KEY: ${{ secrets.ERYDAN_MINISIGN_KEY }}
+          PASSWORD: ${{ secrets.ERYDAN_MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY" ] || [ -z "$PASSWORD" ]; then
+            echo "the environment release lacks a secret" >&2
+            exit 1
+          fi
+          umask 077
+          file="$RUNNER_TEMP/release.key"
+          trap 'rm -f "$file"' EXIT
+          printf '%s\n' "$KEY" > "$file"
+          secret="$PASSWORD"
+          unset KEY PASSWORD
+          printf '%s\n' "$secret" | cmake -Ddir=dist -Dkey="$file" -P tooling/release.cmake
+      - name: Check the release with its own compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/check"
+          tar -xzf "dist/erydan-$VERSION-x86_64-linux.tar.gz" -C "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check/erydan-$VERSION-x86_64-linux/bin/erydan" update --check --from dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-${{ inputs.version }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30

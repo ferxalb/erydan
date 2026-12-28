@@ -49,7 +49,7 @@ The mode `qualification` of the ARM Lab does not plant defects. Its report names
 
 ## Publishing a release
 
-Releases are signed on a machine of a maintainer with minisign 0.11 or later, which no build and no gate needs. The secret key is never in the repository, in a secret of the hosting or in a job.
+release-package.yml builds the archives and signs them. It uses minisign 0.11 or later (ISC license) from the packages of Ubuntu, which no build and no gate needs. The secret key and its password are secrets of the environment `release`, which only the branch main can use. They are never in the repository.
 
 Once, make the key with a password, keep a copy of it offline, and commit the public half:
 
@@ -57,16 +57,26 @@ Once, make the key with a password, keep a copy of it offline, and commit the pu
 minisign -G -p tooling/release.pub -s ~/.minisign/erydan.key
 ```
 
+Then make the environment and give it both secrets. The last command asks for the password:
+
+```sh
+REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+  gh api --method PUT "repos/$REPO/environments/release" --input -
+gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name=main
+gh secret set ERYDAN_MINISIGN_KEY --repo "$REPO" --env release < ~/.minisign/erydan.key
+gh secret set ERYDAN_MINISIGN_PASSWORD --repo "$REPO" --env release
+```
+
 For each release, after its commit is qualified:
 
 ```sh
-gh workflow run release-package.yml --ref BRANCH -f version=X.Y.Z    # builds, signs nothing
-gh run download RUN --dir parts                                     # one directory for each target
-mkdir dist && mv parts/*/* dist/
-cmake -Ddir=dist -Dkey="$HOME/.minisign/erydan.key" -P tooling/release.cmake
-ery update --check --from dist                                       # by a compiler that knows the key
+gh workflow run release-package.yml --ref main -f version=X.Y.Z    # builds, signs and checks
+gh run download RUN --name signed-X.Y.Z --dir dist
 gh release create vX.Y.Z dist/* --target SHA
 ```
+
+From another branch the workflow builds and does not sign. Without the hosting, `cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake` signs the archives in `dist` on any machine that has the key.
 
 The version is the one in CMakeLists.txt. tooling/package.cmake refuses another. tooling/release.cmake refuses archives of two versions, an archive that differs from its checksum and a compiler without the keys of tooling/release.pub. It then writes the [index](docs/internals/artifact-format.md#release-index), signs it and each archive, and checks every signature by the public key. The tag has to be `v` and the version, and the release must be marked neither as a draft nor as a pre-release, or `ery update` does not find it. Its files are never exchanged afterwards. A repair is a new version.
 

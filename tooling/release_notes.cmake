@@ -137,6 +137,8 @@ endif()
 string(LENGTH "${needle}" needle_len)
 math(EXPR body_start "${start_pos} + ${needle_len}")
 string(SUBSTRING "${changelog_padded}" "${body_start}" -1 rest)
+# The next heading can follow at once, which leaves this section empty.
+string(PREPEND rest "\n")
 string(FIND "${rest}" "\n## " next_pos)
 if(next_pos EQUAL -1)
   set(notes_body "${rest}")

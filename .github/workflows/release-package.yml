@@ -143,11 +143,11 @@ jobs:
             trusted_ref="true"
           fi
 
-          # Ensure tagged releases come from commits reachable from main.
-          if [ "$EVENT_NAME" = "push" ]; then
+          # Ensure tagged releases come from commits reachable from main, however the run started.
+          if [[ "$REF" == refs/tags/v* ]]; then
             status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)"
             if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
-              echo "tag $tag ($GITHUB_SHA) is not an ancestor of main (compare status: $status)" >&2
+              echo "$REF ($GITHUB_SHA) is not an ancestor of main (compare status: $status)" >&2
               exit 1
             fi
           fi
@@ -454,8 +454,34 @@ jobs:
             )
           done
 
+          # Print the commit of the release tag, or nothing if there is no such tag.
+          # A failed request is an error and never means that the tag is absent.
+          tag_commit() {
+            local found type sha
+            found="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+              --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.type + \" \" + .object.sha")" || return 1
+            [ -n "$found" ] || return 0
+            read -r type sha <<< "$found"
+            while [ "$type" = "tag" ]; do
+              found="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" \
+                --jq '.object.type + " " + .object.sha')" || return 1
+              read -r type sha <<< "$found"
+            done
+            echo "$sha"
+          }
+          require_prepared_commit() {
+            if [ "$1" != "$COMMIT_SHA" ]; then
+              echo "tag $TAG is at '$1', but this release was built from $COMMIT_SHA" >&2
+              exit 1
+            fi
+          }
+
+          # The tag can have been made or moved since `prepare` looked at it.
           target_args=()
-          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+          existing="$(tag_commit)"
+          if [ -n "$existing" ]; then
+            require_prepared_commit "$existing"
+          else
             target_args=(--target "$COMMIT_SHA")
           fi
 
@@ -484,7 +510,15 @@ jobs:
             exit 0
           fi
 
+          # Uploading took time, and publishing makes the tag if there is none, so
+          # look right before and once more after.
+          existing="$(tag_commit)"
+          if [ -n "$existing" ]; then
+            require_prepared_commit "$existing"
+          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
             --draft=false --prerelease=false --latest
+          existing="$(tag_commit)"
+          require_prepared_commit "$existing"
           release_url="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
           echo "## Published release: $release_url ($uploaded_count assets)" >> "$GITHUB_STEP_SUMMARY"

@@ -30,6 +30,7 @@ set(suites
   serve_tls:pr:6:tls
   minisign:fast:3:native
   release:fast:1:native
+  release_notes:fast:1:native
   update:pr:25:native
   installer:pr:15:native
   control:fast:1:all
@@ -172,7 +173,7 @@ endif()
 # Host-relevant local development profile (excludes arm64, Linux-only suites,
 # cross-target checks, exhaustive campaigns and large generated workloads).
 set(local_suites
-  core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release update installer protocol control memory resource compose hostile separate
+  core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release release_notes update installer protocol control memory resource compose hostile separate
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx

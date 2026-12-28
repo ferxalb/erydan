@@ -1,5 +1,30 @@
 # Recorded results
 
+## Scans, rotations and register pressure (0.0.1)
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds, one workload at a time on a fixed processor. The baseline is the revision before these changes, built the same way. Each round runs every build once and the order rotates. The ratio is the median of the paired rounds, new to old. One round goes first and is not counted. Every program gives the same output with both, and that of SHA-256 is that of a system tool. The runs qualify no release and say nothing of macOS.
+
+| Program | Before, ms | After, ms | Ratio | Same build twice |
+| --- | ---: | ---: | ---: | ---: |
+| SHA-256 of 100 MB | 1,419.5 | 609.0 | 0.430 | 1.002 |
+| Lines, words and bytes of 100 MB | 326.1 | 292.4 | 0.907 | 1.019 |
+| Replace a word in 100 MB, a search for each line | 22,940 | 201 | 0.009 | 0.996 |
+| Lines of 100 MB with a word, a search for each line (1 round) | 25,254 | 83 | 0.003 | – |
+| Sort lines | 270.9 | 5.2 | 0.019 | 0.999 |
+| `primes` | 215.8 | 211.1 | 0.979 | 0.996 |
+| `gcd` | 126.1 | 124.2 | 0.984 | 1.002 |
+| `mix`, `collatz`, `scan`, `lend`, `relay` | | | 0.999–1.013 | 0.990–1.001 |
+| `bytes` | 202.1 | 226.4 | 1.120 | 0.997 |
+| `stencil` | 398.2 | 416.7 | 1.048 | 1.006 |
+
+The interval of the line count reaches 1.029. The two slower ones have the same instructions as before in the functions of their loops, which now begin 32 bytes elsewhere in a line of the cache. With functions before them so that both builds have the loop of `bytes` at the same distance into 64 bytes, new to old is 1.004, 1.000, 1.001 and 1.006 at four distances, while the time itself goes from 182 to 226 ms. For `stencil` four placements gave 1.039, 0.994, 0.957 and 0.991.
+
+**The searches** gain by leaving out `CPUID`, which costs microseconds under a hypervisor and was asked at each call with 8,192 bytes or more ahead. On a processor without one the gain is smaller. One `find` whose answer is near went from 12.1 us to 78 ns with 8,300 bytes ahead. Through 1 MiB it takes 17.3 us, where AVX2 without the question takes 12.8 and the old code took 25.2.
+
+**SHA-256 step by step**, each to the one before: values spilled by how rarely they are touched for their length 0.751, narrow shifts without a check 0.923, `ror` 0.799, sums in 32 bits 0.797. For the count of lines: flags that are still set 0.941, results stored at once 0.935. Other programs moved by less than 3 % at each step, but for `bytes` as above and the sort, which the first step made 5 % faster.
+
+**Compiler.** New to old for programs of 2, 20 and 120 modules: 1.033, 1.015 and 1.008, where the same build twice gives 1.014, 1.016 and 0.984. Peak memory is within 0.2 % and the files have the same size. The witness takes 270 us of 841 for SHA-256, before 280 of 872, and is within 3 % for five others. The file of the SHA-256 program went from 11,528 to 10,456 bytes, and its spilled values from 52 to 12.
+
 ## Native Memory and Server Performance (0.15.2)
 
 Host and target: `macOS 26 x86_64`, native execution, Release builds (`-O3` for the runtime of `std::netx` that a server is linked with), one workload at a time. The baseline is unchanged 0.15.1, built in the same way from its commit. C++ is `clang++ -O3`, `-std=c++20` for `bytes_cpp.cpp` and `-std=c++17` for `api_cpp.cpp`. Short local runs; they qualify no release. Rates are decimal, 1 GB/s = 10^9 bytes in a second.

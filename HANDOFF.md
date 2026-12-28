@@ -4,7 +4,17 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Native performance
+
+- `bytes` and `stencil` are the kernels where C is clearly ahead. In `bytes` it is the branches of the loop and where the code lies: the same instructions differ by a quarter between placements. Aligning functions needs a change of the object format and of the witness.
+- Rotations, sums that wrap in 32 bits and branches on flags that are still set are done for x86_64 only. For arm64 the code of a program changes only by the choice of what is spilled, narrow shifts without a check, and stored values.
+- A program of about 92,000 lines exceeds the 30 seconds that the C compiler gets, as [documented](docs/internals/backend.md#driver). It is one translation unit. Dividing it is not done.
+
 ## Verification
+
+The last changes to native code, to scans and to the cleanup after a failed C build were run on `Ubuntu 24 x86_64` only, in Release and with ASan and UBSan. Open are macOS x86_64 and arm64, Linux arm64, the exhaustive campaigns and the whole list of planted defects. The [measurements](benchmarks/results.md) are of that one host too, and macOS needs its own against its own baseline.
+
+Three planted defects in the library are noticed by no suite, so the campaign of planted defects fails until there are tests for them: the comparison of lengths in `equals_ascii_ci`, the one in `starts_with_ascii_ci` (both compiler/std/text.ery), and the mask of the count in `outcome` (compiler/std/fs.ery).
 
 Run the host-relevant local profile during development. The [CI qualification matrix](DEVELOPMENT.md#profiles) covers Release and ASan/UBSan builds. Exhaustive differential campaigns and planted defects run in CI. See the [target reference](docs/internals/targets.md) for the distinction between cross emission and execution.
 

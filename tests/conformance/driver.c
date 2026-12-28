@@ -45,6 +45,16 @@ static bool litter(void) {
   }
   return !symlink("../kept-outside", "ccLink.s");
 }
+/* What another user can do who may write where the output goes: the name of the
+   scratch directory leads elsewhere before it is cleaned. */
+static bool swapped(void) {
+  char here[4096], up[4100];
+  const char *name = getcwd(here, sizeof here) ? strrchr(here, '/') : NULL;
+  if (!name)
+    return false;
+  snprintf(up, sizeof up, "..%s", name);
+  return !rename(up, "../moved") && !symlink("victim", up);
+}
 /* Runs as the compiler, in the driver's private scratch directory. */
 static int compiler(const char *how) {
   if (!strcmp(how, "ok"))
@@ -53,6 +63,8 @@ static int compiler(const char *how) {
     return !litter() || produce();
   if (!strcmp(how, "litter crash"))
     return litter() ? raise(SIGKILL) : 1;
+  if (!strcmp(how, "swap"))
+    return litter() && swapped() ? 1 : raise(SIGKILL);
   if (!strcmp(how, "litter hang")) {
     if (litter())
       pause_ms(30000);
@@ -109,6 +121,24 @@ static unsigned scratch(void) {
     found += !strncmp(e->d_name, ".ery-", 5);
   REQUIRE(!closedir(d));
   return found;
+}
+/* The cleanup takes the files of the directory that was made, wherever its name
+   leads by then, and none of another. */
+static void swap(const Program *p) {
+  char how[] = "swap";
+  REQUIRE(!mkdir("victim", 0700));
+  FILE *f = fopen("victim/kept", "w");
+  REQUIRE(f && !fclose(f));
+  REQUIRE(!native(p, MODE_RESULT, "driver-output", how));
+  REQUIRE(!access("victim/kept", F_OK));
+  REQUIRE(!rmdir("moved")); /* so it is empty */
+  REQUIRE(!unlink("victim/kept") && !rmdir("victim"));
+  DIR *d = opendir(".");
+  REQUIRE(d);
+  for (struct dirent *e = readdir(d); e; e = readdir(d))
+    if (!strncmp(e->d_name, ".ery-", 5))
+      REQUIRE(!unlink(e->d_name)); /* the link */
+  REQUIRE(!closedir(d) && !scratch());
 }
 static double build(const Program *p, const char *how, bool expected) {
   char level[16];
@@ -323,6 +353,7 @@ int main(int argc, char **argv) {
   build(p, "litter crash", false);
   build(p, "litter hang", false);
   REQUIRE(!access("kept-outside", F_OK) && !unlink("kept-outside"));
+  swap(p);
   /* A descendant that stays behind does not hold the result back. */
   REQUIRE(build(p, "stray", true) < .9);
   double taken = build(p, "hang", false);

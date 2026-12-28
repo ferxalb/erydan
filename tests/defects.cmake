@@ -801,7 +801,8 @@ plant(${f} "0xb8, 0x3f, 0x00, 0x00, 0x00," "0xb8, 0x40, 0x00, 0x00, 0x00,")
 # What a tool of the C backend left in its directory.
 set(f driver/posix.c)
 plant(${f} "again |= !unlinkat(dirfd(d), e->d_name, 0);" "again = false;")
-plant(${f} "if (chmod(s->dir, 0700)) {" "if (false) {")
+plant(${f} "umask(0077)" "umask(0); umask(usual)")
+plant(${f} "DIR *d = fdopendir(s->at);" "DIR *d = opendir(s->dir);")
 # Files that no linker made.
 set(f compiler/backend/check/object.c)
 plant(${f} "get(&f, fields[k].at, fields[k].bytes) != fields[k].is" "get(&f, fields[k].at, 1) != (fields[k].is & 255)")

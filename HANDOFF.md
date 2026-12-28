@@ -12,7 +12,7 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
-The last changes to native code, to scans and to the cleanup after a failed C build are qualified by the CI runs of the exact commit and by nothing else: the C17 matrix, the exhaustive campaigns with every planted defect on Linux and macOS, and the qualification of Linux arm64. A result for an earlier commit does not count. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
+The last changes to native code, to scans and to the cleanup after a failed C build are qualified by the CI runs of the exact commit and by nothing else: the full C17 matrix, the exhaustive campaigns with every planted defect on Linux and macOS, and the ARM Lab in the mode `qualification` on macOS arm64 and on Linux arm64, where programs are built through C. A result for an earlier commit does not count, so each of these is open until it has passed on the commit to be released. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
 
 Every planted defect that a run on main had left unnoticed has a test now. Those in files of the macOS linker are decided only by the campaign on macOS, as other hosts have files of another linker.
 

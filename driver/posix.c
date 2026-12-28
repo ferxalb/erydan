@@ -111,8 +111,10 @@ static bool tool(const char *dir, char **args) {
   return await(child, wake);
 }
 /* A private directory beside the output, on the same file system so that a link
-   can publish the result, and the files that a build makes in it. */
+   can publish the result, and the files that a build makes in it. `at` is the
+   directory itself, whatever its name leads to later. */
 typedef struct {
+  int at;
   char dir[4096], unit[4120], program[4120], image[4120];
 } Scratch;
 static bool scratch_open(Scratch *s, const char *out, const char *unit) {
@@ -122,10 +124,18 @@ static bool scratch_open(Scratch *s, const char *out, const char *unit) {
     return false;
   memcpy(s->dir, out, n);
   strcpy(s->dir + n, ".ery-XXXXXX");
-  if (!mkdtemp(s->dir))
+  /* The caller's umask may take a right that the cleanup needs. */
+  const mode_t usual = umask(0077);
+  const bool made = mkdtemp(s->dir) != NULL;
+  umask(usual);
+  if (!made)
     return false;
-  /* The caller's umask may have taken a right that the cleanup needs. */
-  if (chmod(s->dir, 0700)) {
+  /* Another user who may write there can put something else in its place. */
+  struct stat is;
+  s->at = open(s->dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (s->at < 0 || fstat(s->at, &is) || is.st_uid != geteuid()) {
+    if (s->at >= 0)
+      close(s->at);
     rmdir(s->dir);
     return false;
   }
@@ -137,7 +147,7 @@ static bool scratch_open(Scratch *s, const char *out, const char *unit) {
 /* Takes away every file and link in it, those that a tool made for itself and
    left behind among them, and then the directory. No link is followed. */
 static void scratch_close(const Scratch *s) {
-  DIR *d = opendir(s->dir);
+  DIR *d = fdopendir(s->at);
   /* A directory that changes while it is read may pass over a name. */
   bool again = d != NULL;
   for (unsigned round = 0; again && round < 8; round++, rewinddir(d)) {
@@ -148,6 +158,8 @@ static void scratch_close(const Scratch *s) {
   }
   if (d)
     closedir(d);
+  else
+    close(s->at);
   rmdir(s->dir);
 }
 static bool copy_exec_if_ok(const char *candidate, char out[4096]) {

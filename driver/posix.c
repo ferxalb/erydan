@@ -3,6 +3,7 @@
 #endif
 #define _POSIX_C_SOURCE 200809L
 #include "build.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -58,11 +59,20 @@ static bool await(pid_t child, int wake) {
       pause = pause < 5000000 ? pause * 2 : 10000000;
     }
   } while (milliseconds() < deadline);
-  if (wake >= 0)
-    close(wake);
   kill(-child, SIGKILL);
   kill(child, SIGKILL);
   while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+  }
+  /* Its descendants got the signal too, but one that is just making a file ends
+     only after that. The last to end closes the pipe. */
+  if (wake >= 0) {
+    char unused[64];
+    struct pollfd ready = {wake, POLLIN, 0};
+    for (deadline = milliseconds() + 1000;
+         milliseconds() < deadline &&
+         (poll(&ready, 1, 10) <= 0 || read(wake, unused, sizeof unused) > 0);) {
+    }
+    close(wake);
   }
   return false;
 }
@@ -119,10 +129,20 @@ static bool scratch_open(Scratch *s, const char *out, const char *unit) {
   snprintf(s->image, sizeof s->image, "%s/image", s->dir);
   return true;
 }
+/* Takes away every file and link in it, those that a tool made for itself and
+   left behind among them, and then the directory. No link is followed. */
 static void scratch_close(const Scratch *s) {
-  unlink(s->unit);
-  unlink(s->program);
-  unlink(s->image);
+  DIR *d = opendir(s->dir);
+  /* A directory that changes while it is read may pass over a name. */
+  bool again = d != NULL;
+  for (unsigned round = 0; again && round < 8; round++, rewinddir(d)) {
+    again = false;
+    for (struct dirent *e = readdir(d); e; e = readdir(d))
+      if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
+        again |= !unlinkat(dirfd(d), e->d_name, 0);
+  }
+  if (d)
+    closedir(d);
   rmdir(s->dir);
 }
 static bool copy_exec_if_ok(const char *candidate, char out[4096]) {

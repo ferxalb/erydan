@@ -30,10 +30,30 @@ static int produce(void) {
   FILE *f = fopen("program", "w");
   return !f || fputs("built", f) < 0 || fclose(f) ? 1 : 0;
 }
+/* A compiler puts files of its own beside its output, under names that the
+   driver does not know, and leaves them if it is killed. */
+static bool litter(void) {
+  static const char *const names[] = {"ccA1b2C3.s", "unit-4d5e6f.o", ".hidden"};
+  for (unsigned k = 0; k < sizeof names / sizeof *names; k++) {
+    FILE *f = fopen(names[k], "w");
+    if (!f || fputs("half", f) < 0 || fclose(f))
+      return false;
+  }
+  return !symlink("../kept-outside", "ccLink.s");
+}
 /* Runs as the compiler, in the driver's private scratch directory. */
 static int compiler(const char *how) {
   if (!strcmp(how, "ok"))
     return produce();
+  if (!strcmp(how, "litter"))
+    return !litter() || produce();
+  if (!strcmp(how, "litter crash"))
+    return litter() ? raise(SIGKILL) : 1;
+  if (!strcmp(how, "litter hang")) {
+    if (litter())
+      pause_ms(30000);
+    return 1;
+  }
   if (!strcmp(how, "fail"))
     return 1;
   if (!strcmp(how, "crash"))
@@ -278,6 +298,14 @@ int main(int argc, char **argv) {
   build(p, "crash", false);
   build(p, "talk", true);
   build(p, "closed", true);
+  /* Nothing of the tool's own stays, whether it finished, crashed or was
+     stopped, and what a link among it leads to is not touched. */
+  FILE *outside = fopen("kept-outside", "w");
+  REQUIRE(outside && !fclose(outside));
+  build(p, "litter", true);
+  build(p, "litter crash", false);
+  build(p, "litter hang", false);
+  REQUIRE(!access("kept-outside", F_OK) && !unlink("kept-outside"));
   /* A descendant that stays behind does not hold the result back. */
   REQUIRE(build(p, "stray", true) < .9);
   double taken = build(p, "hang", false);

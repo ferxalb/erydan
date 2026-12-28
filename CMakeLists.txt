@@ -931,7 +931,7 @@ endif()
 if(BUILD_TESTING AND UNIX AND NOT CMAKE_CROSSCOMPILING)
   find_program(node_for_projects node)
   add_test(NAME project COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
-    -Droot=${PROJECT_SOURCE_DIR} -Dbuild=${PROJECT_BINARY_DIR} -Dcompiles=${native}
+    -Droot=${PROJECT_SOURCE_DIR} -Dbuild=${PROJECT_BINARY_DIR} -Dcompiles=${native} -Ddirect=${links}
     -Dnode=$<$<BOOL:${node_for_projects}>:${node_for_projects}>
     -P ${PROJECT_SOURCE_DIR}/tests/differential/project.cmake)
   set_tests_properties(project PROPERTIES TIMEOUT 170)

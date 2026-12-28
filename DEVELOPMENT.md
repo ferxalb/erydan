@@ -23,7 +23,7 @@ On the web: the repository, **Actions**, **ARM Lab**, **Run workflow**, then the
 | `platform` | `macos-15` (default), `macos-26`, `ubuntu-24.04-arm`, `all` |
 | `mode` | `smoke` (default), `native`, `simd`, `memory`, `network`, `interop`, `wasm`, `benchmark`, `qualification` |
 
-Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind and runs the suites of the mode. `memory` and `qualification` also build with ASan and UBSan. `benchmark` and `qualification` measure the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`.
+Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind and runs the suites of the mode. `memory` and `qualification` also build with ASan and UBSan, optimized as in ci.yml. `benchmark` and `qualification` measure the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`.
 
 **Read the results with the target in mind.** On macOS a run also makes a static, an object and a dynamic library and calls them from C, counts the vector instructions in a program that it ran, and serves examples/backend/api.ery over HTTP and HTTPS, with a certificate made for that run. `simd`, `benchmark` and `qualification` compare the operations on bytes with clang++. On Linux ARM64 it refuses every program with E503, so nothing there is evidence of native execution. The report says `unsupported` for these, never `passed`.
 

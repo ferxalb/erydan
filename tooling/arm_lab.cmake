@@ -249,11 +249,8 @@ endif()
 set(built FALSE)
 set(sanitized FALSE)
 function(build dir sanitize log result)
-  set(type Release)
-  if(sanitize)
-    set(type Debug)
-  endif()
-  step(${log} 300 ok "${CMAKE_COMMAND}" -S "${root}" -B "${dir}" -DCMAKE_BUILD_TYPE=${type}
+  # Optimized with sanitizers too, as in ci.yml: the limits of the suites are for that.
+  step(${log} 300 ok "${CMAKE_COMMAND}" -S "${root}" -B "${dir}" -DCMAKE_BUILD_TYPE=Release
     -DSANITIZE=${sanitize})
   if(ok)
     set(only "")

@@ -138,8 +138,13 @@ static void start_server(const char *erydan, int *out_fd, int *err_fd,
   pid_t builder = fork();
   REQUIRE(builder >= 0);
   if (!builder) {
+#if defined(__APPLE__)
     execl(erydan, erydan, "build", app_path, "--edition", "2026", "--host",
           "--app", "--allow-net", "--out", bin_path, (char *)NULL);
+#else
+    execl(erydan, erydan, "build", app_path, "--edition", "2026", "--backend",
+          "c", "--app", "--allow-net", "--out", bin_path, (char *)NULL);
+#endif
     _exit(127);
   }
   int bst = 0;

@@ -50,7 +50,7 @@ static const Kept kept[] = {
      "fn go(k:u64)->u64{(((k&3)-8446744073709551614)+8446744073709551614)*3}"},
     /* A divisor above a large constant, and a shift that always traps. */
     {0, 0, 0, 0, "fn go(k:u64)->u64{k/(9223372036854775808+(k&1))}"},
-    {1, 0, 3, 0,
+    {1, 0, 4, 0,
      "fn go(k:u64)->u64{let a=(0<<3)+(9223372036854775808>>2) let b=k>>a "
      "a*4+b}"},
     /* A constant too large to be at a distance from 0, and a bound below it. */
@@ -166,6 +166,39 @@ static const Kept kept[] = {
     {0, 0, 0, 0,
      "fn go(k:u64)->u64{let x=cast(i8,cast(u8,k&127)) if x<100i8{return "
      "cast(u64,x+28i8)} 0}"},
+    /* A narrow shift that loses no bit: of a masked value, of one below a
+       bound and of one from a shorter type, each beside the first that may. */
+    {1, 0, 0, 0,
+     "fn go(k:u64)->u64{let x=cast(u32,k&4294967295) cast(u64,(x&63u32)<<26)}"},
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u32,k&4294967295) cast(u64,(x&64u32)<<26)}"},
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u32,k&4294967295) cast(u64,(x&63u32)<<27)}"},
+    {1, 0, 0, 0,
+     "fn go(k:u64)->u64{let x=cast(u8,k&255) cast(u64,(x&1u8)<<7)}"},
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u8,k&255) cast(u64,(x&2u8)<<7)}"},
+    {1, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u16,k&65535) if x<256u16{return "
+     "cast(u64,x<<8)} cast(u64,x<<1)}"},
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u16,k&65535) if x<=256u16{return "
+     "cast(u64,x<<8)} 0}"},
+    {1, 0, 2, 0,
+     "fn go(k:u64)->u64{let x=cast(u8,k&255) "
+     "cast(u64,cast(u32,x)<<24)+cast(u64,(cast(u32,x)<<25)>>1)}"},
+    /* Not with a sign, not in 64 bits and not by a distance that is not known.
+     */
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(i32,k&1023) cast(u64,(x&3i32)<<4)}"},
+    {0, 0, 1, 0, "fn go(k:u64)->u64{(k&3)<<4}"},
+    /* A distance that would be below 0, or is as long as the type, always
+       traps. */
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u32,k&4294967295) "
+     "cast(u64,(x&1u32)<<(3-5))}"},
+    {0, 0, 1, 0,
+     "fn go(k:u64)->u64{let x=cast(u32,k&4294967295) cast(u64,(x&1u32)<<32)}"},
     /* Storage without elements. */
     {0, 0, 4, 2,
      "fn go(k:u64)->u64{let a=array(0) let mut t=0 let mut i=0 while "
@@ -226,6 +259,7 @@ static unsigned may_omit(const Inst *i) {
     return OMIT_FIRST | OMIT_ACCESS;
   case SLICE:
   case BORROW:
+  case SHL:
     return OMIT_FIRST | OMIT_SECOND;
   case SET:
   case ADD:
@@ -233,7 +267,6 @@ static unsigned may_omit(const Inst *i) {
   case MUL:
   case DIV:
   case REM:
-  case SHL:
   case SHR:
     return OMIT_FIRST;
   default:
@@ -367,6 +400,13 @@ static const Forged forged[] = {
     {CHECK, "fn go(k:u64)->u64{if k<@{return k*1152921504606846976} 0}", "15",
      "16", "17"},
     {ENTRY, "fn go(k:u64)->u64{if k!=0{return k-@} 0}", "1", "1", "2"},
+    /* Bits that a shift may lose. */
+    {CHECK, "fn go(k:u64)->u64{let x=cast(u32,k&65535) cast(u64,(x&@u32)<<26)}",
+     "62", "63", "64"},
+    {CHECK, "fn go(k:u64)->u64{let x=cast(u32,k&65535) cast(u64,(x&63u32)<<@)}",
+     "25", "26", "27"},
+    {CHECK, "fn go(k:u64)->u64{let x=cast(u8,k&255) cast(u64,cast(u32,x)<<@)}",
+     "23", "24", "25"},
     /* A divisor that may be 0. */
     {CHECK, "fn go(k:u64)->u64{if k>=@{return 100/k} 0}", "2", "1", "0"},
     /* Loops whose first value is wrong, */

@@ -41,8 +41,8 @@ endforeach()
 set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Release)
-set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read)
-set(code bulk bulk_read spared image reach facts reciprocal forged forged_memory forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read turned)
+set(code bulk bulk_read turned spared image reach facts reciprocal forged forged_memory forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served http network_programs)
 set(netx netx)
@@ -56,7 +56,7 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test spared_test image_test http_test network_client netx_test
+  library_test dylib_test bulk_test bulk_read_test turned_test spared_test image_test http_test network_client netx_test
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline) # they take a second or two
 list(APPEND targets macho_test darwin_test arm64_test inline_test)
@@ -746,8 +746,6 @@ plant(${f} "if (!narrow_fits(w, i->op, i->type, a, b))" "if (false)")
 set(f compiler/backend/native/x64/bulk.c)
 plant(${f} "0x0f, 0x82, 0x90," "0x0f, 0x86, 0x90,")
 plant(${f} "0xf3, 0xa4," "0xf3, 0xa5,")
-# A round more than a counter of one byte can hold.
-plant(${f} "0xb8, 0x3f, 0x00, 0x00, 0x00," "0xb8, 0x40, 0x00, 0x00, 0x00,")
 set(f compiler/backend/native/facts.c)
 plant(${f} "  case PUT_BYTES:
 " "")
@@ -773,6 +771,27 @@ plant(${f} "      return spared(w, i) ||
 set(f compiler/backend/native/native.h)
 plant(${f} "g->block_end - g->block == 1 && g->end - g->first == 1 &&" "g->block_end - g->block == 1 &&")
 plant(${f} "if (i->op != CALL || i->n || w->every_check)" "if (i->op != CALL || i->n)")
+# Rotations, wrapping in 32 bits and narrow shifts without a check. A defect with
+# which the compiler refuses its own tools is seen by the build and is not here.
+set(f compiler/backend/check/machine.c)
+plant(${f} "if (!x || !t->node[x].half)" "if (!x)")
+plant(${f} "t_constant(t, (UINT64_C(1) << r) - 1)" "t_constant(t, UINT32_MAX)")
+set(f compiler/backend/check/decode.c)
+plant(${f} "d->a.at == AT_REG && d->a.reg != 4 &&" "d->a.at == AT_REG &&")
+set(f compiler/backend/check/facts.c)
+plant(${f} "x <= limit >> y;" "x <= limit;")
+set(f compiler/backend/check/meaning.c)
+plant(${f} "8 * type_bytes(from->elem) <= bits - by" "8 * type_bytes(from->elem) <= bits")
+plant(${f} "t->node[a].half |= i->type == U32;" "t->node[a].half = true;")
+set(f compiler/backend/native/facts.c)
+plant(${f} "type_mask(i->type) >> n.add" "type_mask(i->type)")
+set(f compiler/backend/native/live.c)
+plant(${f} "mask != (UINT64_C(1) << r) - 1)" "false)")
+plant(${f} "l != 32 - r)" "false)")
+plant(${f} "w->uses[part[n]] != 1 ||" "false ||")
+# What a tool of the C backend left in its directory.
+set(f driver/posix.c)
+plant(${f} "again |= !unlinkat(dirfd(d), e->d_name, 0);" "again = false;")
 # Files that no linker made.
 set(f compiler/backend/check/object.c)
 plant(${f} "get(&f, fields[k].at, fields[k].bytes) != fields[k].is" "get(&f, fields[k].at, 1) != (fields[k].is & 255)")

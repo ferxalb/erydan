@@ -61,9 +61,9 @@ static void place(Scan *s, uint32_t v) {
       take(s, v, r->kept[k]);
       return;
     }
-  /* The cheapest to keep in the frame, this one included: prefer keeping
-     higher loop-weighted values in registers, breaking ties by longer span so
-     short-lived temporaries do not evict active loop variables. */
+  /* The cheapest to keep in the frame, this one included: the one touched least
+     for the time it holds a register. A value that is only touched often
+     because it lives long would otherwise keep out many short ones. */
   uint32_t least = v;
   unsigned from = MACHINE;
   for (unsigned reg = 0; reg < MACHINE; reg++) {
@@ -72,8 +72,7 @@ static void place(Scan *s, uint32_t v) {
       continue;
     uint64_t a = w->to[u] - w->from[u] + UINT64_C(1),
              b = w->to[least] - w->from[least] + UINT64_C(1);
-    if (w->weight[u] < w->weight[least] ||
-        (w->weight[u] == w->weight[least] && a > b)) {
+    if (w->weight[u] * b < w->weight[least] * a) {
       least = u;
       from = reg;
     }

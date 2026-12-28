@@ -308,7 +308,8 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   }
   Work w = {.p = made ? made : p,
             .layout = &layout,
-            .stateful = root || allocates(p)};
+            .stateful = root || allocates(p),
+            .turns = !arm64};
   Code c = {0};
   void *space = workspace(&w);
   Selection *s = selection_open(&w, arm64);

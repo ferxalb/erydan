@@ -177,6 +177,91 @@ static void offset_block(Work *w, const Block *b) {
       w->last[of] = NOWHERE;
   }
 }
+/* Whether two registers are the same value: one, or two reads of a slot with no
+   write between them. Only a few instructions are looked at. */
+static bool same_value(const Work *w, unsigned a, unsigned b) {
+  enum { APART = 16 };
+  const Inst *i = &w->p->ins[a], *j = &w->p->ins[b];
+  if (a == b)
+    return true;
+  if (i->op != LOAD || j->op != LOAD || i->target != j->target ||
+      i->type != j->type || (a > b ? a - b : b - a) > APART)
+    return false;
+  for (unsigned k = (a < b ? a : b) + 1; k < (a < b ? b : a); k++)
+    if (w->p->ins[k].op == STORE && w->p->ins[k].target == i->target)
+      return false;
+  return w->home[value_of(w, a)] == w->home[value_of(w, b)];
+}
+/* The number of bits by which instruction k, x >> r | (x & (2^r - 1)) << (32 -
+   r) in either order, turns a value of 32 bits to the right, or 0. The parts
+   have to be of its block and of no other use. That no bit is lost to the shift
+   is known, so it has no check. `x` is the value that turns, and `also` the one
+   that the second part reads, the same or a second read of its slot. */
+static unsigned rotation(const Work *w, const Block *b, unsigned k, uint32_t *x,
+                         uint32_t *also) {
+  const Inst *i = &w->p->ins[k];
+  if (i->op != BOR || i->type != U32)
+    return 0;
+  const bool turned = w->p->ins[i->arg[0]].op == SHL;
+  const unsigned right = i->arg[turned], left = i->arg[!turned];
+  if (right < b->first || left < b->first)
+    return 0;
+  const Inst *low = &w->p->ins[right], *high = &w->p->ins[left];
+  uint64_t r, l, mask;
+  if (low->op != SHR || high->op != SHL || !leaves(w, left, OMIT_SECOND) ||
+      high->arg[0] < b->first || w->p->ins[high->arg[0]].op != BAND ||
+      !constant_value(w, low->arg[1], &r) || !r || r > 31 ||
+      !constant_value(w, high->arg[1], &l) || l != 32 - r)
+    return 0;
+  const Inst *cut = &w->p->ins[high->arg[0]];
+  const bool other = constant_value(w, cut->arg[0], &mask);
+  if ((!other && !constant_value(w, cut->arg[1], &mask)) ||
+      mask != (UINT64_C(1) << r) - 1)
+    return 0;
+  *x = value_of(w, low->arg[0]);
+  *also = value_of(w, cut->arg[other]);
+  *x = w->role[*x] == ROLE_ALIAS ? w->same[*x] : *x;
+  *also = w->role[*also] == ROLE_ALIAS ? w->same[*also] : *also;
+  const uint32_t part[] = {value_of(w, right), value_of(w, left),
+                           value_of(w, high->arg[0])};
+  for (unsigned n = 0; n < 3; n++)
+    if (w->role[part[n]] != ROLE_PLACE || w->uses[part[n]] != 1 ||
+        w->last[part[n]] == NOWHERE)
+      return 0;
+  const bool same =
+      *x == *also || (same_value(w, low->arg[0], cut->arg[other]) &&
+                      w->role[*also] == ROLE_PLACE);
+  return same && w->role[*x] == ROLE_PLACE ? (unsigned)r : 0;
+}
+/* One instruction turns the bits of a value, so what they are put together from
+   needs no register. */
+static void rotate_block(Work *w, const Block *b) {
+  uint32_t x, also;
+  for (unsigned k = b->first; k < b->end; k++) {
+    if (!rotation(w, b, k, &x, &also))
+      continue;
+    if (x != also) {
+      w->uses[x]++;
+      if (!--w->uses[also])
+        w->role[also] = ROLE_NONE;
+    }
+    const Inst *i = &w->p->ins[k];
+    for (unsigned n = 0; n < 2; n++) {
+      const Inst *part = &w->p->ins[i->arg[n]];
+      uint32_t v[] = {value_of(w, i->arg[n]), part->op == SHL
+                                                  ? value_of(w, part->arg[0])
+                                                  : value_of(w, i->arg[n])};
+      for (unsigned j = 0; j < 2; j++) {
+        w->role[v[j]] = ROLE_TURNED;
+        w->same[v[j]] = x;
+      }
+    }
+    if (w->last[x] != NOWHERE && w->home[x] == w->home[value_of(w, k)])
+      w->last[x] = w->last[x] > k ? w->last[x] : k;
+    else
+      w->last[x] = NOWHERE;
+  }
+}
 /* Uses and constants. */
 static void count(Work *w) {
   const Function *f = w->f;
@@ -196,6 +281,8 @@ static void count(Work *w) {
   aliases(w);
   for (unsigned b = 0; b < w->blocks; b++)
     offset_block(w, &w->p->blocks[f->block + b]);
+  for (unsigned b = 0; w->turns && b < w->blocks; b++)
+    rotate_block(w, &w->p->blocks[f->block + b]);
 }
 /* A LOAD whose last use comes no later than the next STORE to its slot is that
    slot. The STORE may be that use, since it reads before it writes. */
@@ -217,7 +304,7 @@ static void share_loads(Work *w, const Block *b) {
       }
   }
 }
-/* A result whose only use is a STORE goes straight to the slot, unless the old
+/* A result that a STORE takes goes straight to the slot, unless the old
    value of the slot is still wanted in between. Nothing else can see the early
    write: a trap ends the program and a call has no way to reach a slot.
 
@@ -235,6 +322,21 @@ static void share_result(Work *w, unsigned refill) {
       w->same[from + n] = to + n;
     }
 }
+/* Whether a value that STORE k puts into a slot is read there as long as it is
+   read at all: nothing else comes into the slot before the last of its reads,
+   and the slot, which is `s`, has a place. Only a few instructions are looked
+   at. */
+static bool stays(const Work *w, uint32_t v, uint32_t s, unsigned k) {
+  enum { AHEAD = 24 };
+  if (w->uses[v] == 1)
+    return true;
+  if (w->role[s] != ROLE_PLACE || w->last[v] > k + AHEAD)
+    return false;
+  for (unsigned n = k + 1; n < w->last[v]; n++)
+    if (w->p->ins[n].op == STORE && w->p->ins[n].target == w->p->ins[k].target)
+      return false;
+  return true;
+}
 static void share_stores(Work *w, const Block *b) {
   const Function *f = w->f;
   for (unsigned k = b->first; k < b->end; k++) {
@@ -249,18 +351,19 @@ static void share_stores(Work *w, const Block *b) {
         *seen = until + 1;
     } else if (i->op == STORE) {
       uint32_t s = slot_of(w, i), first = value_of(w, i->arg[0]),
-               *seen = &w->seen[i->target - f->slot];
+               *seen = &w->seen[i->target - f->slot], until = k;
       const Inst *made = &w->p->ins[i->arg[0]];
       bool wanted = *seen > i->arg[0] + 1 && *seen <= b->end + 1;
       if (made->op != PARAM && made->op != LOAD && !wanted &&
           !divided_before(w, i->arg[0])) /* that one is written earlier */
         for (uint32_t v = first; v < first + parts_of(w, i->elem); v++)
-          if (w->role[v] == ROLE_PLACE && w->uses[v] == 1 &&
-              w->last[v] != NOWHERE) {
+          if (w->role[v] == ROLE_PLACE && w->last[v] != NOWHERE &&
+              stays(w, v, s + v - first, k)) {
             w->role[v] = ROLE_SHARED;
             w->same[v] = s + v - first;
+            until = w->last[v] > until ? w->last[v] : until;
           }
-      *seen = k + 1;
+      *seen = until + 1;
     } else if (i->op == REFILL && k > b->first)
       share_result(w, k);
   }
@@ -275,8 +378,7 @@ static void touch(Work *w, uint32_t v, uint32_t at, unsigned block) {
 }
 /* The value whose place holds this one, or NOWHERE. */
 static uint32_t held(const Work *w, uint32_t v) {
-  if (w->role[v] == ROLE_SHARED || w->role[v] == ROLE_ALIAS ||
-      w->role[v] == ROLE_OFFSET)
+  if (w->role[v] == ROLE_SHARED || stands_for(w, v))
     v = w->same[v];
   return w->role[v] == ROLE_PLACE ? v : NOWHERE;
 }
@@ -329,7 +431,7 @@ static void block_facts(Work *w, unsigned b) {
         read(w, v, at, b);
         continue;
       }
-      if (w->role[v] == ROLE_ALIAS || w->role[v] == ROLE_OFFSET)
+      if (stands_for(w, v))
         continue;
       for (unsigned n = 0; n < i->n; n++)
         read(w, value_of(w, i->arg[n]), at, b);
@@ -579,8 +681,7 @@ void analyze(Work *w, unsigned function) {
       w->role[value_of(w, block->value)] = ROLE_FLAGS;
   }
   for (uint32_t v = 0; v < w->registers; v++)
-    if ((w->role[v] == ROLE_ALIAS || w->role[v] == ROLE_OFFSET) &&
-        w->role[w->same[v]] == ROLE_SHARED)
+    if (stands_for(w, v) && w->role[w->same[v]] == ROLE_SHARED)
       w->same[v] = w->same[w->same[v]];
   if (w->leaves_out)
     spoken(w, false);

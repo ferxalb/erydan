@@ -200,6 +200,9 @@ bool narrow_fits(Witness *w, unsigned op, unsigned type, Term a, Term b) {
     return bounded(w, a, &x) && bounded(w, b, &y) && x <= limit - y;
   if (op == SUB)
     return ordered(w, b, 0, a) && bounded(w, a, &x) && x <= limit;
+  if (op == SHL)
+    return bounded(w, b, &y) && y < 8 * type_bytes(type) && bounded(w, a, &x) &&
+           x <= limit >> y;
   return false;
 }
 void assume(Witness *w, Term c) {

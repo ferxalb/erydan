@@ -16,8 +16,10 @@ typedef enum {
   ROLE_FLAGS,    /* a comparison that the next branch tests */
   ROLE_AREA,     /* the address of an array in the frame */
   ROLE_ALIAS,    /* always equal to the value in `same`, and read there */
-  ROLE_OFFSET    /* a constant more than the value in `same`: only elements are
+  ROLE_OFFSET,   /* a constant more than the value in `same`: only elements are
                     reached with it, and the constant is a part of the address */
+  ROLE_TURNED    /* a part of the value in `same`, whose bits one instruction
+                    turns */
 } Role;
 enum { STEADY = 64 }; /* the most constants of one function in registers */
 /* The state of one function. The arrays are sized to the largest of the program
@@ -74,6 +76,7 @@ typedef struct {
   bool leaves_out;  /* whether anything is omitted */
   bool speaks;      /* whether `known` has any value */
   bool every_check; /* whether nothing may be */
+  bool turns;       /* whether the target has an instruction that turns bits */
   /* The frame, once every value has its place. From the top: registers of the
      caller, arrays, values, and what is handed over on the stack. */
   unsigned char pushed[12];
@@ -85,6 +88,12 @@ typedef struct {
 enum { LOOP_SHIFT = 3, LOOP_MOST = 5 };
 static inline uint32_t reads_at(const Work *w, unsigned k) {
   return 2 * (k - w->f->first) + 2;
+}
+/* Whether whoever reads a value reads the one in `same`, and no code makes it.
+ */
+static inline bool stands_for(const Work *w, uint32_t v) {
+  return w->role[v] == ROLE_ALIAS || w->role[v] == ROLE_OFFSET ||
+         w->role[v] == ROLE_TURNED;
 }
 /* The place that holds a value, or PLACE_NONE. */
 static inline uint32_t located(const Work *w, uint32_t v) {

@@ -47,6 +47,7 @@ typedef enum {
   M_SHL, /* by rcx or by a constant */
   M_SHR,
   M_SAR,
+  M_ROR,    /* of the low 32 bits by a constant. The upper ones become 0 */
   M_SET,    /* the low byte of `to`, by cc */
   M_EXTEND, /* to = the low `bytes` of from, with the sign if `sign` */
   M_JUMP,   /* to `label`, if cc says so or always */
@@ -101,6 +102,8 @@ typedef struct {
   unsigned char op, cc, bytes;
   uint16_t length; /* the encoder's */
   bool sign;
+  bool half; /* M_ADD, M_SUB and M_NOT: in 32 bits, and the upper ones become 0
+              */
   uint32_t label; /* a block, `blocks` + a trap, or a target of a link */
   Operand to, from;
   uint64_t value;

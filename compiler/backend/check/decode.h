@@ -27,6 +27,7 @@ typedef enum {
   D_SHL,
   D_SHR,
   D_SAR,
+  D_ROR, /* of the low 4 bytes, by a constant from 1 to 31 */
   D_SETCC,
   D_JCC,
   D_JMP,
@@ -55,6 +56,7 @@ typedef struct {
   unsigned char cc;
   unsigned char bytes; /* D_EXT and D_STORE: how many are kept */
   bool sign;           /* D_EXT */
+  bool half;           /* D_ADD, D_SUB and D_NOT: in 32 bits */
   int32_t distance;    /* D_JCC, D_JMP and D_CALL: from the next instruction */
 } Decoded;
 /* The length of the instruction at `code`, or 0 if the first n bytes do not

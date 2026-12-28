@@ -163,6 +163,17 @@ static Term quotient(Witness *w, const Inst *i, Term a, Term b) {
     learn(w, i->op, r, a, b);
   return r;
 }
+/* Whether what is shifted was converted from a type without sign that has only
+   as many bits as stay after a known shift. */
+static bool widened(const Witness *w, const Inst *i, Term n) {
+  const Inst *from = &w->p->ins[i->arg[0]];
+  const unsigned bits = 8 * type_bytes(i->type);
+  if (from->op != CAST || !is_integer(from->elem) || is_signed(from->elem) ||
+      is_signed(i->type) || !is_constant(&w->terms, n))
+    return false;
+  const uint64_t by = w->terms.node[n].value;
+  return by < bits && 8 * type_bytes(from->elem) <= bits - by;
+}
 static Term shifted(Witness *w, const Inst *i, Term a, Term n) {
   Terms *t = &w->terms;
   bool sign = is_signed(i->type);
@@ -172,6 +183,8 @@ static Term shifted(Witness *w, const Inst *i, Term a, Term n) {
       !passes(w, i, OMIT_FIRST,
               t_not(t, t_is(t, IS_BELOW, n, t_constant(t, bits))), 408))
     return 0;
+  /* Whatever has this type is below 2^32. The code gets here only later. */
+  t->node[a].half |= i->type == U32;
   if (i->op == SHR) {
     Term r = t_make(t, sign ? T_SAR : T_SHR, a, n);
     if (r && !sign)
@@ -179,6 +192,11 @@ static Term shifted(Witness *w, const Inst *i, Term a, Term n) {
     return r;
   }
   Term r = t_make(t, T_SHL, a, n);
+  if (omits(w, i, OMIT_SECOND)) {
+    if (!widened(w, i, n) && !narrow_fits(w, SHL, i->type, a, n))
+      return refuse(w, "a check is left out that is not shown to pass"), 0;
+    return r;
+  }
   if (bits < 64)
     return fits(w, r, i->type, 401, i->at) ? r : 0;
   Term back = t_make(t, sign ? T_SAR : T_SHR, r, n);

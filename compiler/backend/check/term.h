@@ -65,6 +65,7 @@ typedef struct {
   Term a, b, next;
   uint64_t value;
   bool divides; /* dividing a by b with this quotient cannot fault */
+  bool half;    /* it is below 2^32 */
 } Node;
 typedef struct {
   Node *node; /* from 1 */

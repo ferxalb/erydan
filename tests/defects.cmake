@@ -44,7 +44,7 @@ step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Releas
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read turned)
 set(code bulk bulk_read turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
-set(served std_edges http network_programs streams_programs access_programs)
+set(served std_edges streams http network_programs streams_programs access_programs)
 set(netx netx)
 set(wasm wasm command wasm_host wasm_modules) # the last two need an engine
 find_program(NODE node)

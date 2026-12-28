@@ -1,20 +1,228 @@
-# Manual packaging workflow for relocatable Erydan release archives.
-# Builds archives for macOS x86_64, macOS arm64 and Linux x86_64, then signs them
-# with the key in the environment `release`, which only main can use. It gives one
-# artifact that is ready to publish and publishes nothing. See DEVELOPMENT.md.
+# Automated packaging, signing, verification, and publishing workflow for Erydan releases.
+#
+# Triggers:
+#   - Push of a semver tag vX.Y.Z pointing to a commit on main.
+#   - Manual workflow_dispatch (from main to sign/publish; from other branches package-only).
+#
+# Trust boundary:
+#   - Workflow-level permissions default to contents: read.
+#   - `sign` runs in the `release` environment (holds minisign secrets), has contents: read,
+#     and runs no built binary while the signing key exists on disk.
+#   - `publish` runs outside the `release` environment (no signing secrets), holds
+#     contents: write solely to publish the GitHub Release, re-verifies SHA256SUMS and
+#     minisign signatures against tooling/release.pub, uploads all assets to a draft,
+#     verifies the uploaded asset list, and only then promotes the release to latest.
 name: Package Release
+run-name: Release ${{ github.event_name == 'push' && github.ref_name || (inputs.version && format('v{0}', inputs.version) || 'from CMakeLists.txt') }}
 on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
     inputs:
       version:
-        description: Version that the compiler has to say
+        description: Release version X.Y.Z (leave empty to read from CMakeLists.txt)
         type: string
-        required: true
+        required: false
+        default: ''
+      publish:
+        description: Publish the GitHub Release automatically after signing
+        type: boolean
+        required: false
+        default: true
+      draft:
+        description: Create the GitHub Release as a draft instead of publishing it
+        type: boolean
+        required: false
+        default: false
+      require_ci:
+        description: Require a passing non-PR C17 CI run on the exact commit
+        type: boolean
+        required: false
+        default: true
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  prepare:
+    name: prepare & validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      commit: ${{ steps.meta.outputs.commit }}
+      prev_tag: ${{ steps.meta.outputs.prev_tag }}
+      compare_url: ${{ steps.meta.outputs.compare_url }}
+      ci_run_url: ${{ steps.meta.outputs.ci_run_url }}
+      trusted_ref: ${{ steps.meta.outputs.trusted_ref }}
+      publish: ${{ steps.meta.outputs.publish }}
+      draft: ${{ steps.meta.outputs.draft }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/cmake
+      - run: cmake -P tooling/public.cmake
+      - name: Validate version, changelog, ancestry, and CI status
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_REQUIRE_CI: ${{ inputs.require_ci }}
+        run: |
+          set -euo pipefail
+
+          # Determine target version.
+          cmake_version="$(sed -n 's/^project(erydan VERSION \([0-9][0-9.]*\) LANGUAGES C)$/\1/p' CMakeLists.txt | head -n 1)"
+          if [ -z "$cmake_version" ]; then
+            echo "could not read project version from CMakeLists.txt" >&2
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [[ "$REF_NAME" != v* ]]; then
+              echo "release tag must start with 'v': $REF_NAME" >&2
+              exit 1
+            fi
+            version="${REF_NAME#v}"
+            want_publish="true"
+            want_draft="false"
+            require_ci="true"
+          else
+            version="${INPUT_VERSION:-$cmake_version}"
+            want_publish="${INPUT_PUBLISH:-true}"
+            want_draft="${INPUT_DRAFT:-false}"
+            require_ci="${INPUT_REQUIRE_CI:-true}"
+          fi
+
+          # Match driver/release.c version rules: three numbers < 100000, no leading zeros.
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]]; then
+            echo "invalid release version: $version" >&2
+            exit 1
+          fi
+          tag="v$version"
+
+          # Cross-check version consistency across repository manifests.
+          if [ "$version" != "$cmake_version" ]; then
+            echo "version mismatch: requested $version, CMakeLists.txt has $cmake_version" >&2
+            exit 1
+          fi
+          vscode_version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' editors/vscode/package.json | head -n 1)"
+          if [ "$vscode_version" != "$version" ]; then
+            echo "version mismatch: editors/vscode/package.json has '$vscode_version', expected '$version'" >&2
+            exit 1
+          fi
+
+          # Require tooling/release.pub and a non-empty CHANGELOG.md section for vVERSION.
+          test -f tooling/release.pub
+          if ! awk -v h="## $tag" '
+            $0 == h { found=1; next }
+            found && /^## / { exit }
+            found && /[^[:space:]]/ { nonempty=1 }
+            END { exit (found && nonempty) ? 0 : 1 }
+          ' CHANGELOG.md; then
+            echo "CHANGELOG.md is missing a non-empty section '## $tag'" >&2
+            exit 1
+          fi
+
+          trusted_ref="false"
+          if [ "$REF" = "refs/heads/main" ] || [[ "$REF" == refs/tags/v* ]]; then
+            trusted_ref="true"
+          fi
+
+          # Ensure tagged releases come from commits reachable from main, however the run started.
+          if [[ "$REF" == refs/tags/v* ]]; then
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)"
+            if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+              echo "$REF ($GITHUB_SHA) is not an ancestor of main (compare status: $status)" >&2
+              exit 1
+            fi
+          fi
+
+          # Never replace an existing published or draft release.
+          if [ "$trusted_ref" = "true" ]; then
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "release $tag already exists; published releases are immutable" >&2
+              exit 1
+            fi
+          fi
+
+          # Ensure manual dispatch does not conflict with a tag pointing to another commit.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$want_publish" = "true" ] && [ "$trusted_ref" = "true" ]; then
+            if existing_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2>/dev/null)"; then
+              existing_type="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.type)"
+              if [ "$existing_type" = "tag" ]; then
+                existing_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$existing_sha" --jq .object.sha)"
+              fi
+              if [ "$existing_sha" != "$GITHUB_SHA" ]; then
+                echo "tag $tag already exists at $existing_sha, not $GITHUB_SHA" >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          # Find the previous release tag for the compare link in RELEASE_NOTES.md.
+          prev_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)"
+          compare_url=""
+          if [ -n "$prev_tag" ]; then
+            compare_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$prev_tag...$tag"
+          fi
+
+          # Verify exact-commit full C17 CI qualification (non-PR run) when required.
+          ci_run_url=""
+          if [ "$trusted_ref" = "true" ] && [ "$require_ci" = "true" ]; then
+            ci_run_url="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success" and .event != "pull_request")] | sort_by(.run_started_at) | reverse | .[0].html_url // empty')"
+            if [ -z "$ci_run_url" ]; then
+              echo "no passing non-PR C17 CI run found for commit $GITHUB_SHA" >&2
+              echo "qualify this commit first (for example: gh workflow run ci.yml --ref main) or set require_ci=false on manual dispatch" >&2
+              exit 1
+            fi
+          fi
+
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "commit=$GITHUB_SHA"
+            echo "prev_tag=$prev_tag"
+            echo "compare_url=$compare_url"
+            echo "ci_run_url=$ci_run_url"
+            echo "trusted_ref=$trusted_ref"
+            echo "publish=$want_publish"
+            echo "draft=$want_draft"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release preparation: \`$tag\`"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Trusted ref (sign) | \`$trusted_ref\` |"
+            echo "| Auto-publish | \`$want_publish\` (draft: \`$want_draft\`) |"
+            echo "| Previous tag | \`${prev_tag:-none}\` |"
+            echo "| Require C17 CI | \`$require_ci\` |"
+            if [ -n "$ci_run_url" ]; then
+              echo "| C17 CI run | $ci_run_url |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   package:
     name: package (${{ matrix.target }})
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -27,12 +235,14 @@ jobs:
             target: x86_64-linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - uses: ./.github/actions/cmake
-      - run: cmake -P tooling/public.cmake
       - name: Require the public key of releases
         shell: bash
         run: test -f tooling/release.pub
@@ -42,8 +252,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cmake -Dbuild=build -Dout=dist -Dtarget="${{ matrix.target }}" \
-            -Dversion="${{ inputs.version }}" \
+          cmake -Dbuild=build -Dout=dist -Dtarget="$TARGET" \
+            -Dversion="$VERSION" \
             -P tooling/package.cmake
       - name: Verify install outside source/build tree (with spaces)
         shell: bash
@@ -52,9 +262,9 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           prefix="$tmp/Erydan Preview"
-          archive="dist/erydan-${{ inputs.version }}-${{ matrix.target }}.tar.gz"
+          archive="dist/erydan-$VERSION-$TARGET.tar.gz"
           tar -xzf "$archive" -C "$tmp"
-          extracted="$tmp/erydan-${{ inputs.version }}-${{ matrix.target }}"
+          extracted="$tmp/erydan-$VERSION-$TARGET"
           sh "$extracted/install.sh" --verify-only
           sh "$extracted/install.sh" --prefix "$prefix"
           "$prefix/bin/ery" version
@@ -70,14 +280,15 @@ jobs:
           sh "$extracted/install.sh" --prefix "$prefix" --uninstall
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: erydan-${{ inputs.version }}-${{ matrix.target }}
+          name: erydan-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+
   sign:
-    name: sign
-    needs: package
-    if: github.ref == 'refs/heads/main'
+    name: sign & generate notes
+    needs: [prepare, package]
+    if: needs.prepare.outputs.trusted_ref == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -85,7 +296,10 @@ jobs:
       contents: read
       actions: read
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      COMMIT_SHA: ${{ needs.prepare.outputs.commit }}
+      CI_RUN_URL: ${{ needs.prepare.outputs.ci_run_url }}
+      COMPARE_URL: ${{ needs.prepare.outputs.compare_url }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -93,17 +307,21 @@ jobs:
       - uses: ./.github/actions/cmake
       - name: Install minisign
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends minisign
-      - name: Collect the archives of this run
+      - name: Collect the target archives of this run
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir parts
-          mkdir dist
-          mv parts/*/* dist/
+          mkdir -p parts dist
           for target in x86_64-macos aarch64-macos x86_64-linux; do
+            mkdir -p "parts/$target"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name "erydan-$VERSION-$target" --dir "parts/$target"
+            cp "parts/$target/"* dist/
             test -f "dist/erydan-$VERSION-$target.tar.gz"
+            test -f "dist/erydan-$VERSION-$target.tar.gz.sha256"
+            test -f "dist/erydan-$VERSION-$target.manifest.json"
           done
       # Nothing that was built runs while the key is here.
       - name: Sign
@@ -129,11 +347,89 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/check"
+          trap 'rm -rf "$RUNNER_TEMP/check"' EXIT
           tar -xzf "dist/erydan-$VERSION-x86_64-linux.tar.gz" -C "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check/erydan-$VERSION-x86_64-linux/bin/erydan" update --check --from dist
+      - name: Write consolidated SHA256SUMS and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -Ddir=dist -Dversion="$VERSION" -Dcommit="$COMMIT_SHA" \
+            -Dci_run_url="$CI_RUN_URL" -Dcompare_url="$COMPARE_URL" \
+            -Dwrite_sums=ON -P tooling/release_notes.cmake
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat dist/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: signed-${{ inputs.version }}
+          name: signed-${{ needs.prepare.outputs.version }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+
+  # Runs outside the `release` environment so publishing has no access to minisign secrets.
+  publish:
+    name: publish release
+    needs: [prepare, sign]
+    if: needs.prepare.outputs.trusted_ref == 'true' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      COMMIT_SHA: ${{ needs.prepare.outputs.commit }}
+      DRAFT: ${{ needs.prepare.outputs.draft }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends minisign
+      - name: Download signed release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "signed-$VERSION" --dir dist
+      - name: Independently verify checksums and minisign signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+
+          mapfile -t keys < <(grep '^RW' tooling/release.pub)
+          if [ "${#keys[@]}" -eq 0 ]; then
+            echo "no public keys found in tooling/release.pub" >&2
+            exit 1
+          fi
+
+          verify_sig() {
+            local file="$1"
+            local key
+            for key in "${keys[@]}"; do
+              if minisign -V -q -P "$key" -m "dist/$file" >/dev/null 2>&1; then
+                return 0
+              fi
+            done
+            echo "signature verification failed for $file" >&2
+            exit 1
+          }
+
+          verify_sig "erydan-release.txt"
+          for target in x86_64-macos aarch64-macos x86_64-linux; do
+            archive="erydan-$VERSION-$target.tar.gz"
+            grep -Eqx "archive $target [0-9]+ [0-9a-f]{64}" dist/erydan-release.txt
+            test -f "dist/$archive"
+            test -f "dist/$archive.minisig"
+            test -f "dist/$archive.sha256"
+            test -f "dist/erydan-$VERSION-$target.manifest.json"
+            verify_sig "$archive"
+          done
+          test -s dist/RELEASE_NOTES.md
+          grep -qx "version $VERSION" dist/erydan-release.txt
+      - name: Create draft release, verify assets, and publish
+        run: bash tooling/publish.sh

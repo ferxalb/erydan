@@ -49,7 +49,7 @@ The mode `qualification` of the ARM Lab does not plant defects. Its report names
 
 ## Publishing a release
 
-release-package.yml builds the archives and signs them. It uses minisign 0.11 or later (ISC license) from the packages of Ubuntu, which no build and no gate needs. The secret key and its password are secrets of the environment `release`, which only the branch main can use. They are never in the repository.
+release-package.yml validates, builds, signs, documents and publishes each release. It uses minisign 0.11 or later (ISC license) from the packages of Ubuntu, which no build and no gate needs. The secret key and its password are secrets of the environment `release`, which only the branch `main` and release tags `v[0-9]*.[0-9]*.[0-9]*` can use. They are never in the repository.
 
 Once, make the key with a password, keep a copy of it offline, and commit the public half:
 
@@ -57,26 +57,77 @@ Once, make the key with a password, keep a copy of it offline, and commit the pu
 minisign -G -p tooling/release.pub -s ~/.minisign/erydan.key
 ```
 
-Then make the environment and give it both secrets. The last command asks for the password:
+Then make the environment, allow `main` and semver tags, and give it both secrets. The last command asks for the password:
 
 ```sh
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
   gh api --method PUT "repos/$REPO/environments/release" --input -
-gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name=main
+gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name=main -f type=branch
+gh api --method POST "repos/$REPO/environments/release/deployment-branch-policies" -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
 gh secret set ERYDAN_MINISIGN_KEY --repo "$REPO" --env release < ~/.minisign/erydan.key
 gh secret set ERYDAN_MINISIGN_PASSWORD --repo "$REPO" --env release
 ```
 
-For each release, after its commit is qualified:
+The ancestry check of `prepare` is part of the tagged commit itself, so it stops a mistake and not somebody who may push tags. Limit who can create and move tags `v*` with a tag ruleset, or require a reviewer for the environment `release`, before it holds the secrets.
+
+Before releasing `X.Y.Z`, update `CMakeLists.txt`, `editors/vscode/package.json` and add a non-empty `## vX.Y.Z` section to `CHANGELOG.md`, then [qualify](#qualifying-a-release) the exact commit in CI. `prepare` checks the result of ci.yml only. Pushing the tag publishes, so confirm first that exhaustive.yml and the ARM Lab passed on that commit too.
+
+For each release, push the tag (pointing to a commit on `main`) or run the workflow manually from `main`:
 
 ```sh
-gh workflow run release-package.yml --ref main -f version=X.Y.Z    # builds, signs and checks
-gh run download RUN --name signed-X.Y.Z --dir dist
-gh release create vX.Y.Z dist/* --target SHA
+# Option 1: tag push (validates, packages, signs, generates notes and publishes)
+git tag vX.Y.Z SHA
+git push origin vX.Y.Z
+
+# Option 2: manual dispatch (version defaults to CMakeLists.txt; pass -f publish=false for a dry run)
+gh workflow run release-package.yml --ref main -f version=X.Y.Z
 ```
 
-From another branch the workflow builds and does not sign. Without the hosting, `cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake` signs the archives in `dist` on any machine that has the key.
+Manual dispatch also accepts `-f draft=true` to stop at a draft release and `-f require_ci=false` to bypass the non-PR `ci.yml` check on that exact commit. From another branch the workflow builds packages only and neither signs nor publishes.
+
+The workflow runs four separated jobs:
+
+1. `prepare` checks `tooling/public.cmake`, validates version syntax (`driver/release.c`), checks that `CMakeLists.txt`, `editors/vscode/package.json` and `CHANGELOG.md` match, verifies that the commit of a release tag is on `main` whether the tag was pushed or the run was started by hand, refuses existing releases and conflicting tags, and checks for a passing non-PR `ci.yml` run on the exact commit when required.
+2. `package` builds and smoke-tests relocatable archives for `x86_64-macos`, `aarch64-macos` and `x86_64-linux` in a prefix containing spaces.
+3. `sign` runs inside the `release` environment with `contents: read`. It signs the release index and every archive via tooling/release.cmake, deletes the secret key before running the packaged compiler with `erydan update --check --from dist`, then runs tooling/release_notes.cmake to write consolidated `SHA256SUMS` and `RELEASE_NOTES.md`, and uploads `signed-X.Y.Z`.
+4. `publish` runs outside the `release` environment (with no signing secrets) and holds `contents: write` to publish the GitHub Release and `actions: read` to fetch the signed bundle. It re-verifies `SHA256SUMS` and every minisign signature against `tooling/release.pub`, then runs tooling/publish.sh, which refuses a tag that is not at the commit the archives were built from, creates the release as a draft with all 15 assets and the generated notes, checks the uploaded asset count and the tag again, and promotes it to the latest non-draft, non-prerelease release.
+
+If `publish` stops before the promotion, it can leave a draft, and a retry refuses to touch it. Make sure that it is a draft and the one of the failed run, delete it alone, and run the failed job again while the artifacts of the run exist (30 days). Never delete or change a published release.
+
+There is one exception, which the job makes itself: if the tag moved to another commit at the moment of publication, it turns the release back into a draft and fails. Correct the tag, then proceed as above. If the job says that the release is still public or that it could not confirm the withdrawal, look at the release and, if it is public, turn it into a draft by hand at once with `gh release edit vX.Y.Z --draft=true`. The hosting refuses that where immutable releases are turned on.
+
+```sh
+gh release view vX.Y.Z --json isDraft,createdAt,targetCommitish,assets
+gh release delete vX.Y.Z                        # only if isDraft is true. Keeps the tag
+gh run rerun RUN_ID --failed
+```
+
+A draft made on purpose with `-f draft=true` is not deleted but completed. Check that the tag, if there is one, is at the commit named in the notes, download the assets and check them, then publish. `ery update --check` checks the signed index only and nothing signs `SHA256SUMS`, so each archive needs its own check with minisign, and has to be the one that the index names, since an older archive has a valid signature too. The last command runs only if all of them pass:
+
+```sh
+gh release download vX.Y.Z --dir check
+(
+  set -e
+  ery update --check --from check
+  (cd check && sha256sum -c SHA256SUMS)
+  grep -qx "version X.Y.Z" check/erydan-release.txt
+  for target in x86_64-macos aarch64-macos x86_64-linux; do
+    archive=check/erydan-X.Y.Z-$target.tar.gz
+    good=no
+    for key in $(grep '^RW' tooling/release.pub); do
+      if minisign -V -q -P "$key" -m "$archive"; then good=yes; fi
+    done
+    test "$good" = yes
+    size=$(wc -c < "$archive" | tr -d ' ')
+    digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+    grep -qx "archive $target $size $digest" check/erydan-release.txt
+  done
+  gh release edit vX.Y.Z --draft=false --prerelease=false --latest
+)
+```
+
+Without the hosting, `cmake -Ddir=dist -Dkey=SECRET_KEY -P tooling/release.cmake` signs the archives in `dist` on any machine that has the key, and `cmake -Ddir=dist -Dversion=X.Y.Z -Dcommit=SHA -P tooling/release_notes.cmake` writes `SHA256SUMS` and `RELEASE_NOTES.md`.
 
 The version is the one in CMakeLists.txt. tooling/package.cmake refuses another. tooling/release.cmake refuses archives of two versions, an archive that differs from its checksum and a compiler without the keys of tooling/release.pub. It then writes the [index](docs/internals/artifact-format.md#release-index), signs it and each archive, and checks every signature by the public key. The tag has to be `v` and the version, and the release must be marked neither as a draft nor as a pre-release, or `ery update` does not find it. Its files are never exchanged afterwards. A repair is a new version.
 

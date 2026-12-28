@@ -8,6 +8,14 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_executable(release_test tests/conformance/release.c driver/release.c)
   add_test(NAME release COMMAND release_test)
   set_tests_properties(release PROPERTIES TIMEOUT 60)
+  # The notes and checksums of a release, from files made up by the suite.
+  add_test(NAME release_notes COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+    -P ${PROJECT_SOURCE_DIR}/tests/conformance/release_notes.cmake)
+  set_tests_properties(release_notes PROPERTIES TIMEOUT 60)
+  # The publication of a release, with a stand-in for the hosting.
+  add_test(NAME publish COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+    -P ${PROJECT_SOURCE_DIR}/tests/conformance/publish.cmake)
+  set_tests_properties(publish PROPERTIES TIMEOUT 60)
   # The driver as it is, object for object, but of another version, with two keys
   # of the signer and with a program of the suite in the place of curl.
   add_executable(fetch_tool tests/differential/fetch.c)

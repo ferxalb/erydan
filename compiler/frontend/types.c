@@ -1,6 +1,7 @@
 /* Types as the source writes them: annotations, and the declarations of structs
    and enums, each checked and laid out where it is read. */
 #include "frontend/parser.h"
+#include <stdlib.h>
 /* A value type annotation is never followed by a bracket. */
 bool annotation(Parser *p, unsigned char *out) {
   return type(p, out) &&
@@ -29,6 +30,28 @@ bool elements(Parser *p, unsigned char *elem) {
 static bool same_text(const Parser *p, Span a, Span b) {
   return a.end - a.start == b.end - b.start &&
          !memcmp(p->src + a.start, p->src + b.start, a.end - a.start);
+}
+/* intern() keeps raw pointers without copying, so synthesized type names must
+   live on Frontend until forget_names() runs in parse(). */
+static bool synth_name(Parser *p, const char *text, Span at, unsigned *gid) {
+  Frontend *f = p->front;
+  for (unsigned i = 0; i < f->nsynth_name; i++)
+    if (!strcmp(f->synth_name[i], text))
+      return known_name(p, f->synth_name[i], gid);
+  if (f->nsynth_name == NAMES)
+    return fail(p, 2, at, "symbol limit");
+  const size_t n = strlen(text);
+  char *copy = malloc(n + 1);
+  if (!copy)
+    return fail(p, 4, at, "allocation failed");
+  memcpy(copy, text, n + 1);
+  if (!ir_grow((void **)&f->synth_name, &f->csynth_name, f->nsynth_name + 1,
+               sizeof *f->synth_name)) {
+    free(copy);
+    return fail(p, 4, at, "allocation failed");
+  }
+  f->synth_name[f->nsynth_name++] = copy;
+  return known_name(p, copy, gid);
 }
 static bool add_synth_field(Parser *p, Type *t, const char *fname,
                             unsigned char ft, bool is_text, Span at) {
@@ -63,7 +86,7 @@ unsigned ensure_opt_type(Parser *p, unsigned char inner, Span at) {
   unsigned gid;
   char sname[32];
   snprintf(sname, sizeof sname, "__opt_%u", (unsigned)inner);
-  if (!known_name(p, sname, &gid))
+  if (!synth_name(p, sname, at, &gid))
     return 0;
   Type *t = &r->types[k];
   *t = (Type){.name = at,
@@ -103,7 +126,7 @@ unsigned ensure_list_type(Parser *p, unsigned char inner, unsigned bound,
   unsigned gid;
   char sname[32];
   snprintf(sname, sizeof sname, "__list_%u_%u", (unsigned)inner, bound);
-  if (!known_name(p, sname, &gid))
+  if (!synth_name(p, sname, at, &gid))
     return 0;
   Type *t = &r->types[k];
   *t = (Type){.name = at,

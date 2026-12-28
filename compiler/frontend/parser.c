@@ -250,6 +250,9 @@ bool parse(IR *ir, const Source *source, unsigned count, const Dialect *how,
                 .err = err};
   bool ok = link_modules(&f, count) && program(&f) && !err->code;
   forget_names(&f.names);
+  for (unsigned i = 0; i < f.nsynth_name; i++)
+    free(f.synth_name[i]);
+  free(f.synth_name);
   free(f.scope);
   free(f.joined);
   free(f.generic);

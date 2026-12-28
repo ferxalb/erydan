@@ -148,8 +148,13 @@ static void start_server(const char *erydan, const char *src, int release) {
     close(outp[0]);
     close(outp[1]);
     if (release)
+#if defined(__APPLE__)
       execl(erydan, erydan, "run", app_path, "--allow-net", "--release",
             "--backend", "native", (char *)NULL);
+#else
+      execl(erydan, erydan, "run", app_path, "--allow-net", "--release",
+            (char *)NULL);
+#endif
     else
       execl(erydan, erydan, "run", app_path, "--allow-net", (char *)NULL);
     _exit(127);

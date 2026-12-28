@@ -31,17 +31,21 @@ function(trap code before token after)
   string(LENGTH "${before}${token}" end)
   both("${work}/trap.ery" "${code} ${start} ${end}")
 endfunction()
+# Checks programs `first` up to `end` in the generator, `step` of them at a time,
+# so that each step has the limit to itself. It writes the first `count` of them.
+function(checked first end step count)
+  while(first LESS end)
+    execute_process(COMMAND "${generator}" "${work}" ${step} ${count} ${first} 0 TIMEOUT 60
+      OUTPUT_VARIABLE summary COMMAND_ERROR_IS_FATAL ANY)
+    message(STATUS "from ${first}: ${summary}")
+    math(EXPR first "${first} + ${step}")
+    set(count 0)
+  endwhile()
+endfunction()
 # Checks many programs in the generator and the first `count` of them natively,
 # each also with one host failure injected.
-function(generated checked count)
-  # Half of them at a time, so that each half has the limit to itself.
-  math(EXPR half "${checked} / 2")
-  execute_process(COMMAND "${generator}" "${work}" ${half} 0 ${half} 0 TIMEOUT 60
-    OUTPUT_VARIABLE summary COMMAND_ERROR_IS_FATAL ANY)
-  message(STATUS "${summary}")
-  execute_process(COMMAND "${generator}" "${work}" ${half} ${count} TIMEOUT 60
-    OUTPUT_VARIABLE summary COMMAND_ERROR_IS_FATAL ANY)
-  message(STATUS "${summary}")
+function(generated end step count)
+  checked(0 ${end} ${step} ${count})
   math(EXPR last_case "${count} - 1")
   set(injected 0)
   foreach(i RANGE ${last_case})

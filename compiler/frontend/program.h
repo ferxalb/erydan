@@ -50,6 +50,8 @@ typedef struct {
   Source *joined; /* both, if a module imports any of it */
   Error *err;
   Names names;
+  char **synth_name; /* heap-owned backing strings for synthesized type names */
+  unsigned nsynth_name, csynth_name;
   Scope *scope; /* one per module, in dependency order */
   Generic *generic;
   unsigned ngeneric, cgeneric;

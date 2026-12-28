@@ -91,11 +91,11 @@ The workflow runs four separated jobs:
 1. `prepare` checks `tooling/public.cmake`, validates version syntax (`driver/release.c`), checks that `CMakeLists.txt`, `editors/vscode/package.json` and `CHANGELOG.md` match, verifies that the commit of a release tag is on `main` whether the tag was pushed or the run was started by hand, refuses existing releases and conflicting tags, and checks for a passing non-PR `ci.yml` run on the exact commit when required.
 2. `package` builds and smoke-tests relocatable archives for `x86_64-macos`, `aarch64-macos` and `x86_64-linux` in a prefix containing spaces.
 3. `sign` runs inside the `release` environment with `contents: read`. It signs the release index and every archive via tooling/release.cmake, deletes the secret key before running the packaged compiler with `erydan update --check --from dist`, then runs tooling/release_notes.cmake to write consolidated `SHA256SUMS` and `RELEASE_NOTES.md`, and uploads `signed-X.Y.Z`.
-4. `publish` runs outside the `release` environment (with no signing secrets) and holds `contents: write` to publish the GitHub Release and `actions: read` to fetch the signed bundle. It re-verifies `SHA256SUMS` and every minisign signature against `tooling/release.pub`, refuses a tag that is not at the commit the archives were built from, creates the release as a draft with all 15 assets and the generated notes, checks the uploaded asset count and the tag again, and promotes it to the latest non-draft, non-prerelease release.
+4. `publish` runs outside the `release` environment (with no signing secrets) and holds `contents: write` to publish the GitHub Release and `actions: read` to fetch the signed bundle. It re-verifies `SHA256SUMS` and every minisign signature against `tooling/release.pub`, then runs tooling/publish.sh, which refuses a tag that is not at the commit the archives were built from, creates the release as a draft with all 15 assets and the generated notes, checks the uploaded asset count and the tag again, and promotes it to the latest non-draft, non-prerelease release.
 
 If `publish` stops before the promotion, it can leave a draft, and a retry refuses to touch it. Make sure that it is a draft and the one of the failed run, delete it alone, and run the failed job again while the artifacts of the run exist (30 days). Never delete or change a published release.
 
-There is one exception, which the job makes itself: if the tag moved to another commit at the moment of publication, it turns the release back into a draft and fails. Correct the tag, then proceed as above. If the job says that the release is still public, turn it into a draft by hand at once with `gh release edit vX.Y.Z --draft=true`. The hosting refuses that where immutable releases are turned on.
+There is one exception, which the job makes itself: if the tag moved to another commit at the moment of publication, it turns the release back into a draft and fails. Correct the tag, then proceed as above. If the job says that the release is still public or that it could not confirm the withdrawal, look at the release and, if it is public, turn it into a draft by hand at once with `gh release edit vX.Y.Z --draft=true`. The hosting refuses that where immutable releases are turned on.
 
 ```sh
 gh release view vX.Y.Z --json isDraft,createdAt,targetCommitish,assets
@@ -103,7 +103,7 @@ gh release delete vX.Y.Z                        # only if isDraft is true. Keeps
 gh run rerun RUN_ID --failed
 ```
 
-A draft made on purpose with `-f draft=true` is not deleted but completed. Check that the tag, if there is one, is at the commit named in the notes, download the assets and check them, then publish. `ery update --check` checks the signed index only and nothing signs `SHA256SUMS`, so each archive needs its own check with minisign. The last command runs only if all of them pass:
+A draft made on purpose with `-f draft=true` is not deleted but completed. Check that the tag, if there is one, is at the commit named in the notes, download the assets and check them, then publish. `ery update --check` checks the signed index only and nothing signs `SHA256SUMS`, so each archive needs its own check with minisign, and has to be the one that the index names, since an older archive has a valid signature too. The last command runs only if all of them pass:
 
 ```sh
 gh release download vX.Y.Z --dir check
@@ -111,12 +111,17 @@ gh release download vX.Y.Z --dir check
   set -e
   ery update --check --from check
   (cd check && sha256sum -c SHA256SUMS)
+  grep -qx "version X.Y.Z" check/erydan-release.txt
   for target in x86_64-macos aarch64-macos x86_64-linux; do
+    archive=check/erydan-X.Y.Z-$target.tar.gz
     good=no
     for key in $(grep '^RW' tooling/release.pub); do
-      if minisign -V -q -P "$key" -m "check/erydan-X.Y.Z-$target.tar.gz"; then good=yes; fi
+      if minisign -V -q -P "$key" -m "$archive"; then good=yes; fi
     done
     test "$good" = yes
+    size=$(wc -c < "$archive" | tr -d ' ')
+    digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+    grep -qx "archive $target $size $digest" check/erydan-release.txt
   done
   gh release edit vX.Y.Z --draft=false --prerelease=false --latest
 )

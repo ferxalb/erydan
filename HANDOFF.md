@@ -23,7 +23,7 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 On `Ubuntu 24 x86_64`:
 
 - The `local` gates pass, 82 suites in Release.
-- A Clang ASan and UBSan build ran the 123 suites once. All but one passed, `native` after the fix below. `minisign_test` passes without a report but takes about 80 s against its limit of 60 s, and 5 s in Release. The limit is unchanged, so this build does not pass as it is.
+- The 123 suites pass in a Release build with Clang ASan and UBSan, without a warning, `minisign` in 8 s of its 60. A Debug build does not pass: `minisign_test`, unoptimized, takes about 80 s there, without a report. CI and exhaustive.yml build Release, and no limit changed.
 - The C backend declares and assigns only what a written statement reads. tests/fixtures/unread.ery holds that in the `native` suite under `-Wall -Wextra -Werror`. tests/differential/ready.cmake still passes `-Wno-unused-but-set-variable` and `-Wno-unused-function`.
 - The planted defects of the sources that changed are noticed. Four of the ELF64 writers and one of the WASM check had survived: the harness asked suites that never ran the writers, and no test broke only the count of bodies.
 - Native programs of 25 sources, linked and with `--no-linker`, are the same bytes from a GCC Release and a Clang sanitizer build of the compiler. Two GCC Release build trees give the same `erydan` and parts.

@@ -12,7 +12,7 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 - `&&` and `||` whose right side cannot trap are computed without a branch outside of conditions, words and pairs of bytes have operations of their own, and SHA-256 reads and hashes many blocks at once. The aims are for 100 MB of text: 200 ms for words by a loop over bytes, 48 ms for a search for each line and 400 ms for SHA-256. On `Ubuntu 24 x86_64` the three are [not reached](benchmarks/results.md): 302, 115 and 510 ms. The first words about 64 MiB compared other sizes with these aims.
 - The loop of `words` is bounded by two branches that depend on the data. Without the second comparison of its range test it is about 8 % faster and without the count of lines about 5 %. What Clang makes without branches in C takes less than half the time. That needs a conditional update in selection with a rule for it in the witness, which is not done. `matching` is within 4 % of `memchr` and `memmem` in C, so the aim of 48 ms is not one of the generated code alone.
-- The 100 MB `bench_text` medians on `Ubuntu 24 x86_64` are: `words` 335.3 ms, `matching` 122.9 ms, `digest` 491.6 ms, `counting` 25.4 ms. `bench_scale` native: 1,000 lines compile 0.56 ms / emit 2.16 ms (`object_ms` 0.02 ms, peak 3,924 KiB); 10,000 lines compile 7.68 ms / emit 21.16 ms (`object_ms` 0.06 ms, peak 13,432 KiB).
+- `bench_scale` native: 1,000 lines compile 0.56 ms / emit 2.16 ms (`object_ms` 0.02 ms, peak 3,924 KiB); 10,000 lines compile 7.68 ms / emit 21.16 ms (`object_ms` 0.06 ms, peak 13,432 KiB).
 - The allocator still gives a value one place for its life. The loops of these programs spill nothing, so splitting has no measurement in its favour. A version of SHA-256 that kept its state in variables across a whole block spilled and was a quarter slower. Writing it with copies in the loop settled that, and it is the case to begin with.
 - AVX2 is not used, for the reason in the [contract](docs/internals/native.md#read-only-bulk-byte-operations).
 - The x86-64 encoder (`tooling/erydan/x64_form.ery`) and ELF64 writers (`tooling/erydan/elf_image.ery` and `tooling/erydan/elf_object.ery`) are built in Erydan for `ery_self` with no C fallback, while `stage` links their C references in `ery` ([ADR 031](docs/adr/031-erydan-in-erydan.md)). `cmake/parts.cmake` holds the part rules to keep `CMakeLists.txt` under 1,000 lines. In C remain the frontend, the validator, the interpreter, selection, allocation, facts, jumps and links, the fixed sequences, everything for arm64, Mach-O writers, the witness and the C backend.
@@ -20,21 +20,35 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
-On `Ubuntu 24 x86_64`:
+The qualification checks of v0.0.1 passed on the commits below. The last commit that changes code, a test or a build file is 3c4b6e7. The commits after it change documents only, so each of these checks is about the same code. The job of the pull request runs again on every commit, and its result is with the pull request, not here.
 
-- The `local` gates pass, 82 suites in Release.
-- The 123 suites pass in a Release build with Clang ASan and UBSan, without a warning, `minisign` in 8 s of its 60. A Debug build does not pass: `minisign_test`, unoptimized, takes about 80 s there, without a report. CI and exhaustive.yml build Release, and no limit changed.
+| Check | Host and target | Commit |
+| --- | --- | --- |
+| `local` gates, 82 suites in Release | `Ubuntu 24 x86_64` | 3c4b6e7 |
+| 123 suites, Release with Clang ASan and UBSan, no warning, `minisign` in 8 s of its 60 | `Ubuntu 24 x86_64` | adae0e2 |
+| Job of the pull request (ci.yml), every suite with sanitizers | `Ubuntu 24 x86_64` | 63569b5 |
+| Whole list of planted defects, four shards , run 52544772777 | `Ubuntu 24 x86_64` | c821364 |
+| Planted defects that need macOS , run 52563161956 | `macOS 15 arm64` and `macOS 15 x86_64` | 63569b5 |
+| Campaigns , run 52544779270 | `Ubuntu 24 x86_64` | c821364 |
+| Longer mutation , run 52544782600 | `Ubuntu 24 x86_64` | c821364 |
+| Sanitizers , run 52544786157 | `macOS 15 arm64` and `macOS 15 x86_64` | c821364 |
+| Sanitizers , run 52544790003 | `Ubuntu 24 arm64` | c821364 |
+
 - The C backend declares and assigns only what a written statement reads. tests/fixtures/unread.ery holds that in the `native` suite under `-Wall -Wextra -Werror`. tests/differential/ready.cmake still passes `-Wno-unused-but-set-variable` and `-Wno-unused-function`.
-- The planted defects of the sources that changed are noticed. Four of the ELF64 writers and one of the WASM check had survived: the harness asked suites that never ran the writers, and no test broke only the count of bodies.
-- Native programs of 25 sources, linked and with `--no-linker`, are the same bytes from a GCC Release and a Clang sanitizer build of the compiler. Two GCC Release build trees give the same `erydan` and parts.
+- Four planted defects of the ELF64 writers and one of the WASM check had survived: the harness asked suites that never ran the writers, and no test broke only the count of bodies. Both are corrected.
+- At 553abf4, native programs of 25 sources, linked and with `--no-linker`, were the same bytes from a GCC Release and a Clang sanitizer build of the compiler on `Ubuntu 24 x86_64`. Two GCC Release build trees gave the same `erydan` and parts. Object files and headers were not compared.
+
+Limitations that remain:
+
+- **Performance.** The three aims for 100 MB of text are missed, on `Ubuntu 24 x86_64`: words by a loop over bytes 302 ms against 200, a search for each line 115 ms against 48, SHA-256 510 ms against 400. No optimization pass was added for them. See [Native performance](#native-performance).
+- **Debug sanitizer builds.** `minisign_test`, unoptimized, takes about 80 s with Clang ASan and UBSan, more than its limit of 60 s, and reports nothing. That build does not pass. CI and exhaustive.yml build Release, and no limit or test changed.
+- **Linux on arm64.** There is no native backend, and the target is refused with E503. It needs an AArch64 ELF64 writer, a runtime for its calls and qualification on real hardware. The sanitizer run on `Ubuntu 24 arm64` does not qualify native code there.
+- **The 64 MiB measurements** first recorded are of a generator that was not committed. `bench_text` with `--size 67108864 --no-linker`, run as [benchmarks/README.md](benchmarks/README.md#programs-that-read-text) says, uses the committed one and reproduces the method, not the input.
+- The operations for words and pairs on arm64 have run only in the emulator of the tests.
 
 Not done:
 
-- The whole list of planted defects, the campaigns and the longer mutation on the last commit, and everything on macOS and Linux arm64: exhaustive.yml has them.
 - The qualification of the release (ci.yml, by hand, on the final commit on `main`).
-- Linux on arm64 has no native backend (E503). It needs an AArch64 ELF64 writer, a runtime for its calls and real hardware.
-- The operations for words and pairs on arm64 have run only in the emulator of the tests.
-- The measurements with 64 MiB are of a generator that was not committed. `bench_text` with `--size 67108864 --no-linker`, run as [benchmarks/README.md](benchmarks/README.md#programs-that-read-text) says, uses the committed one and reproduces the method, not the input, of those runs.
 
 - `tests/conformance/driver.c` failed once on `macOS 15 x86_64` with sanitizers, in a build that has to succeed, and passed there on the next commit. The cause is not known. Its tools have one second, so a slow start would do it. It now prints which build it was and how long it took.
 - A maintainer approved that [benchmarks/results.md](benchmarks/results.md) stays above 1,000 lines, undivided, for v0.0.1.

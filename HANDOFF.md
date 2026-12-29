@@ -34,7 +34,7 @@ Not done:
 - The qualification of the release (ci.yml, by hand, on the final commit on `main`).
 - Linux on arm64 has no native backend (E503). It needs an AArch64 ELF64 writer, a runtime for its calls and real hardware.
 - The operations for words and pairs on arm64 have run only in the emulator of the tests.
-- The measurements with 64 MiB are of a generator that was not committed. `bench_text --size 67108864 --no-linker` uses the committed one and reproduces the method, not the input, of those runs.
+- The measurements with 64 MiB are of a generator that was not committed. `bench_text` with `--size 67108864 --no-linker`, run as [benchmarks/README.md](benchmarks/README.md#programs-that-read-text) says, uses the committed one and reproduces the method, not the input, of those runs.
 
 - `tests/conformance/driver.c` failed once on `macOS 15 x86_64` with sanitizers, in a build that has to succeed, and passed there on the next commit. The cause is not known. Its tools have one second, so a slow start would do it. It now prints which build it was and how long it took.
 - A maintainer approved that [benchmarks/results.md](benchmarks/results.md) stays above 1,000 lines, undivided, for v0.0.1.

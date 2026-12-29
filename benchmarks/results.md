@@ -2,7 +2,7 @@
 
 ## Text programs on Linux at two sizes (0.0.1)
 
-Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release build, `--no-linker`, `bench_text` with 11 rounds after one that is not counted. The C counterparts are benchmarks/text/words.c and matching.c at `-O2`. All outputs of a row are equal. Medians in ms. The aims are those for 100 MB.
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release build, `--no-linker`, `bench_text` with 11 rounds after one that is not counted. The input at both sizes is that of the generator of `bench_text`. The C counterparts are benchmarks/text/words.c and matching.c at `-O2`. All outputs of a program at one size are equal. Medians in ms. The aims are those for 100 MB.
 
 | Program | 64 MiB | 100 MB | GCC, 100 MB | Clang, 100 MB | Aim |
 | --- | ---: | ---: | ---: | ---: | ---: |

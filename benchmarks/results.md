@@ -1,5 +1,18 @@
 # Recorded results
 
+## Text programs on Linux at two sizes (0.0.1)
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release build, `--no-linker`, `bench_text` with 11 rounds after one that is not counted. The C counterparts are benchmarks/text/words.c and matching.c at `-O2`. All outputs of a row are equal. Medians in ms. The aims are those for 100 MB.
+
+| Program | 64 MiB | 100 MB | GCC, 100 MB | Clang, 100 MB | Aim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `words`, a loop over bytes | 204.3 | 301.8 | 202.2 | 133.9 | 200, missed |
+| `matching`, a search for each line | 78.0 | 114.8 | 110.7 | 110.2 | 48, missed |
+| `digest`, SHA-256 | 343.4 | 510.1 | – | – | 400, missed |
+| `counting`, words by `std::text` | 16.6 | 22.4 | – | – | 200, reached |
+
+Peak resident memory of the Erydan programs is 568 to 1,024 KiB.
+
 ## Words, pairs and SHA-256 on macOS (0.0.1)
 
 Host and target: `macOS 26 x86_64`, native execution, Release builds, one workload at a time, `bench_text` with 7 rounds after one that is not counted. The input is 100 MB of generated log lines. The baseline is the revision before these changes. Both builds make the programs from the same, new source, and their outputs are equal and those of `wc`, `grep` and a system tool for SHA-256. A short local run; it qualifies no release and says nothing of Linux or arm64.

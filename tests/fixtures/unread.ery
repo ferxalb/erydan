@@ -30,6 +30,8 @@ fn main() {
     let window = words[0..1]
     let copied = copy(words)
     let mut bytes = array(u8, 4)
+    let mut lone = array(u64, 2)
+    let alone = lone[1]
     let owned = S { b: own(u8, 4), n: 1 }
     let member = owned.b[1]
     let part = owned.b[0..2]

@@ -982,5 +982,9 @@ plant(${f} "if (j == COMMANDS || x->command[j])" "if (j == COMMANDS)")
 plant(${f} "strcmp((const char *)bytes + import[pointer[(to - stubs.at) / x->stub]],
                function_name(external, o->arm64)))" "!import)")
 set(needs "")
+# Operands of the C backend that no written statement reads. At the end, so that
+# the numbers before stay.
+set(f compiler/backend/c/emit.c)
+plant(${f} "i->op == INDEX ? value : (used & USE_P) != 0;" "i->op == INDEX || (used & USE_P) != 0;")
 
 finish()

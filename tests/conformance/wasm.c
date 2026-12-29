@@ -305,6 +305,12 @@ static void changes(void) {
   change(&o, section(&o, 5) + 1, 1, 0);      /* memory without a limit */
   change(&o, section(&o, 5), 1, 2);          /* two memories */
   change(&o, section(&o, 6) + 2, 0, 1);      /* a global that varies */
+  /* A count of bodies that is not that of the functions. Nothing else in the
+     module differs, so only the comparison of the two refuses it. */
+  const unsigned char bodies = o.bytes[section(&o, 10)];
+  REQUIRE(bodies > 1 && bodies < 127);
+  change(&o, section(&o, 10), bodies, (unsigned char)(bodies + 1));
+  change(&o, section(&o, 10), bodies, (unsigned char)(bodies - 1));
   /* Changes that an engine would take: data over the record of a trap or in the
      exchange memory, and less memory than the exchange needs. The numbers keep
      their two bytes. */

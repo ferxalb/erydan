@@ -15,10 +15,9 @@ static void hand(const Unit *u, unsigned to, unsigned from, unsigned n) {
 /* A register that gave away what it owned has no elements left to reach. */
 static void forget(const Unit *u, unsigned r) {
   unsigned type = u->p->ins[r].type;
-  if (type == HEAP) {
-    if (uses_n(u, r))
-      fprintf(u->out, "n%u=0;\n", r);
-  } else if (uses_v(u, r))
+  if (type == HEAP)
+    fprintf(u->out, "n%u=0;\n", r);
+  else
     fprintf(u->out, "v%u=(t%u){0};\n", r, type);
 }
 static void member(const Unit *u, unsigned r, const Place *at) {

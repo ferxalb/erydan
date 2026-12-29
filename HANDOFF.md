@@ -27,12 +27,12 @@ The qualification checks of v0.0.1 passed on the commits below. The last commit 
 | `local` gates, 82 suites in Release | `Ubuntu 24 x86_64` | 3c4b6e7 |
 | 123 suites, Release with Clang ASan and UBSan, no warning, `minisign` in 8 s of its 60 | `Ubuntu 24 x86_64` | adae0e2 |
 | Job of the pull request (ci.yml), every suite with sanitizers | `Ubuntu 24 x86_64` | 63569b5 |
-| Whole list of planted defects, four shards , run 52544772777 | `Ubuntu 24 x86_64` | c821364 |
-| Planted defects that need macOS , run 52563161956 | `macOS 15 arm64` and `macOS 15 x86_64` | 63569b5 |
-| Campaigns , run 52544779270 | `Ubuntu 24 x86_64` | c821364 |
-| Longer mutation , run 52544782600 | `Ubuntu 24 x86_64` | c821364 |
-| Sanitizers , run 52544786157 | `macOS 15 arm64` and `macOS 15 x86_64` | c821364 |
-| Sanitizers , run 52544790003 | `Ubuntu 24 arm64` | c821364 |
+| Whole list of planted defects, four shards, run 52544772777 | `Ubuntu 24 x86_64` | c821364 |
+| Planted defects that need macOS, run 52563161956 | `macOS 15 arm64` and `macOS 15 x86_64` | 63569b5 |
+| Campaigns, run 52544779270 | `Ubuntu 24 x86_64` | c821364 |
+| Longer mutation, run 52544782600 | `Ubuntu 24 x86_64` | c821364 |
+| Sanitizers, run 52544786157 | `macOS 15 arm64` and `macOS 15 x86_64` | c821364 |
+| Sanitizers, run 52544790003 | `Ubuntu 24 arm64` | c821364 |
 
 - The C backend declares and assigns only what a written statement reads. tests/fixtures/unread.ery holds that in the `native` suite under `-Wall -Wextra -Werror`. tests/differential/ready.cmake still passes `-Wno-unused-but-set-variable` and `-Wno-unused-function`.
 - Four planted defects of the ELF64 writers and one of the WASM check had survived: the harness asked suites that never ran the writers, and no test broke only the count of bodies. Both are corrected.

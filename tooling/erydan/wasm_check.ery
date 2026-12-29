@@ -153,7 +153,7 @@ fn repeated(m: u8[], first: u64, at: u64, x: Offer) {
 fn offers(m: u8[], functions: u64) {
     let s = wasm_read::section(m, 7)
     let count = wasm_read::unsigned(m, s.next)
-    if count.value < 6 || count.value > 128 { return 0 }
+    if count.value < 6 || count.value > 8197 { return 0 }
     let mut at = count.next
     let mut called = 0
     let mut k = 0

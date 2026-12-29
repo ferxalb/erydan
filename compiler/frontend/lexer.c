@@ -562,21 +562,28 @@ static bool rehash_symbols(Parser *p) {
   return true;
 }
 static bool grow_symbols(Parser *p) {
-  unsigned was = p->sym_cap;
-  if (!parser_grow((void **)&p->names, &p->sym_cap, was + 1, sizeof *p->names,
+  /* One capacity for four tables, published only once all of them have it. A
+     failure leaves some larger than it says, which is harmless. */
+  const unsigned was = p->sym_cap;
+  unsigned cap = was;
+  if (!parser_grow((void **)&p->names, &cap, was + 1, sizeof *p->names,
                    p->init_names, false))
     return false;
-  unsigned cap = was;
-  if (!parser_grow((void **)&p->handler, &cap, p->sym_cap, sizeof *p->handler,
+  const unsigned next = cap;
+  cap = was;
+  if (!parser_grow((void **)&p->handler, &cap, next, sizeof *p->handler,
                    p->init_handler, true))
     return false;
   cap = was;
-  if (!parser_grow((void **)&p->bind, &cap, p->sym_cap, sizeof *p->bind,
+  if (!parser_grow((void **)&p->bind, &cap, next, sizeof *p->bind,
                    p->init_bind, true))
     return false;
   cap = was;
-  return parser_grow((void **)&p->global, &cap, p->sym_cap, sizeof *p->global,
-                     p->init_global, true);
+  if (!parser_grow((void **)&p->global, &cap, next, sizeof *p->global,
+                   p->init_global, true))
+    return false;
+  p->sym_cap = next;
+  return true;
 }
 bool add_name(Parser *p, Span t, unsigned *id) {
   unsigned n = t.end - t.start;

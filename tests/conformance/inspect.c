@@ -237,6 +237,43 @@ static void longest(void) {
   REQUIRE(n > 200000 && !strncmp(start, want, n));
   release(p);
 }
+/* Names that no record has room for: the program is refused before anything of
+   it is printed, and version 1, which has no names, still answers. */
+static void too_long(void) {
+  enum { HALF = 200000, TYPES_ = 8 };
+  static char file[TYPES_][BYTES + 1], root[BYTES + 1], half[HALF];
+  static char module[TYPES_][3];
+  Source s[1 + TYPES_ + STANDARD_MODULES] = {{.text = TEXT(root)}};
+  size_t n = 0;
+  memset(half, 'n', HALF - 1);
+  for (unsigned k = 0; k < TYPES_; k++) {
+    snprintf(module[k], sizeof module[k], "m%u", k);
+    s[k + 1] = (Source){.name = module[k], .text = TEXT(file[k])};
+    n += (size_t)snprintf(root + n, sizeof root - n, "import %s ", module[k]);
+    REQUIRE((size_t)snprintf(file[k], sizeof file[k],
+                             "pub enum %s%u:u8{A=0} pub fn f()->%s%u{%s%u::A}",
+                             half, k, half, k, half, k) < sizeof file[k]);
+  }
+  snprintf(root + n, sizeof root - n,
+           "generic fn g(a,b,c,d,e,f,g,h){a} fn main(){let z=g(m0::f(),m1::f(),"
+           "m2::f(),m3::f(),m4::f(),m5::f(),m6::f(),m7::f()) 0}");
+  Program *p = made(s, 1 + TYPES_);
+  for (unsigned version = 2; version <= 8; version++)
+    if (version >= 5) {
+      REQUIRE(inspect(p, s, version) == 1);
+      REQUIRE(!fflush(stdout));
+      FILE *in = fopen(path, "rb");
+      REQUIRE(in && !fseek(in, (long)seen, SEEK_SET));
+      const size_t size = fread(got, 1, sizeof got - 1, in);
+      fclose(in);
+      got[size] = 0;
+      seen += size;
+      REQUIRE(!strncmp(got, "{\"code\":\"E002\",", 15) &&
+              strstr(got, "\"signature is too long to inspect\""));
+    }
+  REQUIRE(!inspect(p, s, 1));
+  release(p);
+}
 int main(void) {
   REQUIRE(freopen(path, "wb", stdout));
   diagnostics();
@@ -244,6 +281,7 @@ int main(void) {
   several();
   effects();
   longest();
+  too_long();
   REQUIRE(!fclose(stdout));
   remove(path);
   return 0;

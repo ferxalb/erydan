@@ -84,7 +84,7 @@ No address of a frame is ever handed over for arguments or results, so there is 
 
 A frame has, from the top: saved registers, the areas of fixed arrays, spilled values, the words for calls. An array takes whole words, and one more above them, so that the address just past its last element is still its own. It is filled or copied when EryIR makes it, a small one word by word and a larger one with one `rep stosq` or `rep movsq`. A frame is taken after the registers are saved, at most a page at a time, and each page is touched before the next is taken, so a stack that is too small ends at its guard page. See [below](#the-stack-and-its-guard).
 
-The code of a trap stands after the last block of its function. It puts `start | code << 20` in `edi` and `end | (module + 1) << 20` in `esi`, with 0 for the root module, and calls the trap routine, which does not return.
+The code of a trap stands after the last block of its function. It puts `start | code << 21` in `edi` and `end | (module + 1) << 21` in `esi`, with 0 for the root module, and calls the trap routine, which does not return.
 
 ## Runtime
 
@@ -410,7 +410,7 @@ For macOS the global symbols have one more underscore, as every name of C has th
 
 An entry goes down 368 bytes with its return address and the registers, and the pushes for arguments write each word, so the rule for the [guard](#the-stack-and-its-guard) holds from the caller's frame on.
 
-**A dynamic library** of macOS is compared with the object as an executable is ([above](#macos)), with these differences: it has no zero page, loader or entry, it has a name, its export trie offers exactly the global symbols at their code, and one whose code calls nothing of the system has no pointers and no jumps. Only check/macho.c decides.
+**A dynamic library** of macOS is compared with the object as an executable is ([above](#macos)), with these differences: it has no zero page, loader or entry, it has a name, its export trie offers exactly the global symbols at their code and is at most 1,024 nodes deep, and one whose code calls nothing of the system has no pointers and no jumps. Only check/macho.c decides.
 
 ## The stack and its guard
 

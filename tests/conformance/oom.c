@@ -303,6 +303,33 @@ static void scalability_oom(void) {
   release(p);
   REQUIRE(!outstanding);
 }
+/* A name that is first met where the parser only looks ahead, when the tables of
+   names are full. A failed growth of one of them must leave all of them with the
+   room that the parser counts on. */
+static void speculative_names_oom(void) {
+  static char s[16384];
+  const Dialect modern = {.edition = (const unsigned char[]){EDITION_2026}};
+  for (unsigned names = 248; names <= 260; names++) {
+    size_t n = (size_t)snprintf(s, sizeof s, "def main()\n");
+    for (unsigned k = 0; k < names; k++)
+      n += (size_t)snprintf(s + n, sizeof s - n, "v%u = 1\n", k);
+    n += (size_t)snprintf(s + n, sizeof s - n, "x = copy(absent)\n0\nend\n");
+    REQUIRE(n < sizeof s);
+    const Source source = {NULL, (const unsigned char *)s, n};
+    for (unsigned k = 1;; k++) {
+      Error e;
+      countdown = k;
+      Program *p = compile_as(&source, 1, &modern, &e);
+      REQUIRE(!p && !outstanding && k < 512);
+      if (countdown) { /* nothing failed: the name is unknown */
+        REQUIRE(e.code != 4);
+        break;
+      }
+      REQUIRE(e.code == 4);
+    }
+    countdown = 0;
+  }
+}
 int main(void) {
   typed();
   owned();
@@ -310,6 +337,7 @@ int main(void) {
   direct();
   contextual();
   scalability_oom();
+  speculative_names_oom();
   const char *s = "fn f(x:u64[])->u64{x[0]} fn w(x,n){x[0]=n f(x)}"
                   "fn main()->u64{let a=[3] let mut n=0 while n<2{region{"
                   "let mut b=alloc(4) b[n]=a[0] n=n+w(b[n..],3)-2}} n}";

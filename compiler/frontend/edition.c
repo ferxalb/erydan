@@ -6,12 +6,13 @@
 Spot here_now(const Parser *p) {
   return (Spot){p->tok, p->kind, p->brackets, p->err->code != 0};
 }
-/* What reading ahead reported does not count: it is read again. */
+/* What reading ahead reported does not count: it is read again. A failed
+   allocation does, as the reading again may not repeat it. */
 void back_to(Parser *p, Spot at) {
   p->tok = at.tok;
   p->kind = at.kind;
   p->brackets = at.brackets;
-  if (!at.failed) {
+  if (!at.failed && p->err->code != 4) {
     *p->err = (Error){0};
     p->mismatch = false;
   }

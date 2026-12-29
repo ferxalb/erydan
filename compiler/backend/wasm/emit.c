@@ -214,7 +214,6 @@ static bool assemble(Unit *u, unsigned char *names, Object *o) {
   ASK(n, head, u->facts, size, names, named, u->coded, u->head, sizeof u->head);
   const uint64_t literals = u->marks + 16 * (uint64_t)u->p->nr + u->arrays;
   ASK(tail, data, literals, u->pooled, u->body, sizeof u->body);
-  ASK(tail, data, literals, u->pooled, u->body, sizeof u->body);
   const uint64_t whole = n + u->coded + tail + u->pooled;
   if (n > sizeof u->head || whole > WASM_BYTES) {
     free(offers);

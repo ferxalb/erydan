@@ -13,6 +13,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../tests/ir_tables.h"
 #include "frontend/parser.h"
+#include "rss.h"
 #include <inttypes.h>
 #include <malloc.h>
 #include <stdarg.h>
@@ -487,8 +488,9 @@ int main(int argc, char **argv) {
   } while (spent < budget);
   cpu = now(CLOCK_PROCESS_CPUTIME_ID) - cpu;
   struct rusage use;
-  getrusage(RUSAGE_SELF, &use);
+  const long resident =
+      getrusage(RUSAGE_SELF, &use) ? PEAK_UNMEASURED : peak_kib(&use);
   printf("%.1f %.1f %" PRIu64 " %zu %ld %016" PRIx64 "\n", spent / (double)done,
-         cpu / (double)done, per, high, use.ru_maxrss, digest);
+         cpu / (double)done, per, high, resident, digest);
   return 0;
 }

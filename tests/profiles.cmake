@@ -50,6 +50,7 @@ set(suites
   bulk:fast:3:all
   bulk_read:fast:3:all
   form:fast:1:all
+  elf_parts:fast:1:all
   straight:fast:1:all
   arm64:fast:2:all
   image:fast:1:all
@@ -187,7 +188,7 @@ set(local_suites
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
   guard infer context whole types modules flow driver native modules_native
   direct streams_programs access_programs network_programs ready
-  library_programs tools x64_selection x64_native streams_probe turned bulk_read form straight std_edges)
+  library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

@@ -1,0 +1,46 @@
+struct S { b: own u8[], n: u64 }
+
+fn quotient(x: u64, y: u64) {
+    let unread = x / y
+    let left = x % y
+    x
+}
+
+fn element(a: u8[]) {
+    let unread = a[1]
+    len(a)
+}
+
+fn signs(x: i64, y: i64) {
+    let product = x * y
+    let unread = x / y
+    let left = x % y
+    0
+}
+
+fn main() {
+    let x = 8
+    let s = 1
+    let shifted = x >> s
+    let narrow = 3u8
+    let widened = cast(u64, narrow)
+    let mut words = array(u64, 2)
+    words[0] = 1
+    let word = words[1]
+    let window = words[0..1]
+    let copied = copy(words)
+    let mut bytes = array(u8, 4)
+    let mut lone = array(u64, 2)
+    let alone = lone[1]
+    let owned = S { b: own(u8, 4), n: 1 }
+    let member = owned.b[1]
+    let part = owned.b[0..2]
+    let mut heap = own(u8, 2)
+    heap = own(u8, 3)
+    let mut other = own(u64, 2)
+    other[0] = 5
+    let mut moved = move(other)
+    other = move(moved)
+    let unused = signs(-9i64, 2i64)
+    quotient(7, 2) + element(bytes) + other[0] + len(heap)
+}

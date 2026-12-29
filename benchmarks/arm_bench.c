@@ -14,6 +14,7 @@
    process, which needs no host of that target. Each prints one line of JSON. */
 #define _DEFAULT_SOURCE
 #include "backend/native/native.h"
+#include "rss.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -43,7 +44,8 @@ static uint64_t now(void) {
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 typedef struct {
-  uint64_t ns, cpu_ns, rss_kib;
+  uint64_t ns, cpu_ns;
+  long rss_kib; /* or PEAK_UNMEASURED */
   size_t bytes;
   int status;
 } Sample;
@@ -91,12 +93,12 @@ static Sample spawn(char *const argv[], const char *input, unsigned char *out) {
           1000000000u +
       ((uint64_t)used.ru_utime.tv_usec + (uint64_t)used.ru_stime.tv_usec) *
           1000u;
-#ifdef __APPLE__
-  s.rss_kib = (uint64_t)used.ru_maxrss / 1024u; /* bytes there */
-#else
-  s.rss_kib = (uint64_t)used.ru_maxrss;
-#endif
+  s.rss_kib = peak_kib(&used);
   return s;
+}
+/* A peak without a value is null, not a number. */
+static const char *json_peak(long kib, char out[24]) {
+  return kib > 0 ? peak_text(kib, out) : "null";
 }
 static int order(const void *a, const void *b) {
   const uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
@@ -133,7 +135,7 @@ static void run(int argc, char **argv) {
   char *program[MOST_SIDES];
   static uint64_t ns[MOST_SIDES][MOST_ROUNDS], cpu[MOST_SIDES][MOST_ROUNDS],
       ratio[MOST_SIDES][MOST_ROUNDS];
-  uint64_t rss[MOST_SIDES] = {0};
+  long rss[MOST_SIDES] = {0};
   for (unsigned s = 0; s < sides; s++) {
     program[s] = strchr(argv[6 + s], '=');
     if (!program[s])
@@ -156,8 +158,7 @@ static void run(int argc, char **argv) {
         continue;
       ns[s][r - warmups] = x.ns;
       cpu[s][r - warmups] = x.cpu_ns;
-      if (x.rss_kib > rss[s])
-        rss[s] = x.rss_kib;
+      rss[s] = peak_more(rss[s], x.rss_kib);
     }
   for (unsigned s = 0; s < sides; s++)
     for (unsigned r = 0; r < rounds; r++)
@@ -175,10 +176,10 @@ static void run(int argc, char **argv) {
     printf("%s\"%s\":{\"median_ns\":%" PRIu64 ",\"min_ns\":%" PRIu64
            ",\"p90_ns\":%" PRIu64 ",\"max_ns\":%" PRIu64
            ",\"spread_permille\":%" PRIu64 ",\"cpu_median_ns\":%" PRIu64
-           ",\"peak_rss_kib\":%" PRIu64 ",\"ratio_permille\":%" PRIu64 "}",
+           ",\"peak_rss_kib\":%s,\"ratio_permille\":%" PRIu64 "}",
            s ? "," : "", argv[6 + s], median, ns[s][0], at(ns[s], rounds, 90),
-           ns[s][rounds - 1], spread, at(cpu[s], rounds, 50), rss[s],
-           at(ratio[s], rounds, 50));
+           ns[s][rounds - 1], spread, at(cpu[s], rounds, 50),
+           json_peak(rss[s], (char[24]){0}), at(ratio[s], rounds, 50));
   }
   printf("},\"stable\":%s}\n", stable ? "true" : "false");
 }
@@ -187,9 +188,9 @@ static void timed(int argc, char **argv) {
     die("usage: time -- COMMAND...");
   unsigned char out[MOST_OUTPUT];
   const Sample x = spawn(argv + 3, "/dev/null", out);
-  printf("{\"ns\":%" PRIu64 ",\"cpu_ns\":%" PRIu64 ",\"peak_rss_kib\":%" PRIu64
+  printf("{\"ns\":%" PRIu64 ",\"cpu_ns\":%" PRIu64 ",\"peak_rss_kib\":%s"
          ",\"status\":%d}\n",
-         x.ns, x.cpu_ns, x.rss_kib, x.status);
+         x.ns, x.cpu_ns, json_peak(x.rss_kib, (char[24]){0}), x.status);
   exit(x.status ? 1 : 0);
 }
 typedef struct {

@@ -26,14 +26,20 @@ On x86_64 Linux and macOS `stage` makes of each part an object with `emit_librar
 
 The meaning of a command line (command.ery) is a part too, and the [WebAssembly backend](032-portable-modules.md) is the first of the compiler, as a library that `stage` does not link. The C that command.ery took the place of is the reference of its suite, and nowhere else.
 
-## Extension in 0.0.1: a part of the native backend
+## Extension in 0.0.1: parts of the native backend
 
-The encoder of x86-64 instructions is the first part of what `stage` itself is linked with. It exists twice: native/x64/form.c, and tooling/erydan/x64_form.ery behind native/x64/form_part.c, with one function as their interface.
+The encoder of x86-64 instructions and the ELF64 relocatable object and static executable writers are the first parts of what `stage` itself is linked with. Each exists twice:
 
-* The library `ery` has the one in C, and `stage` links it. `stage` makes the one in Erydan, and the library `ery_self`, which only the driver links, has that. All other sources are the same objects, so the graph has no cycle and starts from a C compiler.
-* Which one a program has is decided when it is linked. Nothing chooses while it runs, and there is no way back to C if the one in Erydan refuses: the build of the program then fails.
-* The C stays as the reference. The suite `form` requires equal bytes and lengths for every operation, register and form of an address, and has the decoder of the witness read them back. The witness checks what either wrote, as before.
-* Jumps, links and the fixed sequences of many instructions stay in C, in native/x64/encode.c.
+* x86-64 encoder: `native/x64/form.c`, and `tooling/erydan/x64_form.ery` behind `native/x64/form_part.c`.
+* ELF64 static executable (`--no-linker`): `native/image.c`, and `tooling/erydan/elf_image.ery` behind `native/image_part.c`.
+* ELF64 relocatable object: `native/elf.c`, and `tooling/erydan/elf_object.ery` behind `native/elf_part.c`.
+
+Rules:
+
+* The library `ery` has the C references, and `stage` links it. `stage` builds the Erydan parts, and the library `ery_self`, which only the driver links, links those parts in place of the C references. All other sources are shared object files, so the graph has no cycle and starts from a C compiler.
+* Which implementation a program links is decided at link time. Nothing chooses at run time, and there is no fallback to C if an Erydan part refuses: the build fails.
+* The C files remain as references. `form` compares `x64_form.ery` with `form.c` for every operation, register and addressing form, and has the decoder of the witness read them back. `elf_parts` compares `elf_image.ery` and `elf_object.ery` byte-for-byte with `image.c` and `elf.c`, including page boundaries, multi-batch relocations/symbols, exported symbols and text larger than `HEAP_CELLS`. It checks separately that the Erydan writers refuse a buffer that is too small. The witness checks what either wrote, as before.
+* Jumps, links and the fixed sequences of many instructions stay in C, in `native/x64/encode.c`. Mach-O and ARM64 writers stay in C.
 
 ## Consequences
 

@@ -296,7 +296,8 @@ void network_functions(const Unit *u) {
 }
 void network_operation(const Unit *u, const Inst *i, unsigned j) {
   const unsigned a = i->arg[0], b = i->arg[1];
-  fprintf(u->out, "v%u=", j);
+  if (uses_v(u, j))
+    fprintf(u->out, "v%u=", j);
   switch (i->op) {
   case CLOCK:
     fputs("ery_clock();\n", u->out);

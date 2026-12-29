@@ -2,7 +2,10 @@
 # the same C++, built and run. It adds to json, failures and artifacts, and sets
 # speed_rows, build_rows, regressions and compared.
 # --- Benchmarks -------------------------------------------------------------
-set(speed_rows "")
+if(rss STREQUAL "")
+        set(rss "unmeasured")
+      endif()
+      set(speed_rows "")
 set(build_rows "")
 set(regressions "")
 set(compared 0)
@@ -196,8 +199,13 @@ int main() {
           endif()
         endif()
       endif()
+      if(rss STREQUAL "")
+        set(rss "unmeasured")
+      endif()
       set(speed_rows "${speed_rows}| ${name} | ${label} | ${median_ms} | ${p90_ms} | ${percent}% | ${rate} | ${times} | ${rss} | ${verdict} |\n")
-      math(EXPR compile_rss "${compile_rss}")
+      if(compile_rss STREQUAL "")
+        set(compile_rss "unmeasured")
+      endif()
       set(build_rows "${build_rows}| ${name} | ${label} | ${compile_ms} | ${compile_rss} | ${bytes} |\n")
     endforeach()
     if(witness)

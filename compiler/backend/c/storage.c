@@ -30,11 +30,14 @@ static void member(const Unit *u, unsigned r, const Place *at) {
 static void access(const Unit *u, const Inst *i, unsigned j) {
   FILE *out = u->out;
   unsigned a = i->arg[0], b = i->arg[1], c = i->arg[2];
-  if (i->op == LEN)
-    fprintf(out, "v%u=n%u;\n", j, a);
-  else if (i->op == INDEX) {
+  if (i->op == LEN) {
+    if (uses_v(u, j))
+      fprintf(out, "v%u=n%u;\n", j, a);
+  } else if (i->op == INDEX) {
     fprintf(out, "if(v%u>=n%u)", b, a);
     trap(u, 403, i->at);
+    if (!uses_v(u, j))
+      return;
     if (i->type == U64)
       fprintf(out, "v%u=p%u[v%u];\n", j, a, b);
     else {
@@ -54,7 +57,12 @@ static void access(const Unit *u, const Inst *i, unsigned j) {
   } else {
     fprintf(out, "if(v%u>v%u||v%u>n%u)", b, c, c, a);
     trap(u, 404, i->at);
-    fprintf(out, "p%u=p%u+v%u;n%u=v%u-v%u;\n", j, a, b, j, c, b);
+    if (uses_p(u, j))
+      fprintf(out, "p%u=p%u+v%u;", j, a, b);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=v%u-v%u;", j, c, b);
+    if (uses_p(u, j) || uses_n(u, j))
+      fputc('\n', out);
   }
 }
 /* The same for one buffer of an owning struct. */
@@ -64,9 +72,11 @@ static void access_member(const Unit *u, const Inst *i, unsigned j) {
   Place at;
   if (!find_buffer(u->p, u->layout, u->p->ins[a].type, i->target, &at))
     return;
-  if (i->op == LEN)
+  if (i->op == LEN) {
+    if (!uses_v(u, j))
+      return;
     fprintf(out, "v%u=", j);
-  else if (i->op == INDEX || i->op == SET)
+  } else if (i->op == INDEX || i->op == SET)
     fprintf(out, "if(v%u>=", b);
   else
     fprintf(out, "if(v%u>v%u||v%u>", b, c, c);
@@ -77,20 +87,31 @@ static void access_member(const Unit *u, const Inst *i, unsigned j) {
   }
   fputs(".n)", out);
   trap(u, i->op == INDEX || i->op == SET ? 403 : 404, i->at);
-  if (i->op == INDEX)
+  if (i->op == INDEX) {
+    if (!uses_v(u, j))
+      return;
     load(u, j, i->type);
-  else if (i->op != SET)
-    fprintf(out, "p%u=", j);
+  } else if (i->op != SET) {
+    if (uses_p(u, j)) {
+      fprintf(out, "p%u=((%s*)", j, narrow(u, at.type - BUFFER));
+      member(u, a, &at);
+      fprintf(out, ".p)+v%u;", b);
+    }
+    if (uses_n(u, j))
+      fprintf(out, "n%u=v%u-v%u;", j, c, b);
+    if (uses_p(u, j) || uses_n(u, j))
+      fputc('\n', out);
+    return;
+  }
   fprintf(out, "((%s*)", narrow(u, at.type - BUFFER));
   member(u, a, &at);
   if (i->op == INDEX) {
     fprintf(out, ".p)[v%u]", b);
     loaded(u, i->type);
-  } else if (i->op == SET) {
+  } else {
     fprintf(out, ".p)[v%u]=", b);
     stored(u, i->elem, c);
-  } else
-    fprintf(out, ".p)+v%u;n%u=v%u-v%u;\n", b, j, c, b);
+  }
 }
 /* Releases some of the buffers in a register, the last first. */
 static void release_parts(const Unit *u, unsigned r, unsigned first,
@@ -129,6 +150,8 @@ static void leaf(const Unit *u, const Inst *i, unsigned j) {
   if (!find_member(u->p, u->layout, type, i->target, want, &at))
     return;
   if (i->op == EXTRACT) {
+    if (!uses_v(u, j))
+      return;
     bool whole = is_struct(u->p, want);
     if (whole)
       fprintf(out, "v%u=", j);
@@ -160,20 +183,32 @@ bool memory(const Unit *u, const Inst *i, unsigned j) {
     fprintf(out, "ery_release(m%u);\n", (unsigned)i->target);
     return true;
   case ALLOC:
+    if (uses_p(u, j))
+      fprintf(out, "p%u=", j);
     if (i->elem == U64)
-      fprintf(out, "p%u=ery_alloc(v%u,%u,%u);n%u=v%u;\n", j, a, i->at.start,
-              i->at.end, j, a);
+      fprintf(out, "ery_alloc(v%u,%u,%u);", a, i->at.start, i->at.end);
     else
-      fprintf(out, "p%u=ery_typed(v%u,%u,%u,%u);n%u=v%u;\n", j, a,
-              type_bytes(i->elem), i->at.start, i->at.end, j, a);
+      fprintf(out, "ery_typed(v%u,%u,%u,%u);", a, type_bytes(i->elem),
+              i->at.start, i->at.end);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=v%u;", j, a);
+    fputc('\n', out);
     return true;
   case ARRAY:
-    fprintf(out, "memset(a%u,0,sizeof a%u);p%u=a%u;n%u=%" PRIu64 ";\n", j, j, j,
-            j, j, i->value);
+    fprintf(out, "memset(a%u,0,sizeof a%u);", j, j);
+    if (uses_p(u, j))
+      fprintf(out, "p%u=a%u;", j, j);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=%" PRIu64 ";", j, i->value);
+    fputc('\n', out);
     return true;
   case COPY:
-    fprintf(out, "memcpy(a%u,p%u,(size_t)n%u*sizeof *a%u);p%u=a%u;n%u=n%u;\n",
-            j, a, a, j, j, j, j, a);
+    fprintf(out, "memcpy(a%u,p%u,(size_t)n%u*sizeof *a%u);", j, a, a, j);
+    if (uses_p(u, j))
+      fprintf(out, "p%u=a%u;", j, j);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=n%u;", j, a);
+    fputc('\n', out);
     return true;
   case LEN:
   case INDEX:
@@ -186,17 +221,26 @@ bool memory(const Unit *u, const Inst *i, unsigned j) {
       access_member(u, i, j);
     return true;
   case NEW:
-    fprintf(out, "p%u=ery_new(v%u,%u,%u,%u,%u);n%u=v%u;\n", j, a,
-            type_bytes(i->elem), (unsigned)u->root[j], i->at.start, i->at.end,
-            j, a);
+    if (uses_p(u, j))
+      fprintf(out, "p%u=", j);
+    fprintf(out, "ery_new(v%u,%u,%u,%u,%u);", a, type_bytes(i->elem),
+            (unsigned)u->root[j], i->at.start, i->at.end);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=v%u;", j, a);
+    fputc('\n', out);
     return true;
   case MOVE:
   case REFILL: {
     unsigned to = i->op == MOVE ? j : a, from = i->op == MOVE ? a : b,
              type = u->p->ins[from].type;
-    if (type == HEAP)
-      fprintf(out, "p%u=p%u;n%u=n%u;\n", to, from, to, from);
-    else
+    if (type == HEAP) {
+      if (uses_p(u, to))
+        fprintf(out, "p%u=p%u;", to, from);
+      if (uses_n(u, to))
+        fprintf(out, "n%u=n%u;", to, from);
+      if (uses_p(u, to) || uses_n(u, to))
+        fputc('\n', out);
+    } else if (uses_v(u, to))
       fprintf(out, "v%u=v%u;\n", to, from);
     hand(u, u->root[to], u->root[from], owned_by(u, type));
     forget(u, from);
@@ -216,12 +260,15 @@ bool memory(const Unit *u, const Inst *i, unsigned j) {
     leaf(u, i, j);
     return true;
   case READ_IN:
-    fprintf(out, "v%u=ery_read(p%u,n%u);\n", j, a, a);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_read(p%u,n%u);\n", a, a);
     return true;
   case WRITE_OUT:
   case WRITE_ERR:
-    fprintf(out, "v%u=ery_write(%d,p%u,n%u);\n", j, i->op == WRITE_OUT ? 1 : 2,
-            a, a);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_write(%d,p%u,n%u);\n", i->op == WRITE_OUT ? 1 : 2, a, a);
     return true;
   case ARG_COUNT:
   case ARG_GET:
@@ -242,29 +289,43 @@ bool memory(const Unit *u, const Inst *i, unsigned j) {
     network_operation(u, i, j);
     return true;
   case PUT_BYTES:
-    fprintf(out, "v%u=ery_put(p%u,n%u,v%u,p%u,n%u);\n", j, a, a, b,
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_put(p%u,n%u,v%u,p%u,n%u);\n", a, a, b,
             (unsigned)i->arg[2], (unsigned)i->arg[2]);
     return true;
   case FIND_BYTE:
-    fprintf(out, "v%u=ery_find_byte(p%u,n%u,v%u,v%u);\n", j, a, a, b,
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_find_byte(p%u,n%u,v%u,v%u);\n", a, a, b,
             (unsigned)i->arg[2]);
     return true;
   case COUNT_BYTE:
-    fprintf(out, "v%u=ery_count_byte(p%u,n%u,v%u,v%u);\n", j, a, a, b,
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_count_byte(p%u,n%u,v%u,v%u);\n", a, a, b,
             (unsigned)i->arg[2]);
     return true;
   case EQUAL_BYTES:
-    fprintf(out, "v%u=ery_eq_bytes(p%u,n%u,p%u,n%u);\n", j, a, a, b, b);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_eq_bytes(p%u,n%u,p%u,n%u);\n", a, a, b, b);
     return true;
   case PREFIX_BYTES:
-    fprintf(out, "v%u=ery_prefix_bytes(p%u,n%u,p%u,n%u);\n", j, a, a, b, b);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_prefix_bytes(p%u,n%u,p%u,n%u);\n", a, a, b, b);
     return true;
   case COUNT_WORDS:
-    fprintf(out, "v%u=ery_count_words(p%u,n%u,v%u,v%u);\n", j, a, a, b,
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_count_words(p%u,n%u,v%u,v%u);\n", a, a, b,
             (unsigned)i->arg[2]);
     return true;
   case FIND_PAIR:
-    fprintf(out, "v%u=ery_find_pair(p%u,n%u,v%u,v%u);\n", j, a, a, b,
+    if (uses_v(u, j))
+      fprintf(out, "v%u=", j);
+    fprintf(out, "ery_find_pair(p%u,n%u,v%u,v%u);\n", a, a, b,
             (unsigned)i->arg[2]);
     return true;
   case NETX_BIND:
@@ -287,6 +348,8 @@ void aggregate(const Unit *u, const Inst *i, unsigned j) {
   FILE *out = u->out;
   const IR *p = u->p;
   if (i->op == FIELD) {
+    if (!uses_v(u, j))
+      return;
     unsigned base = i->arg[0];
     if (is_struct(p, i->type))
       fprintf(out, "v%u=v%u.f%u;\n", j, base, (unsigned)i->target);
@@ -297,6 +360,8 @@ void aggregate(const Unit *u, const Inst *i, unsigned j) {
     }
     return;
   }
+  if (!owned_by(u, i->type) && !uses_v(u, j))
+    return;
   const Type *d = &p->types[i->type - TYPE_FIRST];
   unsigned first = 0, count_ = d->count;
   if (i->op == INSERT) {
@@ -317,14 +382,15 @@ void call(const Unit *u, const Inst *i, unsigned j) {
   const Function *g = &u->p->f[i->target];
   const Inst *parameter = &u->p->ins[g->first];
   unsigned back = owned_by(u, i->type);
+  bool heap_keep = i->type == HEAP && (uses_p(u, j) || uses_n(u, j));
   for (unsigned x = 0; x < i->n; x++) {
     unsigned n = owned_by(u, parameter[x].type);
     if (n)
       hand(u, u->root[g->first + x], u->root[i->arg[x]], n);
   }
-  if (i->type == HEAP)
+  if (heap_keep)
     fputs("{const ery_own o=", out);
-  else if (i->type != UNIT)
+  else if (i->type != UNIT && i->type != HEAP && uses_v(u, j))
     fprintf(out, "v%u=", j);
   fprintf(out, "f%u(", (unsigned)i->target);
   for (unsigned x = 0; x < i->n; x++) {
@@ -335,8 +401,13 @@ void call(const Unit *u, const Inst *i, unsigned j) {
       fprintf(out, "%sv%u", x ? "," : "", r);
   }
   fputs(");\n", out);
-  if (i->type == HEAP)
-    fprintf(out, "p%u=o.p;n%u=o.n;}\n", j, j);
+  if (heap_keep) {
+    if (uses_p(u, j))
+      fprintf(out, "p%u=o.p;", j);
+    if (uses_n(u, j))
+      fprintf(out, "n%u=o.n;", j);
+    fputs("}\n", out);
+  }
   if (back)
     hand(u, u->root[j], 0, back);
   for (unsigned x = 0; x < i->n; x++)

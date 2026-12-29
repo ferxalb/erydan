@@ -42,7 +42,7 @@ set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
-set(code bulk bulk_read form straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(code bulk bulk_read form elf_parts straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served std_edges streams access network http network_programs streams_programs access_programs)
 set(netx netx)
@@ -52,11 +52,11 @@ if(NOT NODE)
   list(REMOVE_ITEM wasm wasm_host wasm_modules)
 endif()
 set(targets context_test whole_test guard_test compose_test hostile_test separate_test flow_test modules_test
-  compose_generated generated_tool native_test witness_test forged_test mutant_test driver_test
+  compose_generated generated_tool native_test memory_generated witness_test forged_test mutant_test driver_test
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test form_test straight_test turned_test spared_test image_test http_test network_client netx_test
+  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline) # they take a second or two
 list(APPEND targets macho_test darwin_test arm64_test inline_test)
@@ -117,8 +117,7 @@ plant(${f} ".size = is_primitive(t - BUFFER) ? HANDLE_BYTES : 0" ".size = HANDLE
 set(f compiler/frontend/apart.c)
 plant(${f} "h.add + l.less > l.add + h.less" "false")
 plant(${f} "*found = UINT32_MAX" "(void)found")
-plant(${f} "if (i->op == STORE && i->target == ins[reg].target)
-      break;" "")
+plant(${f} "if ((i->op == STORE && i->target == ins[reg].target) ||" "if (false ||")
 set(f compiler/frontend/owner.c)
 plant(${f} "n && viewed_parts(p, b->index, part, n)" "n && false")
 plant(${f} "for (unsigned k = p->nowners; k > from; k--)
@@ -660,9 +659,7 @@ plant(${f} "[ROUTINE_NEW] = 0x1a8" "[ROUTINE_NEW] = 0x1ab")
 plant(${f} "l->at != t->entry + runtime->main" "false")
 set(f compiler/backend/native/x64/encode.c)
 plant(${f} "&& round < ROUNDS" "&& round > 0")
-plant(${f} "near ? 1 : 4);
-}" "4);
-}")
+plant(${f} "if (m->length == SHORT)" "if (m->length != SHORT)")
 # Nothing is published but what was checked.
 set(f driver/posix.c)
 plant(${f} "if (!matches_object(o, image, n))" "if (false)")
@@ -956,6 +953,15 @@ plant(${f} " ||
 # The encoder in Erydan, which `form` holds against the one in C.
 set(f compiler/backend/native/x64/form.c)
 plant(${f} "(prefix & WIDE) | (field >> 3) << 2" "(prefix & WIDE) | (field >> 3) << 1")
+# Multi-predecessor deferral in carry.c, and the ELF64 writers in Erydan.
+set(f compiler/backend/native/carry.c)
+plant(${f} "if (e->ways == 1) {" "if (true) {")
+set(f tooling/erydan/elf_image.ery)
+plant(${f} "wrapping_add(0x401000, entry)" "0x401000")
+plant(${f} "wrapping_sub(wrapping_sub(to, at), 4)" "wrapping_sub(to, at)")
+set(f tooling/erydan/elf_object.ery)
+plant(${f} "put_le(out, at, 62, 2)" "put_le(out, at, 3, 2)")
+plant(${f} "0xfffffffffffffffc" "0")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_wasm.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_arm64.cmake")
 # The file that the linker of macOS makes, which only that host has.
@@ -976,5 +982,9 @@ plant(${f} "if (j == COMMANDS || x->command[j])" "if (j == COMMANDS)")
 plant(${f} "strcmp((const char *)bytes + import[pointer[(to - stubs.at) / x->stub]],
                function_name(external, o->arm64)))" "!import)")
 set(needs "")
+# Operands of the C backend that no written statement reads. At the end, so that
+# the numbers before stay.
+set(f compiler/backend/c/emit.c)
+plant(${f} "i->op == INDEX ? value : (used & USE_P) != 0;" "i->op == INDEX || (used & USE_P) != 0;")
 
 finish()

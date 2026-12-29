@@ -9,6 +9,7 @@
    EryIR and append to one stream. */
 #include "ir/internal.h"
 #include <inttypes.h>
+enum { USE_V = 1, USE_P = 2, USE_N = 4 };
 typedef struct {
   FILE *out;
   const IR *p;
@@ -16,6 +17,10 @@ typedef struct {
   unsigned owners;      /* buffers that registers can own */
   unsigned transit;     /* roots for those that a function returns, from 0 */
   const uint32_t *root; /* the root of a register's first buffer */
+  const unsigned char *reg_use;  /* USE_* bits for current function's insts */
+  unsigned reg_base;             /* first inst index of current function */
+  const unsigned char *slot_use; /* non-zero if slot is read */
+  unsigned slot_base;            /* first slot index of current function */
   const char *unwind;   /* what a trap releases first */
   bool handles;         /* a struct has a buffer in it */
   bool network;         /* a buffer can have a socket */
@@ -24,6 +29,18 @@ typedef struct {
   unsigned modules;
   Mode mode;
 } Unit;
+static inline bool uses_v(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_V) != 0;
+}
+static inline bool uses_p(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_P) != 0;
+}
+static inline bool uses_n(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_N) != 0;
+}
+static inline bool uses_slot(const Unit *u, unsigned s) {
+  return !u->slot_use || u->slot_use[s - u->slot_base] != 0;
+}
 /* The buffers a register, parameter or result of this type owns. */
 static inline unsigned owned_by(const Unit *u, unsigned type) {
   return type == HEAP ? 1 : buffers_in(u->p, u->layout, type);
@@ -47,6 +64,8 @@ static inline bool foreign(const Unit *u) {
 /* scalar.c */
 const char *infix(unsigned op);
 void integer(const Unit *, const Inst *, unsigned j);
+/* Whether the statements of a conversion check the value. */
+bool conversion_checks(const Unit *, const Inst *);
 void conversion(const Unit *, const Inst *, unsigned j);
 /* storage.c */
 bool memory(const Unit *, const Inst *, unsigned j);
@@ -58,7 +77,8 @@ void handle_type(const Unit *);
 void runtime(const Unit *);
 void owned(const Unit *);
 void allocators(const Unit *, bool words, bool typed);
-void helpers(FILE *);
+enum { SIGNED_MUL = 1, SIGNED_DIV = 2, SIGNED_REM = 4 };
+void helpers(FILE *, unsigned used);
 void bulk(FILE *);
 void bulk_read_helpers(FILE *, unsigned wanted);
 /* What reaches the operating system beyond the C library. */

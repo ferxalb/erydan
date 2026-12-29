@@ -7,6 +7,7 @@
    one unrecorded pair warms the caches. The ratio column is new over base: the
    median of paired ratios with a 95% bootstrap interval. */
 #define _DEFAULT_SOURCE
+#include "rss.h"
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -119,21 +120,33 @@ static void run(char *const argv[], char *out, size_t cap, double *wall,
           (double)(b.tv_nsec - a.tv_nsec) / 1e6;
   *cpu = (double)(use.ru_utime.tv_sec + use.ru_stime.tv_sec) * 1e3 +
          (double)(use.ru_utime.tv_usec + use.ru_stime.tv_usec) / 1e3;
-  *rss = (double)use.ru_maxrss;
+  *rss = (double)peak_kib(&use);
+}
+/* The median of peaks as text. One sample without a value leaves none. */
+static void peak_median(const double *rss, unsigned n, char out[24]) {
+  double middle, high, spread;
+  for (unsigned k = 0; k < n; k++)
+    if (rss[k] <= 0) {
+      strcpy(out, "unmeasured");
+      return;
+    }
+  summary(rss, n, &middle, &high, &spread);
+  snprintf(out, 24, "%.0f", middle);
 }
 static void line(const char *label, const Side *s, unsigned n,
                  const char *unit) {
-  double a, b, at, bt, as, bs, ratio, low, high, ca, cb, x, y, ra, rb;
+  double a, b, at, bt, as, bs, ratio, low, high, ca, cb, x, y;
+  char ra[24], rb[24];
   summary(s[0].wall, n, &a, &at, &as);
   summary(s[1].wall, n, &b, &bt, &bs);
   summary(s[0].cpu, n, &ca, &x, &y);
   summary(s[1].cpu, n, &cb, &x, &y);
-  summary(s[0].rss, n, &ra, &x, &y);
-  summary(s[1].rss, n, &rb, &x, &y);
+  peak_median(s[0].rss, n, ra);
+  peak_median(s[1].rss, n, rb);
   paired(s[0].wall, s[1].wall, n, &ratio, &low, &high);
   printf("%-22s %s median %11.3f -> %11.3f  p95 %11.3f -> %11.3f  iqr %4.1f%% "
-         "%4.1f%%  cpu %11.3f -> %11.3f  ratio %.3f [%.3f, %.3f]  rss %.0f -> "
-         "%.0f KiB",
+         "%4.1f%%  cpu %11.3f -> %11.3f  ratio %.3f [%.3f, %.3f]  rss %s -> "
+         "%s KiB",
          label, unit, a, b, at, bt, 100 * as, 100 * bs, ca, cb, ratio, low,
          high, ra, rb);
   if (s[0].digest[0])

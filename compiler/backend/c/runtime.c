@@ -169,24 +169,30 @@ void allocators(const Unit *u, bool words, bool typed) {
 }
 /* Signed operations that need more than one expression, by magnitude, so that
    no signed C arithmetic is involved. */
-void helpers(FILE *out) {
+void helpers(FILE *out, unsigned used) {
   fputs("static inline uint64_t ery_magnitude(uint64_t x){"
-        "return (x>>63)!=0?0u-x:x;}\n"
-        "static inline uint64_t ery_div(uint64_t a,uint64_t b){\n"
-        "uint64_t q=ery_magnitude(a)/ery_magnitude(b);\n"
-        "return ((a^b)>>63)!=0?0u-q:q;\n"
-        "}\n"
-        "static inline uint64_t ery_rem(uint64_t a,uint64_t b){\n"
-        "uint64_t r=ery_magnitude(a)%ery_magnitude(b);\n"
-        "return (a>>63)!=0?0u-r:r;\n"
-        "}\n"
-        "static inline int ery_mul_overflows(uint64_t a,uint64_t b){\n"
-        "uint64_t x=ery_magnitude(a),y=ery_magnitude(b);\n"
-        "uint64_t limit=((a^b)>>63)!=0?UINT64_C(9223372036854775808):"
-        "UINT64_C(9223372036854775807);\n"
-        "return y!=0&&x>limit/y;\n"
-        "}\n",
+        "return (x>>63)!=0?0u-x:x;}\n",
         out);
+  if (used & SIGNED_DIV)
+    fputs("static inline uint64_t ery_div(uint64_t a,uint64_t b){\n"
+          "uint64_t q=ery_magnitude(a)/ery_magnitude(b);\n"
+          "return ((a^b)>>63)!=0?0u-q:q;\n"
+          "}\n",
+          out);
+  if (used & SIGNED_REM)
+    fputs("static inline uint64_t ery_rem(uint64_t a,uint64_t b){\n"
+          "uint64_t r=ery_magnitude(a)%ery_magnitude(b);\n"
+          "return (a>>63)!=0?0u-r:r;\n"
+          "}\n",
+          out);
+  if (used & SIGNED_MUL)
+    fputs("static inline int ery_mul_overflows(uint64_t a,uint64_t b){\n"
+          "uint64_t x=ery_magnitude(a),y=ery_magnitude(b);\n"
+          "uint64_t limit=((a^b)>>63)!=0?UINT64_C(9223372036854775808):"
+          "UINT64_C(9223372036854775807);\n"
+          "return y!=0&&x>limit/y;\n"
+          "}\n",
+          out);
 }
 /* All bytes or none. An address of no bytes never reaches memcpy. */
 void bulk(FILE *out) {

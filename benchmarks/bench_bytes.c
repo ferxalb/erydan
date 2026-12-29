@@ -14,6 +14,7 @@
 #define _DEFAULT_SOURCE
 #include "../tests/differential/run.h"
 #include "backend/native/native.h"
+#include "rss.h"
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -322,9 +323,10 @@ int main(int argc, char **argv) {
   }
   (void)run_call;
   struct rusage ru;
-  getrusage(RUSAGE_SELF, &ru);
-  printf("\npeak RSS: %ld KiB, of which the buffers are %d\n",
-         ru.ru_maxrss / 1024, 3 * (FAR / 1024));
+  const long peak =
+      getrusage(RUSAGE_SELF, &ru) ? PEAK_UNMEASURED : peak_kib(&ru);
+  printf("\npeak RSS: %s KiB, of which the buffers are %d\n",
+         peak_text(peak, (char[24]){0}), 3 * (FAR / 1024));
   free(far);
   return 0;
 }

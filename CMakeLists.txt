@@ -78,14 +78,15 @@ add_library(ery_core OBJECT compiler/compile.c compiler/ir/arena.c compiler/ir/g
   compiler/backend/native/x64/access.c compiler/backend/native/x64/network.c
   compiler/backend/native/x64/queue.c
   compiler/backend/native/x64/library.c compiler/backend/native/library.c
-  compiler/backend/native/elf.c compiler/backend/native/inline.c compiler/backend/native/macho.c
-  compiler/backend/native/image.c compiler/backend/native/x64/darwin.c
+  compiler/backend/native/inline.c compiler/backend/native/macho.c
+  compiler/backend/native/x64/darwin.c
   compiler/backend/native/x64/bulk.c
   compiler/backend/check/bulk.c
   compiler/backend/native/native.c)
 target_include_directories(ery_core PUBLIC include PRIVATE compiler)
-# With the encoder in C this is the compiler that everything starts from.
-add_library(ery STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form.c)
+# With the encoder and ELF64 writers in C this is the compiler everything starts from.
+add_library(ery STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form.c
+  compiler/backend/native/image.c compiler/backend/native/elf.c)
 target_include_directories(ery PUBLIC include PRIVATE compiler)
 # The standard library is Erydan text that the compiler holds as bytes.
 foreach(name io args fs text net http json netx web core console model site serve)
@@ -96,74 +97,7 @@ foreach(name io args fs text net http json netx web core console model site serv
 endforeach()
 configure_file(compiler/std/library.c.in ${CMAKE_CURRENT_BINARY_DIR}/library.c @ONLY)
 target_sources(ery_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/library.c)
-# What of the driver is written in Erydan. The compiler, which is a library here,
-# makes it, so a build starts from a C compiler alone and nothing that `stage`
-# links with depends on what it makes. On a host with native libraries it makes a
-# verified object and its header, and elsewhere C. A cross build runs `stage` by
-# CMAKE_CROSSCOMPILING_EMULATOR.
-option(ERYDAN_C_PARTS "Build the parts in Erydan by way of C, for reference" OFF)
-set(parts_target)
-if(NOT ERYDAN_C_PARTS AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8
-   AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|arm64)$")
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
-    set(parts_target x86_64-linux)
-  elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" AND
-         (NOT CMAKE_OSX_ARCHITECTURES OR CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
-    set(parts_target aarch64-macos)
-  elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND
-         (NOT CMAKE_OSX_ARCHITECTURES OR CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64"))
-    set(parts_target x86_64-macos)
-  endif()
-endif()
-add_executable(stage tooling/stage.c)
-target_link_libraries(stage PRIVATE ery)
-# tests/harness.cmake plants defects in the compiler and still needs the parts, to
-# run the suites that say so. It names a stage that was built without one.
-set(ERYDAN_STAGE "" CACHE FILEPATH "Another build of stage that makes the parts, for tests")
-set(maker stage)
-if(ERYDAN_STAGE)
-  set(maker "${ERYDAN_STAGE}")
-endif()
-set(made ${CMAKE_CURRENT_BINARY_DIR}/made)
-file(MAKE_DIRECTORY ${made})
-# erydan_part(FILE.c ROOT [MODULE...]): FILE.c includes what is made of these
-# files of tooling/erydan, and what links FILE.c links ${ROOT_object} too.
-set(parts)
-function(erydan_part file root)
-  list(TRANSFORM ARGN PREPEND ${PROJECT_SOURCE_DIR}/tooling/erydan/)
-  list(TRANSFORM ARGN APPEND .ery)
-  set(sources ${PROJECT_SOURCE_DIR}/tooling/erydan/${root}.ery ${ARGN})
-  if(parts_target)
-    set(out ${made}/${root}_part.o ${made}/${root}_part.h)
-    set(how --native ${parts_target} ${out})
-    set(${root}_object ${made}/${root}_part.o PARENT_SCOPE)
-  else()
-    set(out ${made}/${root}_part.c)
-    set(how ${out})
-  endif()
-  add_custom_command(OUTPUT ${out}
-    COMMAND ${maker} ${how} ${sources} DEPENDS ${maker} ${sources} VERBATIM)
-  set_source_files_properties(${file} PROPERTIES OBJECT_DEPENDS "${out}"
-    INCLUDE_DIRECTORIES "${made};${PROJECT_SOURCE_DIR}/tooling/erydan")
-  set(parts ${parts} ${out} PARENT_SCOPE)
-endfunction()
-erydan_part(driver/sha256.c revision sha256)
-erydan_part(driver/archive.c archive)
-erydan_part(driver/inspect.c inspect)
-erydan_part(driver/command.c command)
-erydan_part(driver/project.c manifest)
-erydan_part(driver/format.c format)
-erydan_part(compiler/backend/native/x64/form_part.c x64_form)
-erydan_part(compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes)
-erydan_part(compiler/backend/wasm/check.c wasm_check wasm_body wasm_read)
-if(parts_target)
-  set_property(SOURCE driver/sha256.c driver/archive.c driver/inspect.c driver/command.c
-    driver/project.c driver/format.c
-    compiler/backend/native/x64/form_part.c
-    compiler/backend/wasm/emit.c compiler/backend/wasm/check.c APPEND PROPERTY
-    COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
-endif()
-add_custom_target(made DEPENDS ${parts})
+include(cmake/parts.cmake)
 # The WebAssembly backend is written in Erydan, so it is a library of its own that
 # `stage` does not link.
 add_library(ery_wasm STATIC compiler/backend/wasm/lower.c
@@ -172,12 +106,16 @@ target_include_directories(ery_wasm PRIVATE compiler)
 target_include_directories(ery_wasm PUBLIC include)
 target_link_libraries(ery_wasm PUBLIC ${wasm_module_object} ${wasm_check_object})
 add_dependencies(ery_wasm made)
-# The same compiler as `ery`, with the encoder for x86-64 in Erydan. `stage`, which
-# makes that, has `ery`, so nothing here depends on itself. What links one of the
-# two has no other encoder to fall back to.
-add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form_part.c)
+# The same compiler as `ery`, with the encoder and ELF64 writers in Erydan.
+# `stage`, which makes them, has `ery`, so nothing here depends on itself.
+# What links `ery_self` has no C fallback for those parts.
+add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core>
+  compiler/backend/native/x64/form_part.c
+  compiler/backend/native/image_part.c
+  compiler/backend/native/elf_part.c)
 target_include_directories(ery_self PUBLIC include PRIVATE compiler)
-target_link_libraries(ery_self PUBLIC ${x64_form_object})
+target_link_libraries(ery_self PUBLIC ${x64_form_object} ${elf_image_object}
+  ${elf_object_object})
 add_dependencies(ery_self made)
 add_executable(erydan driver/main.c driver/act.c driver/command.c driver/inspect.c driver/sha256.c
   driver/identity.c)
@@ -362,6 +300,16 @@ if(BUILD_TESTING)
   target_link_libraries(form_test PRIVATE ery ${x64_form_object})
   add_dependencies(form_test made)
   add_test(NAME form COMMAND form_test)
+  # Includes image_part.c and elf_part.c under alternate names beside `ery`.
+  add_executable(elf_parts_test tests/conformance/elf_parts.c
+    tests/conformance/elf_object_wrap.c)
+  target_include_directories(elf_parts_test PRIVATE compiler ${made} tooling/erydan)
+  if(parts_target)
+    target_compile_definitions(elf_parts_test PRIVATE ERYDAN_NATIVE_PARTS)
+  endif()
+  target_link_libraries(elf_parts_test PRIVATE ery ${elf_image_object} ${elf_object_object})
+  add_dependencies(elf_parts_test made)
+  add_test(NAME elf_parts COMMAND elf_parts_test)
   add_executable(straight_test tests/conformance/straight.c)
   target_link_libraries(straight_test PRIVATE ery)
   target_include_directories(straight_test PRIVATE compiler)

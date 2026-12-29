@@ -66,11 +66,16 @@ static void first_way(Inference *s, unsigned to, unsigned way) {
       break;
     }
     if (!distances(s, x.node)) {
-      /* Contradictory incoming assumptions may clear once a loop widens. */
-      e->entered = e->dirty = false;
-      e->orders = e->helds = e->divideds = 0;
+      /* Contradictory incoming assumptions may clear once a loop widens, but
+         only defer when this is the block's sole predecessor. */
+      if (e->ways == 1) {
+        e->entered = e->dirty = false;
+        e->orders = e->helds = e->divideds = 0;
+        e->alive = 0;
+        return;
+      }
       e->alive = 0;
-      return;
+      break;
     }
     for (uint32_t n = 0; n <= s->names && e->orders < ORDERS; n++) {
       uint32_t b = n ? s->name[n - 1] : NO_VALUE;

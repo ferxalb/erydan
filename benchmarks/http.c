@@ -89,12 +89,13 @@ static void pin(unsigned from_last) {
       return;
     }
 }
-/* A number after a name in a file of the server's process. */
+/* A number after a name in a file of the server's process, or UNREAD. */
+#define UNREAD UINT64_MAX
 static uint64_t told(const char *file, const char *name) {
   char path[64], line[256];
   snprintf(path, sizeof path, "/proc/%ld/%s", (long)server, file);
   FILE *in = fopen(path, "r");
-  uint64_t value = 0;
+  uint64_t value = UNREAD;
   while (in && fgets(line, sizeof line, in))
     if (!strncmp(line, name, strlen(name))) {
       value = strtoull(line + strlen(name), NULL, 10);
@@ -103,6 +104,12 @@ static uint64_t told(const char *file, const char *name) {
   if (in)
     fclose(in);
   return value;
+}
+static const char *size_text(uint64_t kib, char out[24]) {
+  if (kib == UNREAD)
+    return "unmeasured";
+  snprintf(out, 24, "%" PRIu64, kib);
+  return out;
 }
 static unsigned start(const char *path, unsigned connections) {
   int out[2];
@@ -255,10 +262,18 @@ static Result measure(const char *path, unsigned seconds, unsigned connections,
   rest_until(from);
   const uint64_t cpu = told("schedstat", ""), memory = told("status", "VmRSS:");
   rest_until(to);
-  const uint64_t used = told("schedstat", "") - cpu;
+  const uint64_t after = told("schedstat", "");
+  if (cpu == UNREAD || after == UNREAD)
+    stop("the time of the server cannot be read");
+  const uint64_t used = after - cpu;
   r.growth = told("status", "VmRSS:");
-  r.growth -= memory < r.growth ? memory : r.growth;
+  if (memory == UNREAD || r.growth == UNREAD)
+    r.growth = UNREAD;
+  else
+    r.growth -= memory < r.growth ? memory : r.growth;
   r.peak = told("status", "VmHWM:");
+  if (!r.peak)
+    r.peak = UNREAD;
   uint64_t count = 0, second[LONGEST] = {0};
   static uint64_t bucket[BUCKETS];
   memset(bucket, 0, sizeof bucket);
@@ -328,14 +343,16 @@ int main(int argc, char **argv) {
   for (unsigned k = 0; k < servers; k++) {
     uint64_t peak = 0, growth = 0;
     for (unsigned j = 0; j < rounds; j++) {
+      /* UNREAD is the largest value, so one round without leaves none. */
       peak = r[k][j].peak > peak ? r[k][j].peak : peak;
       growth = r[k][j].growth > growth ? r[k][j].growth : growth;
     }
     const char *name = strrchr(argv[5 + k], '/');
-    printf("%10.0f %10.0f %7.1f %7.1f %9.1f %8.1f %11.3f %7.0f %9" PRIu64
-           " %11" PRIu64 "  %s\n",
+    printf("%10.0f %10.0f %7.1f %7.1f %9.1f %8.1f %11.3f %7.0f %9s %11s  "
+           "%s\n",
            OF(rate), OF(slowest), OF(middle), OF(high), OF(higher), OF(most),
-           OF(cpu), OF(busy), peak, growth, name ? name + 1 : argv[5 + k]);
+           OF(cpu), OF(busy), size_text(peak, (char[24]){0}),
+           size_text(growth, (char[24]){0}), name ? name + 1 : argv[5 + k]);
   }
   return 0;
 }

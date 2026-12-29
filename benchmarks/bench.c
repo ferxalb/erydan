@@ -5,6 +5,7 @@
 #endif
 #define _DEFAULT_SOURCE
 #include "ir/internal.h"
+#include "rss.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +19,7 @@
 enum { RUNS = 11, BUILDS = 5, DEADLINE = 60, REPEAT = 200, SIDES = 3 };
 typedef struct {
   double ms[RUNS];
-  double peak; /* MiB */
+  long peak; /* KiB, see rss.h */
   unsigned n;
 } Samples;
 
@@ -60,13 +61,7 @@ static void run(char *const argv[], const char *out, Samples *s) {
   clock_gettime(CLOCK_MONOTONIC, &b);
   if (!s)
     return;
-#ifdef __APPLE__
-  double peak = (double)use.ru_maxrss / (1024 * 1024); /* bytes */
-#else
-  double peak = (double)use.ru_maxrss / 1024; /* KiB */
-#endif
-  if (peak > s->peak)
-    s->peak = peak;
+  s->peak = peak_more(s->peak, peak_kib(&use));
   s->ms[s->n++] = (double)(b.tv_sec - a.tv_sec) * 1e3 +
                   (double)(b.tv_nsec - a.tv_nsec) / 1e6;
 }
@@ -79,8 +74,12 @@ static void report(const char *label, Samples *s) {
   for (unsigned i = 0; i < s->n; i++)
     printf(" %.1f", s->ms[i]);
   qsort(s->ms, s->n, sizeof *s->ms, order);
-  printf("\n  %-22s median %.1f ms, min %.1f, max %.1f, peak RSS %.1f MiB\n",
-         "", s->ms[s->n / 2], s->ms[0], s->ms[s->n - 1], s->peak);
+  printf("\n  %-22s median %.1f ms, min %.1f, max %.1f, ", "", s->ms[s->n / 2],
+         s->ms[0], s->ms[s->n - 1]);
+  if (s->peak > 0)
+    printf("peak RSS %.1f MiB\n", (double)s->peak / 1024);
+  else
+    puts("peak RSS unmeasured");
 }
 static void read_line(const char *file, char *out, size_t cap) {
   FILE *f = fopen(file, "rb");

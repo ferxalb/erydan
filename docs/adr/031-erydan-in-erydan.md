@@ -38,7 +38,7 @@ Rules:
 
 * The library `ery` has the C references, and `stage` links it. `stage` builds the Erydan parts, and the library `ery_self`, which only the driver links, links those parts in place of the C references. All other sources are shared object files, so the graph has no cycle and starts from a C compiler.
 * Which implementation a program links is decided at link time. Nothing chooses at run time, and there is no fallback to C if an Erydan part refuses: the build fails.
-* The C files remain as references. `form` compares `x64_form.ery` with `form.c` for every operation, register and addressing form, and has the decoder of the witness read them back. `elf_parts` compares `elf_image.ery` and `elf_object.ery` byte-for-byte with `image.c` and `elf.c`, including page boundaries, multi-batch relocations/symbols, exported symbols, text larger than `HEAP_CELLS`, and insufficient-buffer refusals. The witness checks what either wrote, as before.
+* The C files remain as references. `form` compares `x64_form.ery` with `form.c` for every operation, register and addressing form, and has the decoder of the witness read them back. `elf_parts` compares `elf_image.ery` and `elf_object.ery` byte-for-byte with `image.c` and `elf.c`, including page boundaries, multi-batch relocations/symbols, exported symbols and text larger than `HEAP_CELLS`. It checks separately that the Erydan writers refuse a buffer that is too small. The witness checks what either wrote, as before.
 * Jumps, links and the fixed sequences of many instructions stay in C, in `native/x64/encode.c`. Mach-O and ARM64 writers stay in C.
 
 ## Consequences

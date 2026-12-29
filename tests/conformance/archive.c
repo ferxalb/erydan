@@ -98,7 +98,8 @@ static void expect(const Object *o, char names[][40], size_t count, bool mac) {
 /* `count` functions, with names of different lengths. */
 static void library(size_t count, size_t longer, bool mac) {
   static char source[1 << 14];
-  static char names[FUNCS][40];
+  enum { TEST_FUNCS = 64 };
+  static char names[TEST_FUNCS][40];
   size_t n = 0;
   for (size_t k = 0; k < count; k++) {
     snprintf(names[k], sizeof names[k], "ery_%.*s%zu", (int)((k + longer) % 9),
@@ -181,7 +182,7 @@ static void longer_than_a_piece(bool mac) {
 }
 int main(void) {
   for (unsigned mac = 0; mac < 2; mac++)
-    for (size_t count = 1; count < FUNCS; count += count < 10 ? 1 : 53)
+    for (size_t count = 1; count < 64; count += count < 10 ? 1 : 53)
       for (size_t longer = 0; longer < 9; longer++)
         library(count, longer, mac);
   for (unsigned mac = 0; mac < 2; mac++) {

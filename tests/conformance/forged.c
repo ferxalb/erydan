@@ -576,7 +576,7 @@ int main(void) {
     memcpy(code, c->code, c->size);
     if (c->report) {
       const Inst *i = &p->ir.ins[f->first + f->arity];
-      uint32_t start = i->at.start | 402u << 20, end = i->at.end;
+      uint32_t start = i->at.start | 402u << 21, end = i->at.end;
       for (unsigned n = 0; n < 4; n++) {
         code[c->report + 1 + n] = (unsigned char)(start >> 8 * n);
         code[c->report + 6 + n] = (unsigned char)(end >> 8 * n);

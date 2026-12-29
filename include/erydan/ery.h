@@ -5,8 +5,7 @@
 #include <stdio.h>
 enum {
   /* Per module: one source file. */
-  BYTES = 65536,
-  FUNCS = 64, /* functions and generic functions that a module declares */
+  BYTES = 1 << 20,
   /* Per function, a specialization included. */
   TERMS = 1024,
   OPS = 3072,

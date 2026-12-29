@@ -186,7 +186,7 @@ static bool open_object(Relocatable *o, const unsigned char *bytes,
   o->defined = (uint32_t)get(f, dysymtab + 20, 4);
   o->undefined = (uint32_t)get(f, dysymtab + 28, 4);
   if (o->nlinks > o->size || o->local > PROGRAM_FUNCS + ROUTINES ||
-      o->defined > FUNCS || !o->defined || o->undefined > EXTERNALS)
+      o->defined > PROGRAM_FUNCS || !o->defined || o->undefined > EXTERNALS)
     return false;
   /* Where everything is follows from how much there is. */
   const uint64_t count = (uint64_t)o->local + o->defined + o->undefined,
@@ -755,7 +755,7 @@ static bool walk(Trie *t, uint64_t node, const char *name, uint64_t *address) {
   return !name;
 }
 static bool offers(const Executable *x, const Relocatable *o, uint64_t text) {
-  enum { NODES = 4 * FUNCS };
+  enum { NODES = 4 * PROGRAM_FUNCS };
   const uint64_t c = x->command[EXPORTS], from = get(&x->f, c + 8, 4),
                  n = get(&x->f, c + 12, 4);
   if (x->length[EXPORTS] != 16 || !linking(x, from, n) || !n)

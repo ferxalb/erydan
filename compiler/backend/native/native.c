@@ -199,7 +199,7 @@ static bool function(Work *w, Selection *s, Witness *witness, Code *c,
 /* What a library exports, and the source that has the names. */
 typedef struct {
   const Source *root;
-  uint32_t list[FUNCS], count;
+  uint32_t *list, count;
 } Exports;
 static bool finish(const Work *w, Code *c, Needs needs, const Target *target,
                    const Exports *x, Object *out, Object *image, Observer *o,
@@ -298,11 +298,22 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   if (!in_profile(program, with_netx, e))
     return false;
   Exports x = {.root = root};
-  if (root && !exports_of(program, root, x.list, &x.count, e))
-    return false;
+  if (root) {
+    uint32_t cap = p->nf ? p->nf : 1;
+    x.list = malloc(cap * sizeof *x.list);
+    if (!x.list) {
+      *e = (Error){4, {0, 0}, "allocation failed", 0};
+      return false;
+    }
+    if (!exports_of(program, root, x.list, cap, &x.count, e)) {
+      free(x.list);
+      return false;
+    }
+  }
   Layout layout;
   layout_all(p, &layout);
   if (!inline_calls(p, &made)) {
+    free(x.list);
     *e = (Error){4, {0, 0}, "allocation failed", 0};
     return false;
   }
@@ -354,6 +365,7 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   }
   free(space);
   free(made);
+  free(x.list);
   selection_close(s);
   witness_close(witness);
   free(c.text);

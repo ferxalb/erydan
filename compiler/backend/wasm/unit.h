@@ -11,7 +11,7 @@ typedef struct {
   Layout layout;
   uint32_t position[PROGRAM_FUNCS]; /* in the module, plus 1. 0 is not needed */
   uint32_t order[PROGRAM_FUNCS];
-  uint32_t exports[FUNCS + 1];
+  uint32_t exports[PROGRAM_FUNCS + 1];
   unsigned needed, exported;
   uint32_t arrays;  /* bytes of all fixed arrays */
   uint32_t results; /* and of the place where structs are handed back */

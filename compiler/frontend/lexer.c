@@ -311,8 +311,9 @@ static uint32_t hash(const unsigned char *s, unsigned n) {
 /* The symbol a name was interned as, plus one, or 0. Adds nothing. */
 static unsigned interned(const Parser *p, unsigned start, unsigned n) {
   const unsigned char *s = p->src + start;
-  unsigned at = hash(s, n) % INDEXED;
-  for (; p->index[at]; at = (at + 1) % INDEXED) {
+  const unsigned mask = p->index_slots - 1;
+  unsigned at = hash(s, n) & mask;
+  for (; p->index[at]; at = (at + 1) & mask) {
     Span a = p->names[p->index[at] - 1];
     if (n == a.end - a.start && !memcmp(s, p->src + a.start, n))
       return p->index[at];
@@ -538,10 +539,50 @@ bool take(Parser *p, unsigned k) {
 bool need(Parser *p, unsigned k) {
   return take(p, k) || fail(p, 102, p->tok, "unexpected token");
 }
+static bool rehash_symbols(Parser *p) {
+  unsigned factor = p->index_slots <= 128 ? 4 : 2;
+  if (p->index_slots > UINT32_MAX / factor)
+    return false;
+  unsigned new_slots = p->index_slots * factor;
+  uint32_t *next = calloc(new_slots, sizeof *next);
+  if (!next)
+    return false;
+  const unsigned mask = new_slots - 1;
+  for (unsigned k = 0; k < p->ns; k++) {
+    Span a = p->names[k];
+    unsigned at = hash(p->src + a.start, a.end - a.start) & mask;
+    while (next[at])
+      at = (at + 1) & mask;
+    next[at] = k + 1u;
+  }
+  if (p->index != p->init_index)
+    free(p->index);
+  p->index = next;
+  p->index_slots = new_slots;
+  return true;
+}
+static bool grow_symbols(Parser *p) {
+  unsigned was = p->sym_cap;
+  if (!parser_grow((void **)&p->names, &p->sym_cap, was + 1, sizeof *p->names,
+                   p->init_names, false))
+    return false;
+  unsigned cap = was;
+  if (!parser_grow((void **)&p->handler, &cap, p->sym_cap, sizeof *p->handler,
+                   p->init_handler, true))
+    return false;
+  cap = was;
+  if (!parser_grow((void **)&p->bind, &cap, p->sym_cap, sizeof *p->bind,
+                   p->init_bind, true))
+    return false;
+  cap = was;
+  return parser_grow((void **)&p->global, &cap, p->sym_cap, sizeof *p->global,
+                     p->init_global, true);
+}
 bool add_name(Parser *p, Span t, unsigned *id) {
   unsigned n = t.end - t.start;
-  unsigned at = hash(p->src + t.start, n) % INDEXED;
-  for (; p->index[at]; at = (at + 1) % INDEXED) {
+  const unsigned mask = p->index_slots - 1;
+  unsigned at = hash(p->src + t.start, n) & mask;
+  for (; p->index[at]; at = (at + 1) & mask) {
     Span a = p->names[p->index[at] - 1];
     if (n == a.end - a.start &&
         !memcmp(p->src + t.start, p->src + a.start, n)) {
@@ -549,8 +590,18 @@ bool add_name(Parser *p, Span t, unsigned *id) {
       return true;
     }
   }
-  if (p->ns == SYMS)
+  if (p->ns >= NAMES)
     return fail(p, 2, t, "symbol limit");
+  if ((size_t)2 * (p->ns + 1) > p->index_slots) {
+    if (!rehash_symbols(p))
+      return fail(p, 4, t, "allocation failed");
+    const unsigned m2 = p->index_slots - 1;
+    at = hash(p->src + t.start, n) & m2;
+    while (p->index[at])
+      at = (at + 1) & m2;
+  }
+  if (p->ns == p->sym_cap && !grow_symbols(p))
+    return fail(p, 4, t, "allocation failed");
   unsigned global;
   bool full;
   if (!intern(&p->front->names, p->src + t.start, n, &global, &full))
@@ -560,7 +611,7 @@ bool add_name(Parser *p, Span t, unsigned *id) {
   *id = p->ns;
   p->bind[p->ns] = (Bind){0};
   p->names[p->ns++] = t;
-  p->index[at] = (uint16_t)p->ns;
+  p->index[at] = p->ns;
   return true;
 }
 bool name(Parser *p, unsigned *id) {

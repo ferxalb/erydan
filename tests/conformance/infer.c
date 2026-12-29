@@ -524,13 +524,13 @@ static void limits(void) {
      as the unit allows and still takes one pass. */
   n = 0;
   SAY("fn f0(a,b,c,d,e,g,h,i){a}");
-  for (unsigned k = 1; k < FUNCS - 1; k++)
+  for (unsigned k = 1; k < 63; k++)
     SAY("fn f%u(a,b,c,d,e,g,h,i){f%u(b,c,d,e,g,h,i,a)}", k, k - 1);
   size_t head = n;
-  SAY(M "f%u(1,2,3,4,5,6,7,8)}", FUNCS - 2);
-  VALUE(s, (FUNCS - 2) % 8 + 1);
+  SAY(M "f%u(1,2,3,4,5,6,7,8)}", 62);
+  VALUE(s, 62 % 8 + 1);
   n = head;
-  SAY(M "f%u(1,2,3,4,5,6,true,8)}", FUNCS - 2);
+  SAY(M "f%u(1,2,3,4,5,6,true,8)}", 62);
   Error e;
   REQUIRE(!build(s, &e) && e.code == 208);
   n = head;

@@ -50,7 +50,8 @@ Mark mark(const Frontend *f, unsigned module) {
                 .members = f->members,
                 .nconstant = f->nconstant,
                 .tests = f->tests,
-                .cells = f->cells};
+                .cells = f->cells,
+                .ncallable_words = f->ncallable_words};
 }
 void rewind_to(Frontend *f, unsigned module, const Mark *m) {
   IR *r = f->ir;
@@ -66,34 +67,99 @@ void rewind_to(Frontend *f, unsigned module, const Mark *m) {
   r->nvariants = m->nvariants;
   r->noperands = m->noperands;
   f->scope[module].count = m->items;
+  scope_rebuild(&f->scope[module]);
   f->ngeneric = m->ngeneric;
   f->ninstance = m->ninstance;
   f->members = m->members;
   f->nconstant = m->nconstant;
   f->tests = m->tests;
   f->cells = m->cells;
+  f->ncallable_words = m->ncallable_words;
 }
 bool read_again(const Parser *p) {
   if (p->mismatch)
     *p->err = (Error){0};
   return p->mismatch;
 }
-/* A parser at the start of a module's source. The cells of its variables follow
-   it in one allocation, and in a contextual reading those of the numbers and
-   their instructions. */
+void free_parser(Parser *p) {
+  if (!p)
+    return;
+  if (p->functions != p->init_functions)
+    free(p->functions);
+  if (p->decided_bits != p->init_decided)
+    free(p->decided_bits);
+  free(p->test_seen);
+  if (p->handler != p->init_handler)
+    free(p->handler);
+  if (p->names != p->init_names)
+    free(p->names);
+  if (p->bind != p->init_bind)
+    free(p->bind);
+  if (p->global != p->init_global)
+    free(p->global);
+  if (p->scope != p->init_scope)
+    free(p->scope);
+  if (p->index != p->init_index)
+    free(p->index);
+  forget_types(&p->types);
+  free(p);
+}
+bool parser_grow(void **table, unsigned *cap, unsigned need, size_t size,
+                 void *inline_buf, bool zero) {
+  if (need <= *cap)
+    return true;
+  unsigned next = *cap ? (*cap <= 64 ? 4 * *cap : *cap) : 16;
+  while (next < need)
+    next = next > UINT32_MAX / 2 ? need : next * 2;
+  if (next > SIZE_MAX / size)
+    return false;
+  void *grown = zero ? calloc(next, size) : malloc(next * size);
+  if (!grown)
+    return false;
+  if (*cap)
+    memcpy(grown, *table, *cap * size);
+  if (*table != inline_buf)
+    free(*table);
+  *table = grown;
+  *cap = next;
+  return true;
+}
+bool parser_need_ordinal(Parser *p, unsigned ordinal) {
+  unsigned need_f = ordinal + 1;
+  if (!parser_grow((void **)&p->functions, &p->cfunctions, need_f,
+                   sizeof *p->functions, p->init_functions, true))
+    return fail(p, 4, p->tok, "allocation failed");
+  unsigned need_w = (need_f + 63) / 64;
+  if (!parser_grow((void **)&p->decided_bits, &p->cdecided, need_w,
+                   sizeof *p->decided_bits, p->init_decided, true))
+    return fail(p, 4, p->tok, "allocation failed");
+  if (!reserve_types(&p->types, need_f))
+    return fail(p, 4, p->tok, "allocation failed");
+  return true;
+}
+/* A parser at the start of a module's source. Dynamic symbol, scope, function,
+   and type-solver tables begin inline and grow on demand. */
 Parser *new_parser(Frontend *f, unsigned module, unsigned numbers) {
-  Parser *p =
-      malloc(sizeof *p + (VARIABLES + 2 * (size_t)numbers) * sizeof *p->cells);
+  Parser *p = malloc(sizeof *p);
   if (!p) {
     *f->err = (Error){4, {0, 0}, "allocation failed", 0};
     return NULL;
   }
-  memset(p, 0, offsetof(Parser, names));
-  memset(p->index, 0, sizeof p->index);
-  p->types.used = false;
-  p->types.cell = p->cells;
-  p->types.numeral = p->cells + VARIABLES + numbers;
-  p->types.numerals = 0;
+  memset(p, 0, offsetof(Parser, types));
+  memset(&p->types, 0, offsetof(Types, init_cell));
+  p->functions = p->init_functions;
+  p->cfunctions = sizeof p->init_functions / sizeof *p->init_functions;
+  p->decided_bits = p->init_decided;
+  p->cdecided = sizeof p->init_decided / sizeof *p->init_decided;
+  p->handler = p->init_handler;
+  p->names = p->init_names;
+  p->bind = p->init_bind;
+  p->global = p->init_global;
+  p->sym_cap = sizeof p->init_names / sizeof *p->init_names;
+  p->scope = p->init_scope;
+  p->scope_cap = sizeof p->init_scope / sizeof *p->init_scope;
+  p->index = p->init_index;
+  p->index_slots = sizeof p->init_index / sizeof *p->init_index;
   p->types.room = numbers;
   p->contextual = numbers;
   p->types.ir = p->ir = f->ir;
@@ -107,6 +173,11 @@ Parser *new_parser(Frontend *f, unsigned module, unsigned numbers) {
   p->modern = p->types.minus_is_i64 = modern_source(f, source);
   p->length = (unsigned)f->source[source].bytes;
   p->err = f->err;
+  if (!reserve_types(&p->types, 8)) {
+    free_parser(p);
+    *f->err = (Error){4, {0, 0}, "allocation failed", 0};
+    return NULL;
+  }
   layout_all(f->ir, &p->layout);
   for (unsigned k = 0; k < f->ir->nt; k++)
     p->owning |= p->layout.type[k].buffers != 0;
@@ -229,7 +300,7 @@ static bool program(Frontend *f) {
       ok = module_body(p) && !f->err->code;
       again = !ok && read_again(p);
       numbers = p->length / 2 + 1;
-      free(p);
+      free_parser(p);
       /* No module waits for this one, so all it made can go, instances too. */
       if (again)
         rewind_to(f, m, &start);
@@ -253,9 +324,12 @@ bool parse(IR *ir, const Source *source, unsigned count, const Dialect *how,
   for (unsigned i = 0; i < f.nsynth_name; i++)
     free(f.synth_name[i]);
   free(f.synth_name);
+  for (unsigned i = 0; i < f.nscope; i++)
+    forget_scope(&f.scope[i]);
   free(f.scope);
   free(f.joined);
   free(f.generic);
+  free(f.callable_bits);
   free(f.constant);
   free(f.instance);
   return ok;

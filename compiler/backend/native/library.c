@@ -10,6 +10,7 @@
 #include "backend/native/native.h"
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 static bool number(unsigned t) { return is_integer(t) || t == BOOL; }
 static bool stated(const IR *p, const Function *f) {
   if (f->elem || (f->returns != UNIT && !number(f->returns)))
@@ -40,7 +41,7 @@ static bool is_name(const Source *root, Span at) {
   return true;
 }
 bool exports_of(const Program *program, const Source *root,
-                uint32_t list[FUNCS], uint32_t *count, Error *e) {
+                uint32_t *list, uint32_t cap, uint32_t *count, Error *e) {
   const IR *p = &program->ir;
   *count = 0;
   for (unsigned k = 0; k < p->nf; k++)
@@ -58,7 +59,7 @@ bool exports_of(const Program *program, const Source *root,
     bool named = is_name(root, f->name);
     for (unsigned x = 0; x < f->arity; x++)
       named = named && is_name(root, p->ins[f->first + x].at);
-    if (!named || !stated(p, f) || *count == FUNCS) {
+    if (!named || !stated(p, f) || *count == cap) {
       *e = (Error){506, f->name, "public function has no form in C", 0};
       return false;
     }
@@ -90,9 +91,16 @@ static void parameter(const Source *root, const Inst *i, FILE *to) {
 bool emit_header(const Program *program, const Source *root, FILE *to,
                  Error *e) {
   const IR *p = &program->ir;
-  uint32_t list[FUNCS], count;
-  if (!exports_of(program, root, list, &count, e))
+  uint32_t cap = p->nf ? p->nf : 1, count;
+  uint32_t *list = malloc(cap * sizeof *list);
+  if (!list) {
+    *e = (Error){4, {0, 0}, "allocation failed", 0};
     return false;
+  }
+  if (!exports_of(program, root, list, cap, &count, e)) {
+    free(list);
+    return false;
+  }
   fputs(
       "/* Made by erydan. Every function returns what stopped it: a code of 0\n"
       "   means that it returned, and only then its result is stored. Slices\n"
@@ -125,6 +133,7 @@ bool emit_header(const Program *program, const Source *root, FILE *to,
       fputs("void", to);
     fputs(");\n", to);
   }
+  free(list);
   fputs("#ifdef __cplusplus\n}\n#endif\n", to);
   if (ferror(to)) {
     *e = (Error){501, {0, 0}, "native build failed or destination exists", 0};

@@ -146,7 +146,7 @@ static bool fixed_piece(Parser *p, Pieces *t, const char *text, Span at) {
 }
 /* The way a value is written. Text is lent until the buffer is filled. */
 static bool classify(Parser *p, Pieces *t, Value *v, bool json) {
-  uint16_t type_ = settle(&p->types, v->type);
+  uint32_t type_ = settle(&p->types, v->type);
   if (type_ >= OPEN)
     type_ = preferred(&p->types, type_);
   if (!type_)

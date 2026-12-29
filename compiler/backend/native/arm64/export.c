@@ -154,7 +154,7 @@ bool arm64_export(Code *c, const IR *p, uint32_t function) {
       word(&e, 0x54000008 | (here - refusal[k]) / 4 << 5); /* b.hi */
       c->size = here;
     }
-    word(&e, 0x52a33400); /* mov w0, #410 << 20 */
+    word(&e, 0x52a66800); /* mov w0, #410 << 21 */
     word(&e, 0x52800001); /* mov w1, #0 */
     linked(&e, LINK_TRAP);
   }

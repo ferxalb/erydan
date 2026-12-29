@@ -39,9 +39,9 @@ static void texts(World *w) {
       returns(w, values[k]);
     }
     static const uint32_t trap[][3] = {
-        {401, 0, 1},          {402, 0xfffff, 0xfffff},
-        {406, 12, 0x100000},  {4095, 7, 0x20000a},
-        {403, 7, 0x10000001}, {405, 0x80000, 0xffffffff},
+        {401, 0, 1},          {402, 0x1fffff, 0x1fffff},
+        {406, 12, 0x200000},  {2047, 7, 0x40000a},
+        {403, 7, 0x20000001}, {405, 0x80000, 0xffffffff},
         {404, 10, 0xb00063}};
     for (unsigned k = 0; k < sizeof trap / sizeof *trap; k++) {
       start(w, 0);
@@ -54,7 +54,7 @@ static void texts(World *w) {
     if (k % 2)
       returns(w, any(w) >> k / 2);
     else
-      traps(w, ROUTINE_TRAP, 401, pick(w, 1u << 20), (uint32_t)any(w));
+      traps(w, ROUTINE_TRAP, 401, pick(w, 1u << 21), (uint32_t)any(w));
   }
 }
 static void lengths(World *w) {
@@ -63,7 +63,7 @@ static void lengths(World *w) {
   for (unsigned k = 0; k < 7 * 7 * 5; k++) {
     start(w, 0);
     traps(w, ROUTINE_TRAP, 401, of[k % 7],
-          of[k / 7 % 7] | (k / 49 ? of[k / 49 - 1] + 1 : 0) << 20);
+          of[k / 7 % 7] | (k / 49 ? of[k / 49 - 1] + 1 : 0) << 21);
   }
   w->edge = false;
 }
@@ -146,7 +146,7 @@ static void regions(World *w) {
     }
     while (w->buffers)
       drops(w, pick(w, w->buffers));
-    returns(w, 1);
+    returns(w, layout == 3 ? 257 : 1);
   }
 }
 /* Both budgets for elements, and mappings that are refused. */

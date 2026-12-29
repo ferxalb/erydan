@@ -94,7 +94,7 @@ static bool sequence(Parser *p, const Value *v, Span w) {
   static const char *const own[] = {"len",         "count",     "contains",
                                     "starts_with", "ends_with", "find",
                                     "is_empty",    "bytes"};
-  const uint16_t t = settle(&p->types, v->type);
+  const uint32_t t = settle(&p->types, v->type);
   if (t < OPEN)
     return t == VIEW || t == HEAP || t == OWN;
   if (!possible(&p->types, t, WINDOW | BUFFERED))
@@ -109,7 +109,7 @@ static bool sought(Parser *p, Value *v, bool *byte, unsigned depth) {
   p->lends = true;
   if (!expression(p, v, depth + 1))
     return false;
-  const uint16_t t = settle(&p->types, v->type);
+  const uint32_t t = settle(&p->types, v->type);
   *byte = !v->implied && !v->owner && t != VIEW;
   if (*byte)
     return require(p, v, U8, v->at);

@@ -159,7 +159,7 @@ void reported(const Witness *w, Span at, uint64_t half[2]) {
   unsigned module =
       w->f->module + 1u < module_count(w->p) ? w->f->module + 1u : 0;
   half[0] = at.start;
-  half[1] = at.end | (uint64_t)module << 20;
+  half[1] = at.end | (uint64_t)module << 21;
 }
 /* A constant in a register or a jump, of which the code of a trap is made. */
 static unsigned piece(const Witness *w, uint32_t at, uint32_t end, Piece *p) {
@@ -189,7 +189,7 @@ const char *misreports(const Witness *w, uint32_t to, unsigned code, Span at) {
     return "a check does not lead to a trap";
   uint64_t want[2];
   reported(w, at, want);
-  want[0] |= (uint64_t)code << 20;
+  want[0] |= (uint64_t)code << 21;
   for (unsigned k = 0; k < 2; k++) {
     unsigned n = piece(w, to, last, &p);
     if (!n || p.kind != P_CONSTANT || p.reg != argument_register[k] ||

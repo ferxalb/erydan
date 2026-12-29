@@ -196,7 +196,7 @@ static void longest(void) {
     n += (size_t)snprintf(root + n, sizeof root - n, "import %s ", module[k]);
   }
   /* A type that is this long cannot be written twice in a file. */
-  static char half[BYTES / 4];
+  static char half[16384];
   memset(half, 'n', sizeof half - 1);
   for (unsigned k = 0; k < TYPES_; k++)
     snprintf(file[k], sizeof file[k], "pub enum %s%u:u8{A=0} pub fn f()->%s%u{%s%u::A}",

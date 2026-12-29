@@ -14,7 +14,7 @@
 #define ASK(result, name, ...) (result) = erydan_wasm_##name(__VA_ARGS__)
 #endif
 enum {
-  FUNCTIONS = PROGRAM_FUNCS + 2 * FUNCS,
+  FUNCTIONS = 3 * PROGRAM_FUNCS,
   SCOPES = 4 * (2 * BLOCKS + 8),
   STACK = 4096
 };

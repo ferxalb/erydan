@@ -201,7 +201,7 @@ static bool leads(const Text *t, uint32_t k, uint32_t *link) {
     return r.ok && !r.left;
   const unsigned char *refusal = r.at;
   IS(&r, 0xbf);
-  is32(&r, 410u << 20);
+  is32(&r, 410u << 21);
   IS(&r, 0x31, 0xf6, 0xe9);
   is_link(&r, t, link, LINK_TRAP);
   for (unsigned x = 0; x < slices && r.ok; x++) {

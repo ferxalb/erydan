@@ -3,8 +3,10 @@
    only writes the C of the shared program, which modules.cmake compiles and
    runs. */
 #include "../ir_tables.h"
+#include "backend/native/native.h"
 #include "semantic/names.h"
 #include <stdio.h>
+#include <stdlib.h>
 #define REQUIRE(x)                                                             \
   do {                                                                         \
     if (!(x)) {                                                                \
@@ -138,7 +140,7 @@ static void language(void) {
        {"m", "pub fn f0()->u64{7}"});
   static char sixty_four[2048];
   size_t pos = 0;
-  for (unsigned k = 0; k < FUNCS; k++)
+  for (unsigned k = 0; k < 64; k++)
     pos += (size_t)snprintf(sixty_four + pos, sizeof sixty_four - pos,
                             "pub fn f%u()->u64{%u} ", k, k);
   RUNS(4,
@@ -372,7 +374,7 @@ static void generic_limit(void) {
   static char names[17][16], body[2048], root[512];
   static File f[17];
   size_t pos = 0;
-  for (unsigned k = 0; k < FUNCS; k++)
+  for (unsigned k = 0; k < 64; k++)
     pos += (size_t)snprintf(body + pos, sizeof body - pos,
                             "generic fn g%u(a){a} ", k);
   size_t at = 0;
@@ -397,7 +399,7 @@ static void program_func_limit(void) {
   static char names[MODULES][16], body[1600], root[4096];
   static File f[MODULES];
   size_t pos = 0;
-  for (unsigned k = 0; k < FUNCS; k++)
+  for (unsigned k = 0; k < 64; k++)
     pos += (size_t)snprintf(body + pos, sizeof body - pos,
                             "pub fn f%u()->u64{0} ", k);
   size_t at = 0;
@@ -407,7 +409,7 @@ static void program_func_limit(void) {
     at += (size_t)snprintf(root + at, sizeof root - at, "import m%u ", k);
   }
   at += (size_t)snprintf(root + at, sizeof root - at, "generic fn g(a){a} ");
-  for (unsigned k = 0; k < FUNCS - 2; k++)
+  for (unsigned k = 0; k < 64 - 2; k++)
     at += (size_t)snprintf(root + at, sizeof root - at, "fn r%u()->u64{0} ", k);
   snprintf(root + at, sizeof root - at, "fn main()->u64{g(1)}");
   f[0] = (File)ROOT(root);
@@ -718,6 +720,165 @@ static void malformed_ir(void) {
   ir_discard(&bad);
   release(p);
 }
+static void scalability(void) {
+  static const unsigned counts[] = {63,  64,  65,  127, 128, 129,  255,  256,
+                                    257, 511, 512, 513, 1000, 2000, 4000, 8192};
+  char *buf = malloc(BYTES + 16);
+  REQUIRE(buf);
+  const unsigned char ed_c = EDITION_CLASSIC, ed_m = EDITION_2026;
+  const Dialect dc = {&ed_c, 0}, dm = {&ed_m, 0};
+  const char *tgt =
+#ifdef __APPLE__
+#ifdef __aarch64__
+      "aarch64-macos";
+#else
+      "x86_64-macos";
+#endif
+#else
+      "x86_64-linux";
+#endif
+  for (size_t i = 0; i < sizeof counts / sizeof *counts; i++) {
+    const unsigned count = counts[i];
+    size_t n = 0;
+    for (unsigned k = 0; k < count - 1; k++)
+      n += (size_t)snprintf(buf + n, BYTES - n, "%sfn f%u()->u64{%u} ",
+                            (k & 1) ? "pub " : "", k, k & 63);
+    n += (size_t)snprintf(buf + n, BYTES - n, "fn main()->u64{f%u()+f0()}",
+                          count - 2);
+    REQUIRE(n <= BYTES);
+    Source src = {NULL, (const unsigned char *)buf, n};
+    Error e = {0};
+    Program *p = compile_as(&src, 1, &dc, &e);
+    REQUIRE(p && functions(p) == count && validate(&p->ir));
+    uint64_t got = 0;
+    REQUIRE(evaluate(p, &got, &e) && got == ((count - 2) & 63));
+    if (count == 2000) {
+      Object o = {0};
+      REQUIRE(emit_native(p, find_target(tgt), &o, &e) && o.size > 0);
+      free_object(&o);
+    }
+    release(p);
+  }
+  /* Classic 8193 fails cleanly with program function limit (E002). */
+  size_t n = 0;
+  for (unsigned k = 0; k < PROGRAM_FUNCS; k++)
+    n += (size_t)snprintf(buf + n, BYTES - n, "fn f%u()->u64{1} ", k);
+  n += (size_t)snprintf(buf + n, BYTES - n, "fn main()->u64{0}");
+  Source s8193 = {NULL, (const unsigned char *)buf, n};
+  Error e = {0};
+  REQUIRE(!compile_as(&s8193, 1, &dc, &e) && e.code == 2);
+  /* Duplicate symbol near capacity (8191 functions + duplicate). */
+  n = 0;
+  for (unsigned k = 0; k < PROGRAM_FUNCS - 2; k++)
+    n += (size_t)snprintf(buf + n, BYTES - n, "fn f%u()->u64{1} ", k);
+  n += (size_t)snprintf(buf + n, BYTES - n,
+                        "fn f0()->u64{2} fn main()->u64{0}");
+  Source sdup = {NULL, (const unsigned char *)buf, n};
+  REQUIRE(!compile_as(&sdup, 1, &dc, &e) && e.code == 207);
+  /* 2026 edition at 65, 257, 2000, and unnamed tests past 256 + duplicate. */
+  static const unsigned mcounts[] = {65, 257, 2000};
+  for (size_t i = 0; i < 3; i++) {
+    n = 0;
+    for (unsigned k = 0; k < mcounts[i] - 1; k++)
+      n += (size_t)snprintf(buf + n, BYTES - n,
+                            "def f%u()->UInt\n  %u\nend\n", k, k & 15);
+    n += (size_t)snprintf(buf + n, BYTES - n, "f%u() + 1\n", mcounts[i] - 2);
+    Source ms = {NULL, (const unsigned char *)buf, n};
+    Program *p = compile_as(&ms, 1, &dm, &e);
+    REQUIRE(p && functions(p) == mcounts[i]);
+    uint64_t got = 0;
+    REQUIRE(evaluate(p, &got, &e) && got == ((mcounts[i] - 2) & 15) + 1);
+    release(p);
+  }
+  n = 0;
+  for (unsigned k = 0; k < 260; k++)
+    n += (size_t)snprintf(buf + n, BYTES - n,
+                          "test \"t%u\"\n  assert %uu64==%u\nend\n", k, k, k);
+  Source ts = {NULL, (const unsigned char *)buf, n};
+  const Dialect dtest = {&ed_m, 260};
+  Program *tp = compile_as(&ts, 1, &dtest, &e);
+  REQUIRE(tp && validate(&tp->ir));
+  unsigned rfn = 0, rmod = modules(tp) - 1;
+  for (unsigned i = 0; i < functions(tp); i++)
+    rfn += tp->ir.f[i].module == rmod;
+  REQUIRE(rfn == 260);
+  uint64_t tv = 99;
+  REQUIRE(evaluate(tp, &tv, &e) && tv == 0);
+  release(tp);
+  n += (size_t)snprintf(buf + n, BYTES - n, "test \"t259\"\n  assert 1u64==1\nend\n");
+  Source tdup = {NULL, (const unsigned char *)buf, n};
+  REQUIRE(!compile_as(&tdup, 1, &dtest, &e) && e.code == 207);
+  /* Generic visibility beyond ordinals 64 & 256, including contextual rewind. */
+  n = 0;
+  for (unsigned k = 0; k < 260; k++)
+    n += (size_t)snprintf(buf + n, BYTES - n, "fn d%u(a:u64)->u64{a+%u} ", k,
+                          k == 69 ? 7 : k == 258 ? 9 : 1);
+  n += (size_t)snprintf(
+      buf + n, BYTES - n,
+      "generic fn g(x){d69(cast(u64,x))+d258(cast(u64,x)&15)} "
+      "fn main()->u64{let v:u8=4 g(v)}");
+  Source sgen = {NULL, (const unsigned char *)buf, n};
+  Program *gp = compile_as(&sgen, 1, &dc, &e);
+  REQUIRE(gp && validate(&gp->ir));
+  uint64_t gv = 0;
+  REQUIRE(evaluate(gp, &gv, &e) && gv == (4 + 7) + ((4 & 15) + 9));
+  release(gp);
+  n = 0;
+  for (unsigned k = 0; k < 258; k++)
+    n += (size_t)snprintf(buf + n, BYTES - n, "fn c%u()->u64{1} ", k);
+  n += (size_t)snprintf(
+      buf + n, BYTES - n,
+      "fn open(x){x} generic fn gb(x){open(1)+cast(u64,x)} "
+      "fn fix()->u64{open(2)} fn main()->u64{gb(3)}");
+  Source su = {NULL, (const unsigned char *)buf, n};
+  REQUIRE(!compile_as(&su, 1, &dc, &e) && e.code == 232);
+  /* Source size boundaries around 64 KiB and 1 MiB, plus move() > 64 KiB. */
+  static const size_t sizes[] = {65535, 65536, 65537, BYTES - 1, BYTES};
+  for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+    memset(buf, ' ', sizes[i]);
+    memcpy(buf + sizes[i] - 18, "fn main()->u64{42}", 18);
+    Source bs = {NULL, (const unsigned char *)buf, sizes[i]};
+    Program *bp = compile_as(&bs, 1, &dc, &e);
+    REQUIRE(bp && validate(&bp->ir));
+    release(bp);
+  }
+  memset(buf, ' ', BYTES + 1);
+  memcpy(buf, "fn main()->u64{42}", 18);
+  Source bo = {NULL, (const unsigned char *)buf, BYTES + 1};
+  REQUIRE(!compile_as(&bo, 1, &dc, &e) && e.code == 1);
+  memset(buf, ' ', 70000);
+  const char *mv = "fn main()->u64{let a=own(4) let b=move(a) len(a)}";
+  memcpy(buf + 66000, mv, strlen(mv));
+  Source smv = {NULL, (const unsigned char *)buf, 66000 + strlen(mv)};
+  REQUIRE(!compile_as(&smv, 1, &dc, &e) && e.code && e.at.start > 66000);
+  char *mbuf = malloc(BYTES);
+  REQUIRE(mbuf);
+  size_t mn = 0;
+  for (unsigned k = 0; k < 4000; k++)
+    mn += (size_t)snprintf(mbuf + mn, BYTES - mn, "pub fn m%u()->u64{1} ", k);
+  mn += (size_t)snprintf(mbuf + mn, BYTES - mn, "pub generic fn gs(x){x}");
+  for (unsigned extra = 0; extra < 2; extra++) {
+    n = (size_t)snprintf(buf, BYTES, "import m ");
+    for (unsigned k = 0; k < 4187 + extra; k++)
+      n += (size_t)snprintf(buf + n, BYTES - n, "fn r%u()->u64{1} ", k);
+    n += (size_t)snprintf(
+        buf + n, BYTES - n,
+        "generic fn lg(x){m::gs(x)} "
+        "fn main()->u64{m::m0()+lg(1)+cast(u64,lg(1u8))}");
+    Source imp[2] = {{NULL, (const unsigned char *)buf, n},
+                     {"m", (const unsigned char *)mbuf, mn}};
+    const Dialect d2 = {NULL, 0};
+    Program *ip = compile_as(imp, 2, &d2, &e);
+    if (!extra) {
+      REQUIRE(ip && functions(ip) == PROGRAM_FUNCS && validate(&ip->ir));
+      release(ip);
+    } else {
+      REQUIRE(!ip && e.code == 2);
+    }
+  }
+  free(mbuf);
+  free(buf);
+}
 int main(int argc, char **argv) {
   if (argc == 3 && !strcmp(argv[1], "--emit")) {
     Error e;
@@ -733,6 +894,7 @@ int main(int argc, char **argv) {
   graph();
   generics();
   limits();
+  scalability();
   deterministic();
   malformed_ir();
   puts("modules passed");

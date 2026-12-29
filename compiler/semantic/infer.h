@@ -20,12 +20,11 @@ enum {
   ELEMENT, /* plus a parameter's position */
   RESULT_ELEMENT = ELEMENT + ARGS,
   POSITIONS,
-  VARIABLES = FUNCS * POSITIONS,
-  /* Two numbers never touch, so half the bytes of a source bound them. */
-  NUMERALS = BYTES / 2 + 1
+  NUMERAL = 0x20000000u /* contextual numeral variable base */
 };
-_Static_assert(OPEN + VARIABLES + NUMERALS <= UINT16_MAX,
-               "a term fits 16 bits");
+_Static_assert((uint64_t)OPEN + (uint64_t)PROGRAM_FUNCS * POSITIONS < NUMERAL &&
+                   (uint64_t)(BYTES / 2 + 1) < NUMERAL,
+               "terms fit below NUMERAL");
 /* Sets of types, 1 << type for each primitive and for VIEW. Declared types are
    not listed one by one: a set holds all structs or none, and all enums of one
    backing type or none. The bits of types that are never candidates serve. */
@@ -53,29 +52,37 @@ typedef struct {
   bool minus_is_i64; /* a negative number that nothing decides, as Int */
   /* A representative holds its candidates above CANDIDATES. Any other cell is a
      term: the type it was decided to be, or a variable nearer to its
-     representative. The array belongs to whoever reads the source and has
-     VARIABLES cells, then `room` more for the numbers without a suffix. */
+     representative. Variable cells grow with declared functions; numeral
+     variables are indexed above NUMERAL in num_cell. */
   uint32_t *cell;
+  unsigned ccell, nvar_cells;
+  uint32_t *num_cell;
   /* Only for a contextual reading, which gives each number without a suffix a
      variable of its own: the instruction that makes it, twice, plus one if a
      minus belongs to it. */
   uint32_t *numeral;
-  unsigned numerals, room;
+  unsigned numerals, cnum, room;
+  uint32_t init_cell[32 * POSITIONS];
+  uint32_t init_num_cell[64];
+  uint32_t init_numeral[64];
 } Types;
+bool reserve_types(Types *, unsigned functions);
+void forget_types(Types *);
 /* Opens a variable for a position: a parameter, RESULT, ELEMENT + parameter or
    RESULT_ELEMENT. */
-uint16_t variable(Types *, unsigned function, unsigned position,
+uint32_t variable(Types *, unsigned function, unsigned position,
                   unsigned candidates);
-uint16_t term_of(unsigned function, unsigned position);
+uint32_t term_of(unsigned function, unsigned position);
 /* Opens a variable for a number that instruction `at` makes. It may become any
    integer type, or any signed one after a minus. If nothing decides it, it is a
-   u64: a preference, which no constraint has to respect. False without room. */
-bool numeral_variable(Types *, unsigned at, bool negative, uint16_t *term);
+   u64: a preference, which no constraint has to respect. False without room or on OOM. */
+bool numeral_variable(Types *, unsigned at, bool negative, uint32_t *term,
+                      bool *oom);
 /* The instructions behind `from` are one place further up now. */
 void numerals_moved(Types *, unsigned from);
 /* The type if it is decided, or would be by that preference, which then holds
    from here on. Otherwise 0. */
-unsigned char preferred(Types *, uint16_t term);
+unsigned char preferred(Types *, uint32_t term);
 /* Writes the types of all such numbers into the IR once the source has been
    read. False, with the number, if its type stays open (224) or cannot hold it
    (203). */
@@ -88,15 +95,15 @@ unsigned set_of(const Types *, unsigned type);
 /* The enums a value of this integer type converts to and from. */
 unsigned backed_by(unsigned type);
 /* The type if it is decided, otherwise a representative variable. */
-uint16_t settle(Types *, uint16_t term);
+uint32_t settle(Types *, uint32_t term);
 /* The type if it is decided, otherwise 0. */
-unsigned char decided(Types *, uint16_t term);
-bool possible(Types *, uint16_t term, unsigned candidates);
+unsigned char decided(Types *, uint32_t term);
+bool possible(Types *, uint32_t term, unsigned candidates);
 /* Whether every candidate is an owner. */
-bool owns(Types *, uint16_t term);
+bool owns(Types *, uint32_t term);
 /* Each adds one constraint and is false if no candidate would remain. */
-bool constrain(Types *, uint16_t term, unsigned candidates);
-bool unify(Types *, uint16_t, uint16_t);
+bool constrain(Types *, uint32_t term, unsigned candidates);
+bool unify(Types *, uint32_t, uint32_t);
 /* Writes the decided types of one function's signature into the IR. False, with
    the declaration, at the first position with more than one candidate. The
    variables of a function are numbered by its ordinal in its module. */

@@ -13,8 +13,8 @@ typedef struct {
   unsigned open;    /* parameters without a type, by bit: they make the key */
   unsigned windows; /* those that can be slices, by bit: open or T[] */
   bool shared;
-  uint64_t callable; /* earlier functions of the module whose types were all
-                        decided where the generic is declared, by ordinal */
+  unsigned callable_off;   /* word offset in Frontend.callable_bits */
+  unsigned callable_words; /* words of historical callable ordinal bitset */
 } Generic;
 /* One generic with the types of its open parameters. `elem` is set for a slice
    (VIEW) and an owned buffer (HEAP). */
@@ -53,6 +53,9 @@ typedef struct {
   char **synth_name; /* heap-owned backing strings for synthesized type names */
   unsigned nsynth_name, csynth_name;
   Scope *scope; /* one per module, in dependency order */
+  unsigned nscope;
+  uint64_t *callable_bits;
+  unsigned ncallable_words, ccallable_words;
   Generic *generic;
   unsigned ngeneric, cgeneric;
   Instance *instance;
@@ -70,10 +73,17 @@ typedef struct {
   unsigned nf, count, nb, ns, nr, main_id, terms;
   unsigned nt, nfields, nvariants, noperands;
   unsigned items; /* of the module being read */
-  unsigned ngeneric, ninstance, members;
+  unsigned ngeneric, ncallable_words, ninstance, members;
   unsigned nconstant, tests;
   uint64_t cells;
 } Mark;
+static inline bool generic_callable(const Frontend *f, unsigned gidx,
+                                    uint32_t ord) {
+  const Generic *g = &f->generic[gidx];
+  unsigned w = ord >> 6;
+  return w < g->callable_words &&
+         (f->callable_bits[g->callable_off + w] >> (ord & 63) & 1);
+}
 Mark mark(const Frontend *, unsigned module);
 void rewind_to(Frontend *, unsigned module, const Mark *);
 /* Whether a type of this module is one that only it can name. */

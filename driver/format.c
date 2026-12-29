@@ -18,7 +18,7 @@
 #include "format_part.c"
 #define ASK(result, name, ...) (result) = erydan_format_##name(__VA_ARGS__)
 #endif
-enum { ROOM = 1 << 19, DEPTH = 256, STOP = 256, LINE = 257 };
+enum { ROOM = BYTES, DEPTH = 256, STOP = 256, LINE = 257 };
 /* A reader of what a layout may not change: every byte outside of blanks, and
    the end of every line that has one. What is quoted counts with its blanks. It
    knows nothing of how the layout was made. */

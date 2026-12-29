@@ -12,7 +12,7 @@ static bool constant(Parser *p, uint64_t value, Span at, uint32_t *out) {
 }
 /* [a, b, c]: the array is made first, then each element is stored in order. The
    first element names the element type. */
-static bool literal(Parser *p, uint32_t *out, uint16_t *elem) {
+static bool literal(Parser *p, uint32_t *out, uint32_t *elem) {
   Span at = p->tok;
   advance(p);
   *elem = U64;
@@ -73,7 +73,7 @@ static bool literal(Parser *p, uint32_t *out, uint16_t *elem) {
   return need(p, ']');
 }
 /* b"...": the array that a literal of its bytes would make. */
-static bool bytes(Parser *p, uint32_t *out, uint16_t *elem) {
+static bool bytes(Parser *p, uint32_t *out, uint32_t *elem) {
   Span at = p->tok;
   *elem = U8;
   if (!push(p, (Inst){.op = ARRAY, .type = OWN, .elem = U8, .at = at}, out))
@@ -187,7 +187,7 @@ bool literal_value(Parser *p, Value *out) {
 /* The optional `T,` of array(T, n) and alloc(T, n). A name that spells a type
    is an element type only when a comma follows, so alloc(n) keeps its meaning.
  */
-bool element_type(Parser *p, uint16_t *out) {
+bool element_type(Parser *p, uint32_t *out) {
   unsigned t = type_here(p);
   *out = U64;
   if (!t)
@@ -203,10 +203,10 @@ bool element_type(Parser *p, uint16_t *out) {
   advance(p);
   if (!is_primitive(t))
     return fail(p, 221, at, "unsupported element type");
-  *out = (uint16_t)t;
+  *out = (uint32_t)t;
   return true;
 }
-static bool zeroed(Parser *p, uint32_t *out, uint16_t *elem) {
+static bool zeroed(Parser *p, uint32_t *out, uint32_t *elem) {
   Span at = p->tok;
   advance(p);
   if (!need(p, '(') || !element_type(p, elem))
@@ -229,7 +229,7 @@ static bool zeroed(Parser *p, uint32_t *out, uint16_t *elem) {
   p->front->cells += n;
   return true;
 }
-static bool copied(Parser *p, uint32_t *out, uint16_t *elem) {
+static bool copied(Parser *p, uint32_t *out, uint32_t *elem) {
   Span at = p->tok;
   advance(p);
   if (!need(p, '('))
@@ -256,7 +256,7 @@ static bool copied(Parser *p, uint32_t *out, uint16_t *elem) {
   p->front->cells += extent;
   return true;
 }
-static bool allocation(Parser *p, uint32_t *out, uint16_t *elem) {
+static bool allocation(Parser *p, uint32_t *out, uint32_t *elem) {
   Span at = p->tok;
   advance(p);
   if (!p->nopen)
@@ -289,15 +289,12 @@ bool new_storage(Parser *p, unsigned id, bool mut, unsigned char declared_) {
     if (!text_array(p, p->tok, &b.index))
       return false;
     advance(p);
-    declare(p, id, b);
-    return true;
+    return declare(p, id, b);
   }
   bool ok = p->kind == TK_ALLOC   ? allocation(p, &b.index, &b.elem)
             : p->kind == TK_ARRAY ? zeroed(p, &b.index, &b.elem)
             : p->kind == TK_COPY  ? copied(p, &b.index, &b.elem)
             : p->kind == TK_BYTES ? bytes(p, &b.index, &b.elem)
                                   : literal(p, &b.index, &b.elem);
-  if (ok)
-    declare(p, id, b);
-  return ok;
+  return ok && declare(p, id, b);
 }

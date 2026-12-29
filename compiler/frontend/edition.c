@@ -494,7 +494,7 @@ bool attempt(Parser *p, Value *out) {
   }
   if (!fork_back(p, at, &f))
     return false;
-  *out = (Value){.reg = v.reg, .type = (uint16_t)type_, .at = at};
+  *out = (Value){.reg = v.reg, .type = type_, .at = at};
   if (rest < MEMBERS) {
     Inst i = {.op = FIELD, .type = (unsigned char)type_, .at = at, .n = 1};
     i.target = rest;
@@ -511,7 +511,7 @@ bool attempt(Parser *p, Value *out) {
   if (!open_block(p, at))
     return false;
   p->ir->blocks[yes].to = p->ir->blocks[bad].to = p->block;
-  return load_slot(p, slot, (uint16_t)type_, at, out);
+  return load_slot(p, slot, type_, at, out);
 }
 /* A value that can leave the function. A literal alone becomes owned text. */
 static bool outcome(Parser *p, Value *v) {

@@ -134,7 +134,7 @@ static inline Operand workplace(Operand to, Operand other) {
 static inline struct TrapSite trap_site(const Selection *s, Span at) {
   const Function *f = s->w->f;
   uint32_t module = f->module + 1u < module_count(s->p) ? f->module + 1u : 0;
-  return (struct TrapSite){{at.start, at.end | module << 20}};
+  return (struct TrapSite){{at.start, at.end | module << 21}};
 }
 /* A jump to a trap if the condition holds. */
 static inline void trap(Selection *s, unsigned cc, unsigned code, Span at) {
@@ -143,7 +143,7 @@ static inline void trap(Selection *s, unsigned cc, unsigned code, Span at) {
     return;
   }
   s->trap[s->traps] = trap_site(s, at);
-  s->trap[s->traps].what[0] |= code << 20;
+  s->trap[s->traps].what[0] |= code << 21;
   jump(s, cc, s->w->blocks + s->traps++);
 }
 

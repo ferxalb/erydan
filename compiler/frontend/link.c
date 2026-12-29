@@ -218,8 +218,11 @@ static bool scopes(Frontend *f, const Links *links, unsigned n,
                   &id, &full))
         return reject(f, full ? 2 : 4, at, i,
                       full ? "symbol limit" : "allocation failed");
-      s->item[s->count++] = (Item){
-          .at = at, .index = to, .name = (uint16_t)id, .kind = ITEM_IMPORT};
+      if (!scope_add(s, (Item){.at = at,
+                               .index = to,
+                               .name = (uint16_t)id,
+                               .kind = ITEM_IMPORT}))
+        return reject(f, 4, at, i, "allocation failed");
       r->mod[m].imports[to / 64] |= UINT64_C(1) << (to % 64);
     }
     for (unsigned u = 0; u < IMPLIED; u++)
@@ -235,9 +238,10 @@ static bool scopes(Frontend *f, const Links *links, unsigned n,
 /* One source that imports nothing needs no order. */
 static bool alone(Frontend *f) {
   const Source *s = &f->source[0];
-  f->scope = malloc(sizeof *f->scope);
+  f->scope = calloc(1, sizeof *f->scope);
   if (!f->scope)
     return reject(f, 4, (Span){0, 0}, 0, "allocation failed");
+  f->nscope = 1;
   f->scope[0].source = 0;
   f->scope[0].count = 0;
   f->ir->nm = 1;
@@ -258,7 +262,9 @@ bool link_modules(Frontend *f, unsigned n) {
     ok = alone(f);
   else if (ok) {
     unsigned number[SOURCES], modules = 0;
-    f->scope = malloc(n * sizeof *f->scope);
+    f->scope = calloc(n, sizeof *f->scope);
+    if (f->scope)
+      f->nscope = n;
     ok = (f->scope || reject(f, 4, (Span){0, 0}, 0, "allocation failed")) &&
          order(f, links, n, wanted, number, &modules) &&
          scopes(f, links, n, number, modules);

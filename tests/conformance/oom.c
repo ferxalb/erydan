@@ -277,12 +277,39 @@ static void direct(void) {
   release(p);
   REQUIRE(!outstanding);
 }
+static void scalability_oom(void) {
+  static char s[16384];
+  size_t n = 0;
+  for (unsigned k = 0; k < 72; k++)
+    n += (size_t)snprintf(s + n, sizeof s - n, "fn f%u(a:u64)->u64{a+%u} ", k,
+                          k & 7);
+  n += (size_t)snprintf(s + n, sizeof s - n,
+                        "generic fn g(x){f70(cast(u64,x)&15)} "
+                        "fn main()->u64{let v:u8=3 g(v)}");
+  REQUIRE(n < sizeof s);
+  Error e;
+  Program *p = NULL;
+  for (unsigned k = 1; !p; k++) {
+    countdown = k;
+    made = 0;
+    p = compile((const unsigned char *)s, n, &e);
+    if (!p)
+      REQUIRE(made >= k && e.code == 4 && !outstanding);
+    REQUIRE(k < 512);
+  }
+  countdown = 0;
+  uint64_t value = 0;
+  REQUIRE(evaluate(p, &value, &e) && value == 9);
+  release(p);
+  REQUIRE(!outstanding);
+}
 int main(void) {
   typed();
   owned();
   composed();
   direct();
   contextual();
+  scalability_oom();
   const char *s = "fn f(x:u64[])->u64{x[0]} fn w(x,n){x[0]=n f(x)}"
                   "fn main()->u64{let a=[3] let mut n=0 while n<2{region{"
                   "let mut b=alloc(4) b[n]=a[0] n=n+w(b[n..],3)-2}} n}";

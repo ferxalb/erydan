@@ -147,7 +147,7 @@ bool hand_over(Parser *p, Value *v) {
   if (viewed_parts(p, b.index, 0, HANDLES))
     return fail(p, 228, v->at, "buffer is in use");
   lose(p, b.root);
-  p->moved[b.root] = (uint16_t)v->at.start;
+  p->moved[b.root] = v->at.start;
   *v = (Value){.reg = b.index,
                .type = b.type,
                .owner = true,
@@ -178,7 +178,7 @@ bool transfer(Parser *p, Span at, Value *out) {
                : fail(p, 208, where, "type mismatch");
   }
   if (!b.owner) {
-    uint16_t t = settle(&p->types, b.type);
+    uint32_t t = settle(&p->types, b.type);
     unsigned x = b.index - p->fn->first;
     /* Only parameters are marked lend, so index is one of their registers. */
     if (b.lend && p->fn->inferred >> x & 1 && !(p->preset >> x & 1)) {
@@ -200,7 +200,7 @@ bool transfer(Parser *p, Span at, Value *out) {
   if (used)
     return fail(p, 228, where, "buffer is in use");
   lose(p, b.root);
-  p->moved[b.root] = (uint16_t)at.start;
+  p->moved[b.root] = at.start;
   *out = (Value){.reg = b.index,
                  .type = b.type,
                  .owner = true,

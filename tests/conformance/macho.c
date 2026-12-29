@@ -82,7 +82,7 @@ static const char exports[] =
 typedef struct {
   Text t;
   Code c;
-  uint32_t start[2 * FUNCS], end[2 * FUNCS], exported[FUNCS];
+  uint32_t start[128], end[128], exported[64];
   Program *p;
   Object object;
 } Made;
@@ -143,7 +143,7 @@ static void join_arm64(Made *m, Needs needs, bool library) {
   const unsigned char *b = m->object.bytes, *symbol = b + get(b + 208 + 8, 4),
                       *names = b + get(b + 208 + 16, 4);
   const IR *p = &m->p->ir;
-  uint32_t starts[2 * FUNCS], entry, routine[ROUTINES], runtime = 0, outer = 0;
+  uint32_t starts[128], entry, routine[ROUTINES], runtime = 0, outer = 0;
   for (uint64_t k = get(b + 208 + 12, 4); k--; symbol += 16) {
     const char *name = (const char *)names + get(symbol, 4);
     if (!strcmp(name, "_main"))

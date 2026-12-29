@@ -152,7 +152,7 @@ bool witness_entry_arm64(const Text *t, uint32_t k, uint32_t *link) {
     /* Where the length is above, without a sign. */
     for (unsigned x = 0; x < checks && r.ok; x++)
       r.ok = here(t, check[x]) == (0x54000008 | (r.at - check[x]) / 4 << 5);
-    is(&r, 0x52a00000 | (410u << 20 >> 16) << 5);
+    is(&r, 0x52a00000 | (410u << 21 >> 16) << 5);
     is(&r, 0x52800001);
     is_link(&r, link, LINK_TRAP);
   }

@@ -42,19 +42,19 @@ enum {
   TOO_LONG = 410
 };
 static const unsigned char trap[] = {
-    /* trap: edi = start | code << 20, esi = end | (module + 1) << 20 */
+    /* trap: edi = start | code << 21, esi = end | (module + 1) << 21 */
     0x41, 0x89, 0xfc,                         /* mov %edi,%r12d */
     0x41, 0x89, 0xf5,                         /* mov %esi,%r13d */
     0x4c, 0x89, 0xfc,                         /* mov %r15,%rsp */
     0xe8, 0xdb, 0x02, 0x00, 0x00,             /* call <cleanup> */
     0x44, 0x89, 0xe0,                         /* mov %r12d,%eax */
-    0xc1, 0xe8, 0x14,                         /* shr $0x14,%eax */
-    0x41, 0x81, 0xe4, 0xff, 0xff, 0x0f, 0x00, /* and $0xfffff,%r12d */
+    0xc1, 0xe8, 0x15,                         /* shr $0x15,%eax */
+    0x41, 0x81, 0xe4, 0xff, 0xff, 0x1f, 0x00, /* and $0x1fffff,%r12d */
     0x49, 0xc1, 0xe4, 0x20,                   /* shl $0x20,%r12 */
     0x4c, 0x09, 0xe0,                         /* or %r12,%rax */
     0x44, 0x89, 0xea,                         /* mov %r13d,%edx */
-    0x81, 0xe2, 0xff, 0xff, 0x0f, 0x00,       /* and $0xfffff,%edx */
-    0x41, 0xc1, 0xed, 0x14,                   /* shr $0x14,%r13d */
+    0x81, 0xe2, 0xff, 0xff, 0x1f, 0x00,       /* and $0x1fffff,%edx */
+    0x41, 0xc1, 0xed, 0x15,                   /* shr $0x15,%r13d */
     0x49, 0xc1, 0xe5, 0x20,                   /* shl $0x20,%r13 */
     0x4c, 0x09, 0xea,                         /* or %r13,%rdx */
     /* out: */
@@ -249,7 +249,7 @@ bool x64_export(Code *c, const IR *p, uint32_t function) {
     for (unsigned k = 0; k < slices; k++)
       distance(b.at, refusals[k], b.n);
     bytes(&b, "bf"); /* mov the code to %edi, xor %esi,%esi and jmp */
-    wide(&b, (uint32_t)TOO_LONG << 20);
+    wide(&b, (uint32_t)TOO_LONG << 21);
     bytes(&b, "31f6e9");
     linked(c, &b, LINK_TRAP);
   }

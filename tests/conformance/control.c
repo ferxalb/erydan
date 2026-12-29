@@ -400,7 +400,7 @@ static void malformed_ir(void) {
   BAD(ins[good->f[0].first].type, U64); /* parameter type */
   /* Headers. */
   BAD(main_id, 0);
-  BAD(main_id, FUNCS);
+  BAD(main_id, PROGRAM_FUNCS);
   BAD(f[1].returns, BOOL);
   BAD(f[0].returns, 0);
   BAD(f[0].arity, 1);
@@ -411,7 +411,7 @@ static void malformed_ir(void) {
   BAD(f[1].first, 0);
   BAD(f[1].end, good->count - 1);
   BAD(f[1].symbol, good->f[0].symbol);
-  BAD(nf, FUNCS + 1);
+  BAD(nf, PROGRAM_FUNCS + 1);
   BAD(nb, BLOCKS + 1);
   BAD(nb, good->nb - 1);
   BAD(ns, SLOTS + 1);

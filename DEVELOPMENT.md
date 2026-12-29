@@ -41,11 +41,11 @@ One commit has to pass all of these. A pull request runs the `pr` profile of ci.
 SHA=$(git rev-parse HEAD)                       # pushed as BRANCH
 gh workflow run ci.yml --ref BRANCH             # full profile, three systems, Release and sanitizers
 gh workflow run exhaustive.yml --ref BRANCH     # campaigns, mutation, planted defects of Linux and macOS
-gh workflow run arm-lab.yml --ref BRANCH -f platform=macos-15 -f mode=qualification
+gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=qualification
 gh run list --commit "$SHA"
 ```
 
-The mode `qualification` of the ARM Lab does not plant defects. Its report names the jobs `defects-macos` of exhaustive.yml, which have to pass on the same commit.
+Start the ARM Lab once with `platform=all`: a second run of the same branch and mode cancels the first. Its mode `qualification` does not plant defects. Its report names the jobs `defects-macos` of exhaustive.yml, which have to pass on the same commit.
 
 ## Publishing a release
 

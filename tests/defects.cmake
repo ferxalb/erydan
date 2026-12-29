@@ -8,7 +8,7 @@
 # code. Run from the root of a clone on Linux x86_64, and with system=ON on macOS,
 # where it plants only those that need that system. exhaustive.yml does both.
 #
-#   cmake -Dwork=DIR [-Dpart=N -Dparts=M] [-Donly=NUMBER;...] [-Dattribute=ON]
+#   cmake -Dwork=DIR [-Dpart=N -Dparts=M] [-Donly=NUMBER;...] [-Dfiles=FILE;...] [-Dattribute=ON]
 #     [-Dhistory=FILE] [-Dsystem=ON]
 #     -P tests/defects.cmake
 #

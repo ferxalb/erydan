@@ -1,8 +1,8 @@
-# The gates on a POSIX host: the publication check, then a Release and a
-# sanitizer build, each with the suites of a profile. No step needs a person, and
-# no suite is named here: tests/profiles.cmake has them.
+# The gates on a POSIX host, which come before every push: the publication check,
+# then a Release and a sanitizer build, each with the suites of a profile. No step
+# needs a person, and no suite is named here: tests/profiles.cmake has them.
 #
-#   cmake [-Dprofile=local|fast|pr|full] [-Djobs=N] [-Dprefix=DIR/] [-Dgenerator=NAME]
+#   cmake [-Dprofile=local|fast|full] [-Djobs=N] [-Dprefix=DIR/] [-Dgenerator=NAME]
 #     -P tooling/gates.cmake
 #
 # profile    full (the default) is every suite. fast leaves out the sanitizer build.
@@ -22,8 +22,8 @@ endif()
 if(NOT DEFINED jobs)
   set(jobs 2)
 endif()
-if(NOT profile MATCHES "^(local|fast|pr|full)$" OR NOT jobs MATCHES "^[1-9][0-9]*$")
-  message(FATAL_ERROR "profile is local, fast, pr or full, and jobs a positive number")
+if(NOT profile MATCHES "^(local|fast|full)$" OR NOT jobs MATCHES "^[1-9][0-9]*$")
+  message(FATAL_ERROR "profile is local, fast or full, and jobs a positive number")
 endif()
 if(NOT DEFINED generator)
   find_program(NINJA NAMES ninja)

@@ -11,7 +11,7 @@ cmake --build build --target bench
 
 `erydan build` is measured at `--opt 0` and at its default, `-O2`.
 
-Wall times include process startup. Compile and validation times measured in process do not. Peak RSS is what `wait4` reports for the direct child, which for a compiler driver may omit its helpers. Latencies of a few milliseconds are dominated by process creation. Timings are not reproducible from the public record, because hardware and power details are deliberately unpublished. See [recorded results](results.md).
+Wall times include process startup. Compile and validation times measured in process do not. Peak RSS is what `wait4` reports for the direct child, which for a compiler driver may omit its helpers, and on Linux holds what the child had before `execve` as a floor. It is kept in KiB by benchmarks/rss.h, and a value that the host does not give is printed as `unmeasured`, never as 0. Latencies of a few milliseconds are dominated by process creation. Timings are not reproducible from the public record, because hardware and power details are deliberately unpublished. See [recorded results](results.md).
 
 Not measured by `bench.c`: interpreter throughput and rejected input, which the next section covers. Not measured at all: edit and cache workloads.
 
@@ -59,7 +59,7 @@ bench_streams BUILD/erydan . WORK_DIR 15 /usr/bin/gcc /usr/bin/clang
 
 ## Programs that read text
 
-`bench_text SOURCE_DIR WORK_DIR ROUNDS ERYDAN [ERYDAN...]` (POSIX) builds the programs of benchmarks/text and tooling/erydan/digest.ery with each given build and feeds them the same 100 MB of generated log lines: `words` counts lines, words and bytes in a loop over bytes, `counting` does so with the operations of `std::text`, `matching` counts the lines with a word by a search for each line, and `digest` is SHA-256. The builds take turns, the first round is not counted, and all outputs have to be equal. Only the last build makes `counting`, as an older one may not have its operations. Give an empty WORK_DIR with room for the input.
+`bench_text [--size BYTES] [--no-linker] [--cc PATH]... SOURCE_DIR WORK_DIR ROUNDS ERYDAN [ERYDAN...]` (POSIX) builds the programs of benchmarks/text and tooling/erydan/digest.ery with each given build and feeds them the same generated log lines, 100,000,000 bytes unless `--size` says otherwise. `--no-linker` builds Linux executables without a linker. Each `--cc` adds, to `words` and `matching`, the C counterpart made by the compiler at that path with `-O2`; `matching.c` searches each line with `memchr` and `memmem`. Peak memory is in KiB, and `unmeasured` where the host gave none. The programs are: `words` counts lines, words and bytes in a loop over bytes, `counting` does so with the operations of `std::text`, `matching` counts the lines with a word by a search for each line, and `digest` is SHA-256. The builds and references take turns, the first round is not counted, and all outputs have to be equal. Only the last build makes `counting`, as an older one may not have its operations. Give an empty WORK_DIR with room for the input.
 
 ```sh
 bench_text . WORK_DIR 11 OLD/erydan NEW/erydan

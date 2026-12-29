@@ -64,6 +64,8 @@ static inline bool foreign(const Unit *u) {
 /* scalar.c */
 const char *infix(unsigned op);
 void integer(const Unit *, const Inst *, unsigned j);
+/* Whether the statements of a conversion check the value. */
+bool conversion_checks(const Unit *, const Inst *);
 void conversion(const Unit *, const Inst *, unsigned j);
 /* storage.c */
 bool memory(const Unit *, const Inst *, unsigned j);
@@ -75,7 +77,8 @@ void handle_type(const Unit *);
 void runtime(const Unit *);
 void owned(const Unit *);
 void allocators(const Unit *, bool words, bool typed);
-void helpers(FILE *);
+enum { SIGNED_MUL = 1, SIGNED_DIV = 2, SIGNED_REM = 4 };
+void helpers(FILE *, unsigned used);
 void bulk(FILE *);
 void bulk_read_helpers(FILE *, unsigned wanted);
 /* What reaches the operating system beyond the C library. */

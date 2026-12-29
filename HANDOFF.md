@@ -19,6 +19,10 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
+On `Ubuntu 24 x86_64` a Clang 18 ASan and UBSan build runs every suite. One does not end in its limit: `minisign_test` passes without a report but takes about 80 s against 60 s, and 5 s in a Release build. The limit is unchanged.
+
+The emitted C declares and assigns only what a written statement reads. tests/fixtures/unread.ery holds that in the `native` suite, under `-Wall -Wextra -Werror`. ready.cmake still passes `-Wno-unused-but-set-variable` and `-Wno-unused-function`.
+
 - Fixed three CI blockers: `benchmarks/text.c` narrowing conversion under GCC `-Werror=conversion`; unused-but-set `p%u`/`n%u`/`v%u`/`s%u` and unused enum casts in `compiler/backend/c/` (verified across all 11 generated `*_part.c` files under GCC and Clang with `-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wunused-but-set-variable -Wunused-function -Wunused-variable`); and multi-predecessor deferral in `compiler/backend/native/carry.c` (`first_way()` now defers contradictory assumptions only when `e->ways == 1`).
 - Fixed stale defects 30 (`apart.c` added a `BAND`/`BOR` guard alongside `STORE`) and 401 (`encode.c` refactored `near ? 1 : 4);` to `m->length == SHORT ? 1 : 4);`, whose width mutation is masked by the subsequent `memcpy`; replaced with `if (m->length == SHORT)` → `if (m->length != SHORT)`) in `tests/defects.cmake`. Added `elf_parts` (`elf_parts_test`) and `memory_native` (`memory_generated`) to `tests/defects.cmake`, plus planted defects for `carry.c`, `elf_image.ery` and `elf_object.ery`.
 - On `Ubuntu 24 x86_64`, GCC Release passed 82/82 `local` suites plus 7/7 differential/witness suites (`campaign_memory`, `scalar_native_3`, `memory_native`, `typed_programs`, `witness`, `witness_1`, `witness_2`); GCC ASan+UBSan passed 35/35 targeted conformance, differential and witness suites; Clang Release (`ERYDAN_NATIVE_PARTS`) and Clang `ERYDAN_C_PARTS=ON` were also verified. Clang ASan+UBSan could not link locally because the compiler runtime archive was not installed on the host.

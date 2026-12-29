@@ -6,11 +6,13 @@
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
 #include "../../benchmarks/watch.h"
+#include "../../benchmarks/rss.h"
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -115,7 +117,33 @@ static void alone(void) {
     REQUIRE(errno == EINTR);
   REQUIRE(WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM);
 }
+/* What the benchmarks say of memory: a value that the host did not give is a
+   word, never 0. ru_maxrss is in bytes on macOS and in KiB elsewhere. */
+static void memory(void) {
+#ifdef __APPLE__
+  const long unit = 1024;
+#else
+  const long unit = 1;
+#endif
+  struct rusage used = {0};
+  char text[24];
+  state = "memory", scene = "peak";
+  REQUIRE(peak_kib(&used) == PEAK_UNMEASURED);
+  used.ru_maxrss = -1;
+  REQUIRE(peak_kib(&used) == PEAK_UNMEASURED);
+  used.ru_maxrss = 1; /* the least there is, and not 0 KiB */
+  REQUIRE(peak_kib(&used) == 1);
+  used.ru_maxrss = 1000 * unit;
+  REQUIRE(peak_kib(&used) == 1000);
+  REQUIRE(peak_more(0, 7) == 7 && peak_more(9, 7) == 9);
+  REQUIRE(peak_more(9, PEAK_UNMEASURED) == PEAK_UNMEASURED);
+  REQUIRE(peak_more(PEAK_UNMEASURED, 9) == PEAK_UNMEASURED);
+  REQUIRE(!strcmp(peak_text(12, text), "12"));
+  REQUIRE(!strcmp(peak_text(0, text), "unmeasured"));
+  REQUIRE(!strcmp(peak_text(PEAK_UNMEASURED, text), "unmeasured"));
+}
 int main(void) {
+  memory();
   static const char *const states[] = {"plain", "ignored", "blocked", "both"};
   static const struct {
     const char *name;

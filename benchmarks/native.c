@@ -9,8 +9,9 @@
    and at -O2. No compiler sees the arguments and no process start is timed. The
    sides take turns to go first, after one round to warm up. */
 #define _DEFAULT_SOURCE
-#include "../tests/differential/run.h"
 #include "backend/native/native.h"
+#include "../tests/differential/run.h"
+#include "rss.h"
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -231,8 +232,9 @@ int main(int argc, char **argv) {
     }
   }
   struct rusage ru;
-  getrusage(RUSAGE_SELF, &ru);
-  printf("peak RSS: %ld KiB\n", ru.ru_maxrss / 1024);
+  const long peak =
+      getrusage(RUSAGE_SELF, &ru) ? PEAK_UNMEASURED : peak_kib(&ru);
+  printf("peak RSS: %s KiB\n", peak_text(peak, (char[24]){0}));
   return 0;
 }
 #else

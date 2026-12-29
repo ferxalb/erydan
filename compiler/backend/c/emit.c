@@ -227,13 +227,71 @@ static bool mark_bit(unsigned char *slot, unsigned char bit) {
   *slot |= bit;
   return true;
 }
+/* Marks of register r that a statement reads. A value has USE_V only, so any
+   mark stands for it. */
 static bool mark_reg(const Unit *u, unsigned char *reg_use, unsigned r,
-                     unsigned char ref_bits) {
-  if (r < u->reg_base)
+                     unsigned char bits) {
+  if (r < u->reg_base || !bits)
     return false;
-  const unsigned char bits =
-      reference(u->p->ins[r].type) ? ref_bits : USE_V;
-  return mark_bit(&reg_use[r - u->reg_base], bits);
+  return mark_bit(&reg_use[r - u->reg_base],
+                  reference(u->p->ins[r].type) ? bits : USE_V);
+}
+/* What the statements of instruction j read, when `used` of its result is
+   read. It follows the emitters: a check reads its operands in any case, and
+   what computes an unread result is not written. An operand marked here and
+   read by nothing would be a variable that is set and never used. */
+static bool operand_reads(const Unit *u, const Inst *i, unsigned char used,
+                          unsigned char *reg_use) {
+  const IR *p = u->p;
+  const unsigned a = i->arg[0];
+  const unsigned char all = USE_P | USE_N, value = used & USE_V;
+  bool changed = false;
+  switch (i->op) {
+  case LEN:
+  case DROP:
+    return mark_reg(u, reg_use, a, USE_N);
+  case MOVE:
+    return mark_reg(u, reg_use, a, used);
+  case REFILL:
+    return mark_reg(u, reg_use, i->arg[1], reg_use[a - u->reg_base]);
+  case DIV:
+  case REM:
+    if (value || is_signed(i->type))
+      changed |= mark_reg(u, reg_use, a, all);
+    return mark_reg(u, reg_use, i->arg[1], all) || changed;
+  case SHR:
+    if (value)
+      changed |= mark_reg(u, reg_use, a, all);
+    return mark_reg(u, reg_use, i->arg[1], all) || changed;
+  case CAST:
+    return (value || conversion_checks(u, i)) && mark_reg(u, reg_use, a, all);
+  case INDEX:
+  case SLICE: {
+    /* The check reads the length, only the element or window the address. */
+    const bool address = i->op == INDEX ? value : (used & USE_P) != 0;
+    changed |= mark_reg(u, reg_use, a, address ? all : USE_N);
+    for (unsigned x = 1; x < i->n; x++)
+      changed |= mark_reg(u, reg_use, i->arg[x], all);
+    return changed;
+  }
+  case MAKE: {
+    const unsigned count_ = p->types[i->type - TYPE_FIRST].count;
+    for (unsigned k = 0; k < count_; k++)
+      changed |= mark_reg(u, reg_use, p->operands[a + k], all);
+    return changed;
+  }
+  case CALL: {
+    const Inst *param = &p->ins[p->f[i->target].first];
+    for (unsigned x = 0; x < i->n; x++)
+      changed |= mark_reg(u, reg_use, i->arg[x],
+                          reference(param[x].type) ? all : USE_V);
+    return changed;
+  }
+  default:
+    for (unsigned x = 0; x < i->n; x++)
+      changed |= mark_reg(u, reg_use, i->arg[x], all);
+    return changed;
+  }
 }
 static void mark_reads(const Unit *u, const Function *f,
                        unsigned char *reg_use, unsigned char *slot_use) {
@@ -251,44 +309,24 @@ static void mark_reads(const Unit *u, const Function *f,
       mark_reg(u, reg_use, b->value, USE_P | USE_N);
   }
   /* Fixed-point pass: pure instructions only pull in their operands if their
-     result is read. Side-effecting/trapping instructions always pull in theirs. */
+     result is read. */
   bool changed = true;
   while (changed) {
     changed = false;
     for (unsigned j = f->first; j < f->end; j++) {
       const Inst *i = &p->ins[j];
+      const unsigned char used = reg_use[j - f->first];
       if (i->op == PARAM)
         continue;
       if (i->op == STORE) {
         if (slot_use[i->target - f->slot])
           changed |= mark_reg(u, reg_use, i->arg[0], USE_P | USE_N);
+      } else if (pure_op(u, i) && !(used & USE_V))
         continue;
-      }
-      if (pure_op(u, i) && !(reg_use[j - f->first] & USE_V))
-        continue;
-      if (i->op == LOAD) {
+      else if (i->op == LOAD)
         changed |= mark_bit(&slot_use[i->target - f->slot], 1);
-      } else if (i->op == MAKE) {
-        const unsigned count_ = p->types[i->type - TYPE_FIRST].count;
-        for (unsigned k = 0; k < count_; k++)
-          changed |= mark_reg(u, reg_use, p->operands[i->arg[0] + k], USE_P | USE_N);
-      } else if (i->op == LEN || i->op == DROP) {
-        const unsigned a = i->arg[0];
-        changed |= mark_reg(u, reg_use, a, USE_N);
-      } else if (i->op == REFILL) {
-        changed |= mark_reg(u, reg_use, i->arg[1], USE_P | USE_N);
-      } else if (i->op == MOVE) {
-        changed |= mark_reg(u, reg_use, i->arg[0], USE_P | USE_N);
-      } else if (i->op == CALL) {
-        const Function *g = &p->f[i->target];
-        const Inst *param = &p->ins[g->first];
-        for (unsigned x = 0; x < i->n; x++)
-          changed |= mark_reg(u, reg_use, i->arg[x],
-                              reference(param[x].type) ? (USE_P | USE_N) : USE_V);
-      } else {
-        for (unsigned x = 0; x < i->n; x++)
-          changed |= mark_reg(u, reg_use, i->arg[x], USE_P | USE_N);
-      }
+      else
+        changed |= operand_reads(u, i, used, reg_use);
     }
   }
 }
@@ -461,7 +499,7 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   bool written = true, used[PROGRAM_FUNCS], enum_used[TYPES] = {false};
   unsigned bulk_reads = 0; /* a bit for each that is written */
   Reach reach = {false, false, false};
-  bool structs = false, words = false, typed = false, signs = false;
+  bool structs = false, words = false, typed = false;
   unsigned max_ops = 0, max_slots = 0;
   for (unsigned k = 0; k < p->nt; k++)
     structs |= p->types[k].kind == STRUCT;
@@ -483,8 +521,6 @@ static bool emit(const Program *program, Mode mode, const Source *part,
     reach.creates |= i->op == CREATE_FILE;
     words |= i->op == ALLOC && i->elem == U64;
     typed |= i->op == ALLOC && i->elem != U64;
-    signs |=
-        is_signed(i->type) && (i->op == MUL || i->op == DIV || i->op == REM);
   }
   if (part)
     part_reach(program, used);
@@ -529,6 +565,27 @@ static bool emit(const Program *program, Mode mode, const Source *part,
     free(slot_use);
     return false;
   }
+  /* The signed helpers that are called: a product is checked in any case, a
+     quotient and a remainder only where they are read. */
+  unsigned signs = 0;
+  for (unsigned k = 0; k < p->nf; k++) {
+    const Function *f = &p->f[k];
+    if (part && !used[k])
+      continue;
+    u.reg_base = f->first;
+    mark_reads(&u, f, reg_use, slot_use);
+    for (unsigned j = f->first; j < f->end; j++) {
+      const Inst *i = &p->ins[j];
+      if (!is_signed(i->type))
+        continue;
+      if (i->op == MUL)
+        signs |= SIGNED_MUL;
+      else if (i->op == DIV && (reg_use[j - f->first] & USE_V))
+        signs |= SIGNED_DIV;
+      else if (i->op == REM && (reg_use[j - f->first] & USE_V))
+        signs |= SIGNED_REM;
+    }
+  }
   u.unwind = u.owners ? "ery_unwind();" : p->nr ? "ery_release(0);" : "";
   const bool host = reads || writes, files = reach.reads || reach.creates,
              access = files || reach.arguments || u.network;
@@ -568,7 +625,7 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   if (u.owners)
     owned(&u);
   if (signs)
-    helpers(out);
+    helpers(out, signs);
   if (puts)
     bulk(out);
   if (bulk_reads)

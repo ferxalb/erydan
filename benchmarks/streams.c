@@ -10,6 +10,7 @@
    The peak has a floor of about 400 KiB, which the process had before it became
    the program. */
 #define _GNU_SOURCE
+#include "rss.h"
 #include "watch.h"
 #include <fcntl.h>
 #include <stdint.h>
@@ -108,7 +109,7 @@ static double run(char *const *arguments, Feed feed, const char *input,
   }
   double time = now() - from;
   close(in), close(out);
-  *memory = used.ru_maxrss;
+  *memory = peak_kib(&used);
   return time;
 }
 static void input(const char *path) {
@@ -176,21 +177,21 @@ int main(int argc, char **argv) {
         char *program[] = {out[s], NULL};
         long peak;
         file[s][r] = run(program, n ? FROM_FILE : NOTHING, data, &peak);
-        if (peak > memory[s])
-          memory[s] = peak;
+        memory[s] = peak_more(memory[s], peak);
         pipes[s][r] = n == 1 ? run(program, THROUGH_PIPES, data, &peak) : 0;
       }
     for (int s = 0; s < sides; s++) {
       struct stat info;
       if (stat(out[s], &info))
         stop(out[s]);
-      printf("%-8s %-10s %8.2f %7lld %7.2f %9.2f %9ld\n", names[n],
+      printf("%-8s %-10s %8.2f %7lld %7.2f %9.2f %9s\n", names[n],
              s == 0   ? "native"
              : s == 1 ? "C backend"
              : s == 2 ? "C, first"
                       : "C, second",
              median(build[s], rounds), (long long)info.st_size,
-             median(file[s], rounds), median(pipes[s], rounds), memory[s]);
+             median(file[s], rounds), median(pipes[s], rounds),
+             peak_text(memory[s], (char[24]){0}));
     }
   }
   return 0;

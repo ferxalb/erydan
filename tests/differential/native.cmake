@@ -28,6 +28,18 @@ function(both source result)
   optimized("${source}" "${result}")
 endfunction()
 
+# Results that nothing reads. The C has no variable for them and none that is
+# only set, so it is compiled here without -Wno-unused.
+compare("${root}/tests/fixtures/unread.ery" 19)
+if(native AND strict)
+  execute_process(COMMAND "${tool}" --emit "${root}/tests/fixtures/unread.ery"
+    "${work}/unread.c" TIMEOUT 35 COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${cc}" -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror
+    -Wno-unused-parameter ${sanitize} "${work}/unread.c" -o "${work}/unread"
+    TIMEOUT 60 COMMAND_ERROR_IS_FATAL ANY)
+  run_native("${work}/unread" 0 19)
+endif()
+
 both("${root}/examples/fibonacci.ery" 2880067194370816120)
 both("${root}/examples/gcd.ery" 21)
 both("${root}/examples/factorial.ery" 2432902008176640000)

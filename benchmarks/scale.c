@@ -11,6 +11,7 @@
    size in each process. */
 #define _DEFAULT_SOURCE
 #include "backend/native/native.h"
+#include "rss.h"
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
@@ -200,11 +201,8 @@ int main(int argc, char **argv) {
     release(p);
   }
   struct rusage used;
-  getrusage(RUSAGE_SELF, &used);
-  long peak = used.ru_maxrss;
-#ifdef __APPLE__
-  peak /= 1024; /* bytes there, KiB elsewhere */
-#endif
+  const long peak =
+      getrusage(RUSAGE_SELF, &used) ? PEAK_UNMEASURED : peak_kib(&used);
   /* Interpreting comes after the memory is read, which is the compiler's. */
   Error e;
   Program *p = compile_modules(source, sources, &e);
@@ -214,10 +212,11 @@ int main(int argc, char **argv) {
   qsort(compiled, samples, sizeof *compiled, order);
   qsort(emitted, samples, sizeof *emitted, order);
   printf("lines %u modules %u bytes %zu functions %u instances %u "
-         "compile_ms %.2f emit_ms %.2f %s_bytes %ld peak_kib %ld "
+         "compile_ms %.2f emit_ms %.2f %s_bytes %ld peak_kib %s "
          "value %" PRIu64 "\n",
          total, sources, bytes, made, instances, compiled[samples / 2],
-         emitted[samples / 2], direct ? "object" : "c", c_bytes, peak, value);
+         emitted[samples / 2], direct ? "object" : "c", c_bytes,
+         peak_text(peak, (char[24]){0}), value);
   if (direct) {
     static const char *const names[STAGES] = {"analyze", "allocate", "select",
                                               "encode",  "check",    "object"};

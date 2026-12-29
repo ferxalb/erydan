@@ -11,6 +11,7 @@
    a floor of about 400 KiB, which the process had before it became the
    program. */
 #define _GNU_SOURCE
+#include "rss.h"
 #include "watch.h"
 #include <fcntl.h>
 #include <stdint.h>
@@ -61,7 +62,7 @@ static double run(char *const *arguments, long *memory) {
     stop(arguments[0]);
   }
   double time = now() - from;
-  *memory = used.ru_maxrss;
+  *memory = peak_kib(&used);
   return time;
 }
 static void input(void) {
@@ -159,21 +160,20 @@ int main(int argc, char **argv) {
         char *program[] = {out[s],      p->given[0], p->given[1],
                            p->given[2], p->given[3], NULL};
         time[s][r] = run(program, &peak);
-        if (peak > memory[s])
-          memory[s] = peak;
+        memory[s] = peak_more(memory[s], peak);
         unlink("copied");
       }
     for (int s = 0; s < sides; s++) {
       struct stat info;
       if (stat(out[s], &info))
         stop(out[s]);
-      printf("%-9s %-10s %8.2f %7lld %8.2f %9ld\n", p->name,
+      printf("%-9s %-10s %8.2f %7lld %8.2f %9s\n", p->name,
              s == 0   ? "native"
              : s == 1 ? "C backend"
              : s == 2 ? "C, first"
                       : "C, second",
              median(build[s], rounds), (long long)info.st_size,
-             median(time[s], rounds), memory[s]);
+             median(time[s], rounds), peak_text(memory[s], (char[24]){0}));
     }
   }
   free(erydan), free(root), free(work), free(cc[0]), free(cc[1]);

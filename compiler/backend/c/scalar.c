@@ -48,6 +48,17 @@ static void checked(const Unit *u, const Inst *i, unsigned a, unsigned b) {
   }
 }
 /* A conversion checks only when some source value does not fit. */
+bool conversion_checks(const Unit *u, const Inst *i) {
+  const unsigned from = i->elem, to = i->type;
+  if (declared(u->p, to))
+    return true;
+  if (declared(u->p, from))
+    return false;
+  const uint64_t sign = type_sign(to), top = sign ? sign - 1 : type_mask(to);
+  if (is_signed(from))
+    return !sign || type_bytes(to) < type_bytes(from);
+  return type_mask(from) > top;
+}
 void conversion(const Unit *u, const Inst *i, unsigned j) {
   FILE *out = u->out;
   unsigned from = i->elem, to = i->type, a = i->arg[0];

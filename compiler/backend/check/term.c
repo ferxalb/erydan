@@ -22,7 +22,7 @@ static Term intern(Terms *t, uint32_t kind, Term a, Term b, uint64_t value) {
     return 0;
   }
   Term x = ++t->count;
-  t->node[x] = (Node){kind, a, b, t->bucket[at], value, false};
+  t->node[x] = (Node){kind, a, b, t->bucket[at], value, false, false};
   t->bucket[at] = x;
   t->used[x] = at;
   return x;

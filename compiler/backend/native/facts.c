@@ -48,6 +48,19 @@ static void minus(Inference *s, unsigned at, Ref a, Ref b) {
     order(s, b, 0, a, NOWHERE);
   }
 }
+/* Whether a narrow value without sign loses no bit to a constant shift. It has
+   a bound, or it comes from a type with fewer bits. */
+static bool keeps_bits(Inference *s, const Inst *i, Ref n) {
+  const Work *w = s->w;
+  if (is_signed(i->type) || type_bytes(i->type) >= 8 || !numeral(n) ||
+      n.add < 0 || n.add >= 8 * (int64_t)type_bytes(i->type))
+    return false;
+  const uint64_t limit = type_mask(i->type) >> n.add;
+  const Inst *a = &w->p->ins[i->arg[0]];
+  return (a->op == CAST && is_integer(a->elem) && !is_signed(a->elem) &&
+          type_mask(a->elem) <= limit) ||
+         within(s, operand(s, i->arg[0]), limit);
+}
 /* The number that a sum or a difference with the same operands had. */
 static void repeated(Inference *s, unsigned at) {
   const Work *w = s->w;
@@ -285,6 +298,8 @@ void infer_instruction(Inference *s, unsigned at) {
     fresh(s, v);
     if (!numeral(n) && ordered(s, n, 1, bits))
       leave_out(s, at, OMIT_FIRST);
+    if (i->op == SHL && keeps_bits(s, i, n))
+      leave_out(s, at, OMIT_SECOND);
     order(s, n, 1, bits, NOWHERE);
     if (i->op == SHR && !is_signed(i->type))
       order(s, (Ref){v, 0}, 0, operand(s, i->arg[0]), NOWHERE);

@@ -23,7 +23,7 @@ On the web: the repository, **Actions**, **ARM Lab**, **Run workflow**, then the
 | `platform` | `macos-15` (default), `macos-26`, `ubuntu-24.04-arm`, `all` |
 | `mode` | `smoke` (default), `native`, `simd`, `memory`, `network`, `interop`, `wasm`, `benchmark`, `qualification` |
 
-Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind and runs the suites of the mode. `memory` and `qualification` also build with ASan and UBSan. `benchmark` and `qualification` measure the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`.
+Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind and runs the suites of the mode. `memory` and `qualification` also build with ASan and UBSan, optimized as in ci.yml, on Linux ARM64 with Clang because suites built there by GCC run out of time. `benchmark` and `qualification` measure the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`.
 
 **Read the results with the target in mind.** On macOS a run also makes a static, an object and a dynamic library and calls them from C, counts the vector instructions in a program that it ran, and serves examples/backend/api.ery over HTTP and HTTPS, with a certificate made for that run. `simd`, `benchmark` and `qualification` compare the operations on bytes with clang++. On Linux ARM64 it refuses every program with E503, so nothing there is evidence of native execution. The report says `unsupported` for these, never `passed`.
 
@@ -41,11 +41,11 @@ One commit has to pass all of these. A pull request runs the `pr` profile of ci.
 SHA=$(git rev-parse HEAD)                       # pushed as BRANCH
 gh workflow run ci.yml --ref BRANCH             # full profile, three systems, Release and sanitizers
 gh workflow run exhaustive.yml --ref BRANCH     # campaigns, mutation, planted defects of Linux and macOS
-gh workflow run arm-lab.yml --ref BRANCH -f platform=macos-15 -f mode=qualification
+gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=qualification
 gh run list --commit "$SHA"
 ```
 
-The mode `qualification` of the ARM Lab does not plant defects. Its report names the jobs `defects-macos` of exhaustive.yml, which have to pass on the same commit.
+Start the ARM Lab once with `platform=all`: a second run of the same branch and mode cancels the first. Its mode `qualification` does not plant defects. Its report names the jobs `defects-macos` of exhaustive.yml, which have to pass on the same commit.
 
 ## Publishing a release
 

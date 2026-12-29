@@ -240,7 +240,7 @@ void forget_elements(Witness *);
 bool claimed_facts(Witness *);
 bool begin_facts(Witness *, uint32_t block);
 bool facts_hold(Witness *, uint32_t block, Term taken);
-/* Whether a narrow unsigned sum or difference fits in its type. */
+/* Whether a narrow unsigned sum, difference or shift fits in its type. */
 bool narrow_fits(Witness *, unsigned op, unsigned type, Term a, Term b);
 /* storage.c. The operations on storage and structs, true if this is one of them
    and it was carried out. */

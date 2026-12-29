@@ -82,7 +82,7 @@ static void encode(Bytes *b, const Machine *m) {
   static const unsigned char group[] = {
       [M_ADD] = 0, [M_OR] = 1,  [M_AND] = 4, [M_SUB] = 5, [M_XOR] = 6,
       [M_CMP] = 7, [M_NOT] = 2, [M_NEG] = 3, [M_MUL] = 4, [M_IDIV] = 7,
-      [M_SHL] = 4, [M_SHR] = 5, [M_SAR] = 7};
+      [M_SHL] = 4, [M_SHR] = 5, [M_SAR] = 7, [M_ROR] = 1};
   switch ((MachineOp)m->op) {
   case M_MOV:
     if (m->from.kind == NUMBER)
@@ -100,10 +100,11 @@ static void encode(Bytes *b, const Machine *m) {
   case M_CMP:
     if (m->from.kind == NUMBER) {
       bool near = small(m->from.value);
-      form(b, WIDE, near ? 0x83 : 0x81, group[m->op], m->to);
+      form(b, m->half ? 0 : WIDE, near ? 0x83 : 0x81, group[m->op], m->to);
       wide(b, m->from.value, near ? 1 : 4);
     } else
-      form(b, WIDE, (unsigned)group[m->op] << 3 | 3, m->to.reg, m->from);
+      form(b, m->half ? 0 : WIDE, (unsigned)group[m->op] << 3 | 3, m->to.reg,
+           m->from);
     return;
   case M_TEST:
     form(b, WIDE, 0x85, m->to.reg, m->to);
@@ -121,7 +122,7 @@ static void encode(Bytes *b, const Machine *m) {
   case M_IDIV:
   case M_NEG:
   case M_NOT:
-    form(b, WIDE, 0xf7, group[m->op], m->to);
+    form(b, m->half ? 0 : WIDE, 0xf7, group[m->op], m->to);
     return;
   case M_CQO:
     byte(b, 0x48);
@@ -135,6 +136,10 @@ static void encode(Bytes *b, const Machine *m) {
       wide(b, m->from.value, 1);
     } else
       form(b, WIDE, 0xd3, group[m->op], m->to);
+    return;
+  case M_ROR:
+    form(b, 0, 0xc1, group[m->op], m->to);
+    wide(b, m->from.value, 1);
     return;
   case M_SET:
     form(b, low_byte(m->to), 0x0f90 | m->cc, 0, m->to);

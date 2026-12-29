@@ -4,7 +4,21 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Native performance
+
+- `bytes` and `stencil` are the kernels where C is clearly ahead. In `bytes` it is the branches of the loop and where the code lies: the same instructions differ by a quarter between placements. Aligning functions needs a change of the object format and of the witness.
+- Rotations, sums that wrap in 32 bits and branches on flags that are still set are done for x86_64 only. For arm64 the code of a program changes only by the choice of what is spilled, narrow shifts without a check, and stored values.
+- A program of about 92,000 lines exceeds the 30 seconds that the C compiler gets, as [documented](docs/internals/backend.md#driver). It is one translation unit. Dividing it is not done.
+
 ## Verification
+
+The last changes to native code, to scans and to the cleanup after a failed C build are qualified by the CI runs of the exact commit and by nothing else: the full C17 matrix, the exhaustive campaigns with every planted defect on Linux and macOS, and the ARM Lab in the mode `qualification` on macOS arm64 and on Linux arm64, where programs are built through C. On Linux arm64 its sanitizer build is made by Clang, so nothing runs what GCC makes there with sanitizers. A result for an earlier commit does not count, so each of these is open until it has passed on the commit to be released. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
+
+Every planted defect that a run on main had left unnoticed has a test now. Those in files of the macOS linker are decided only by the campaign on macOS, as other hosts have files of another linker.
+
+tests/conformance/driver.c failed once on `macOS 15 x86_64` with sanitizers, in a build that has to succeed, and passed there on the next commit. The cause is not known. Its tools have one second, so a slow start would do it. It now prints which build it was and how long it took.
+
+A maintainer approved that [benchmarks/results.md](benchmarks/results.md) stays above 1,000 lines, undivided, for v0.0.1.
 
 Run the host-relevant local profile during development. The [CI qualification matrix](DEVELOPMENT.md#profiles) covers Release and ASan/UBSan builds. Exhaustive differential campaigns and planted defects run in CI. See the [target reference](docs/internals/targets.md) for the distinction between cross emission and execution.
 

@@ -84,6 +84,33 @@ static void scaled(Selection *s, Operand r, Operand a, uint64_t by) {
   if (k)
     two(s, M_SHL, r, number(k));
 }
+/* Cuts the result of the sum, difference or complement just made to a narrow
+   type. In 32 bits it clears the upper ones by itself. */
+static void wraps(Selection *s, Operand r, unsigned type) {
+  if (type == U32 && !s->framed && s->n)
+    s->code[s->n - 1].half = true;
+  else
+    extend(s, r, r, type);
+}
+/* x >> r | (x & (2^r - 1)) << (32 - r) for the x that both parts stand for. */
+static bool turned(Selection *s, const Inst *i, unsigned at) {
+  const Work *w = s->w;
+  if (i->op != BOR) /* of others the operand may be no register */
+    return false;
+  const uint32_t v = value_of(w, i->arg[0]);
+  uint64_t r = 0;
+  if (w->role[v] != ROLE_TURNED)
+    return false;
+  const Inst *low = &s->p->ins[i->arg[0]];
+  low = low->op == SHR ? low : &s->p->ins[i->arg[1]];
+  constant_value(w, low->arg[1], &r);
+  Operand to = result(s, at), a = at_place(s, located(w, w->same[v]));
+  Operand by = workplace(to, reg(RAX));
+  move(s, by, a);
+  two(s, M_ROR, by, number(r));
+  move(s, to, by);
+  return true;
+}
 /* + - * & | ^ in every form. */
 static void arithmetic(Selection *s, const Inst *i, unsigned at) {
   unsigned x = i->arg[0], y = i->arg[1], bytes = type_bytes(i->type);
@@ -137,8 +164,10 @@ static void arithmetic(Selection *s, const Inst *i, unsigned at) {
     fits(s, r, i->type, 401, i->at);
   else if (checked)
     trap(s, sign ? CC_O : CC_B, 401, i->at);
-  else if (bytes < 8 && i->op >= WADD && i->op <= WMUL)
+  else if (bytes < 8 && i->op == WMUL) /* by 1 there is no instruction */
     extend(s, r, r, i->type);
+  else if (bytes < 8 && (i->op == WADD || i->op == WSUB))
+    wraps(s, r, i->type);
   move(s, to, r);
 }
 /* Unsigned division by a constant that is not 0. `rest` is where the rest goes
@@ -207,6 +236,39 @@ static bool by_constant(Selection *s, const Inst *i, Operand to, uint64_t d,
   } else
     move(s, to, reg(RDX));
   return true;
+}
+/* The condition code that holds now if a value is not 0, or ALWAYS if the flags
+   do not say. They still do if the comparison or the operation on bits that
+   made the value is followed by nothing but moves, of which none but a constant
+   0 changes them. */
+static unsigned still_set(const Selection *s, Operand o) {
+  for (uint32_t k = s->n; k-- > 0;) {
+    const Machine *m = &s->code[k];
+    const bool made = same_operand(m->to, o);
+    switch ((MachineOp)m->op) {
+    case M_MOV:
+      if (m->from.kind == NUMBER)
+        return ALWAYS;
+      o = made ? m->from : o;
+      break;
+    case M_EXTEND: /* of a byte that M_SET has made */
+      if (made && (!same_operand(m->from, o) || m->bytes != 1 || !k ||
+                   s->code[k - 1].op != M_SET))
+        return ALWAYS;
+      break;
+    case M_SET:
+      if (made)
+        return m->cc;
+      break;
+    case M_AND:
+    case M_OR:
+    case M_XOR:
+      return made ? CC_NE : ALWAYS;
+    default:
+      return ALWAYS;
+    }
+  }
+  return ALWAYS;
 }
 /* Leaves in the flags whether a register is 0. An operation on bits that has
    just made it has left that already. */
@@ -286,7 +348,8 @@ static void shift(Selection *s, const Inst *i, unsigned at) {
     two(s, back, r, n);
   else if (bits < 64) {
     two(s, M_SHL, r, n);
-    fits(s, r, i->type, 401, i->at);
+    if (!leaves(s->w, at, OMIT_SECOND))
+      fits(s, r, i->type, 401, i->at);
   } else {
     /* Shifting back finds the operand again if no bit was lost. */
     two(s, M_MOV, reg(RDX), r);
@@ -348,8 +411,7 @@ static void instruction(Selection *s, unsigned at) {
   Operand to, r;
   /* One that repeats a value has no code, but for the check of an INDEX. */
   if (divided_before(s->w, at) ||
-      (s->w->role[value_of(s->w, at)] == ROLE_ALIAS && i->op != INDEX) ||
-      s->w->role[value_of(s->w, at)] == ROLE_OFFSET)
+      (stands_for(s->w, value_of(s->w, at)) && i->op != INDEX))
     return;
   switch (i->op) {
   case PARAM:
@@ -420,13 +482,13 @@ static void instruction(Selection *s, unsigned at) {
     else if (i->op == NEG)
       fits(s, r, i->type, 401, i->at);
     else if (i->op == BNOT && !is_signed(i->type) && i->type != U64)
-      extend(s, r, r, i->type);
+      wraps(s, r, i->type);
     move(s, to, r);
     return;
   default:
     break;
   }
-  if (!x64_storage(s, i, at))
+  if (!turned(s, i, at) && !x64_storage(s, i, at))
     arithmetic(s, i, at);
 }
 /* `next` is the block whose code comes after that of b. */
@@ -469,8 +531,13 @@ static void terminator(Selection *s, unsigned b, unsigned next) {
       if (v.kind == NUMBER) {
         to = v.value ? to : other;
         cc = ALWAYS;
-      } else
-        compare_zero(s, v);
+      } else {
+        const unsigned left = s->framed ? ALWAYS : still_set(s, v);
+        if (left == ALWAYS)
+          compare_zero(s, v);
+        else
+          cc = left;
+      }
     }
     if (cc != ALWAYS && to == next) {
       jump(s, cc ^ 1, other);

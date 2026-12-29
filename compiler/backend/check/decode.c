@@ -152,16 +152,24 @@ static void arithmetic(Decoded *d, unsigned op) {
                                        D_AND, D_SUB, D_XOR, D_CMP};
   d->op = (DecodedOp)ops[op & 7];
 }
+/* Whether it is a sum, a difference or a complement of 32 bits in a register.
+   Never in rsp, which steps down and up whole. */
+static bool halves(const Bytes *b, const Decoded *d) {
+  return !(b->rex & 8) && d->a.at == AT_REG && d->a.reg != 4 &&
+         (d->op == D_ADD || d->op == D_SUB || d->op == D_NOT);
+}
 static void first(Bytes *b, unsigned op, Decoded *d) {
   unsigned field;
   if (op < 0x40 && (op & 7) == 3) {
     d->b = operand(b, &field);
     d->a = reg(field);
     arithmetic(d, op >> 3);
-    /* The 32-bit form is known only as the way to clear a register. */
+    /* Of the others the 32-bit form is known only as the way to clear a
+       register. */
     bool clears = op == 0x33 && d->b.at == AT_REG && d->b.reg == field;
-    b->bad |=
-        !d->op || !prefixed(b, clears ? 0 : 8, field, bits_of(&d->b), false);
+    d->half = halves(b, d);
+    b->bad |= !d->op || !prefixed(b, clears || d->half ? 0 : 8, field,
+                                  bits_of(&d->b), false);
     return;
   }
   if (op >= 0x50 && op < 0x60) {
@@ -218,7 +226,9 @@ static void first(Bytes *b, unsigned op, Decoded *d) {
     unsigned bytes = op == 0x83 ? 1 : 4;
     d->b = value(extended(wide(b, bytes), bytes));
     /* Memory is compared with a constant and never changed in place. */
-    b->bad |= !d->op || !prefixed(b, 8, field, bits_of(&d->a), false) ||
+    d->half = halves(b, d);
+    b->bad |= !d->op ||
+              !prefixed(b, d->half ? 0 : 8, field, bits_of(&d->a), false) ||
               field > 7 || (d->a.at == AT_STACK && d->op != D_CMP) ||
               (bytes == 4 && small(d->b.value));
     return;
@@ -266,6 +276,13 @@ static void first(Bytes *b, unsigned op, Decoded *d) {
   case 0xc1:
   case 0xd3:
     d->a = operand(b, &field);
+    if (field == 1 && op == 0xc1) {
+      d->op = D_ROR;
+      d->b = value(wide(b, 1));
+      b->bad |= d->a.at != AT_REG || d->b.value - 1 > 30 ||
+                !prefixed(b, 0, 0, d->a.reg >> 3, false);
+      return;
+    }
     d->op = field == 4 ? D_SHL : field == 5 ? D_SHR : D_SAR;
     d->b = op == 0xc1 ? value(wide(b, 1)) : reg(1);
     b->bad |= d->a.at != AT_REG || (field != 4 && field != 5 && field != 7) ||
@@ -301,11 +318,12 @@ static void first(Bytes *b, unsigned op, Decoded *d) {
     return;
   case 0xf7:
     d->a = operand(b, &field);
-    b->bad |= !prefixed(b, 8, field, bits_of(&d->a), false);
+    d->op = field == 2 ? D_NOT : D_NEG;
+    d->half = halves(b, d);
+    b->bad |= !prefixed(b, d->half ? 0 : 8, field, bits_of(&d->a), false);
     switch (field) {
     case 2:
     case 3:
-      d->op = field == 2 ? D_NOT : D_NEG;
       b->bad |= d->a.at != AT_REG;
       return;
     case 4:

@@ -71,6 +71,56 @@ static size_t section(const char *segment, const char *name) {
   fprintf(stderr, "no section %s\n", name);
   exit(1);
 }
+static void set(unsigned char *at, uint64_t v, unsigned bytes) {
+  for (unsigned k = 0; k < bytes; k++)
+    at[k] = (unsigned char)(v >> 8 * k);
+}
+/* Every jump reads its pointer this much further on. A page is taken, which an
+   instruction of ARM64 can say. */
+enum { PAGE = 4096 };
+static void jumps_by(size_t at, uint64_t length, bool arm64, int pages) {
+  for (const size_t end = at + length; at < end; at += arm64 ? 12 : 6) {
+    if (!arm64) {
+      set(image + at + 2, get(image + at + 2, 4) + (uint64_t)(pages * PAGE), 4);
+      continue;
+    }
+    const uint32_t was = (uint32_t)get(image + at, 4),
+                   to = ((was >> 5 & 0x7ffff) << 2 | (was >> 29 & 3)) +
+                        (uint32_t)pages;
+    set(image + at,
+        (was & 0x9f00001f) | (to & 3) << 29 | (to >> 2 & 0x7ffff) << 5, 4);
+  }
+}
+/* The addresses that sections and names state are for tools, and the loader
+   follows those of the segments. So a file whose stated addresses agree with
+   each other and not with the segments would run other code than it shows. */
+static void stated(size_t text, size_t stubs, size_t got, bool arm64) {
+  const uint64_t jumps = get(image + stubs + 48, 4),
+                 length = get(image + stubs + 40, 8);
+  /* The pointers one page further on, and the jumps to where they are not. */
+  set(image + got + 32, get(image + got + 32, 8) + PAGE, 8);
+  jumps_by(jumps, length, arm64, 1);
+  REQUIRE(!passes());
+  jumps_by(jumps, length, arm64, -1);
+  set(image + got + 32, get(image + got + 32, 8) - PAGE, 8);
+  REQUIRE(passes());
+  /* The code one page further on, with its names. The jumps then reach a page
+     less far. */
+  const size_t table = command(2, NULL), symbols = get(image + table + 8, 4);
+  const uint64_t count = get(image + table + 12, 4);
+  for (int by = 1; by >= -1; by -= 2) {
+    const uint64_t further = (uint64_t)(by * PAGE);
+    set(image + text + 32, get(image + text + 32, 8) + further, 8);
+    for (uint64_t k = 0; k < count; k++) {
+      unsigned char *s = image + symbols + 16 * k;
+      if ((get(s + 4, 1) & 0x0e) == 0x0e)
+        set(s + 8, get(s + 8, 8) + further, 8);
+    }
+    jumps_by(jumps, length, arm64, -by);
+    REQUIRE(passes() == (by < 0));
+  }
+  refused += 2;
+}
 int main(int argc, char **argv) {
   REQUIRE(argc == 4);
   const bool arm64 = !strcmp(argv[3], "aarch64-macos");
@@ -135,6 +185,7 @@ int main(int argc, char **argv) {
             ~(UINT64_C(0xfff) << 51));
   }
   REQUIRE(followed > 10);
+  stated(text, stubs, got, arm64);
   /* Where these are, for the kernel and for tools, and what may be done there.
      A segment can be longer than what is asked of it. */
   static const char *const segment[] = {"__TEXT", "__DATA_CONST", "__LINKEDIT"};

@@ -12,6 +12,10 @@
 # so a history changes the order and no verdict: a defect is noticed if any suite
 # of its kind fails.
 #
+# The compiler makes parts of itself, and one with a defect may refuse to. So those
+# parts are made by the `stage` of the control, which has no defect, and what the
+# compiler with the defect does is left for the suites to judge.
+#
 # A defect whose text is gone or that does not build is undecided too, and the
 # others still follow. One that needs another host is counted and named at the
 # end, so a number means the same defect everywhere.
@@ -216,6 +220,9 @@ endfunction()
 macro(prepare)
   file(MAKE_DIRECTORY "${work}/cases")
   control()
+  file(COPY "${build}/stage" DESTINATION "${work}")
+  step("${CMAKE_COMMAND}" "-DERYDAN_STAGE=${work}/stage" "${build}")
+  step("${CMAKE_COMMAND}" --build "${build}" --parallel 2 --target ${targets})
   find_starts()
   if(history)
     read_history("${history}")

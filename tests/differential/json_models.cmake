@@ -1,5 +1,6 @@
 # Differential check for examples/edition/json_models.ery across interpreter,
 # native, and C backends, plus conformance unit tests for negative/boundary cases.
+# Where the driver links no native code (no `direct`) it has to say so.
 execute_process(COMMAND "${tool}" RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "json_models_test failed (${rc}):\n${out}\n${err}")
@@ -8,6 +9,12 @@ endif()
 foreach(mode "--app;--edition;2026" "--release;--backend;native" "--release;--backend;c")
   execute_process(COMMAND "${cli}" run "${source}" ${mode}
     RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+  if(NOT direct AND mode MATCHES "native")
+    if(NOT rc EQUAL 1 OR out OR NOT err MATCHES "error\\[E503\\]")
+      message(FATAL_ERROR "json_models with ${mode} is not refused (${rc}):\n${out}\n${err}")
+    endif()
+    continue()
+  endif()
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "json_models failed with ${mode} (${rc}):\n${out}\n${err}")
   endif()

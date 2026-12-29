@@ -47,6 +47,10 @@ typedef struct {
 #define DOWN_21 "\x48\x81\xec\xa8\0\0\0" /* 21 words */
 #define UP_21 "\x48\x81\xc4\xa8\0\0\0"
 #define TWICE NINE RSI_TOP "\x48\x8d\x7c\x24\x50" ECX_9 MOVE_
+/* rdi is kept in rbx. A buffer is made at bytes 3 to 23 and released. */
+#define BUFFER                                                                 \
+  "\x53\x48\x8b\xdf\xbf\x01\0\0\0\xbe\x03\0\0\0\xba\x17\0\0\0\xb9\x1a\0\0"     \
+  "\0" CALL "\x48\x8b\xf8" CALL
 #define MAIN "fn main()->u64{cast(u64,f(1))}"
 static const char
     one[] = "fn f(a:u64)->u64{let x=array(1) x[0]}" MAIN,
@@ -60,6 +64,7 @@ static const char
     four[] = "struct S{a:u64,b:u64,c:u64,d:u64}fn g()->S{S{a:1,b:2,c:3,d:4}}"
              "fn f(a:u64)->u64{let x=array(1) let s=g() x[0]}" MAIN,
     region_[] = "fn f(a:u64)->u64{region{} a}" MAIN,
+    freed[] = "fn f(a:u64)->u64{let b=own(1) a}" MAIN,
     same[] = "fn f(a:u64)->u64{a}" MAIN,
     owning[] = "fn f(a:u64)->u64{a}fn main()->u64{let b=own(1) f(1)}",
     view[] = "fn f(v:u64[])->u64{len(v)}fn main()->u64{let a=[1] f(a[..])}",
@@ -148,6 +153,15 @@ static const Forged cases[] = {
      .block = {4, 22},
      .link = {{5, LINK_ROUTINE(ROUTINE_ENTER)},
               {10, LINK_ROUTINE(ROUTINE_LEAVE)}},
+     .links = 2},
+    /* So does the release of a buffer. */
+    {freed, NULL, CODE(BUFFER "\x48\x8b\xc3\x5b" RET), .block = {1, 42},
+     .link = {{25, LINK_ROUTINE(ROUTINE_NEW)},
+              {33, LINK_ROUTINE(ROUTINE_DROP)}},
+     .links = 2},
+    {freed, gone, CODE(BUFFER RAX_RDI "\x5b" RET), .block = {1, 42},
+     .link = {{25, LINK_ROUTINE(ROUTINE_NEW)},
+              {33, LINK_ROUTINE(ROUTINE_DROP)}},
      .links = 2},
     /* r15 is the caller's, or the runtime's if the program allocates. */
     {same, NULL, CODE("\x41\x57" RAX_RDI "\x41\x5f" RET), .block = {2, 8}},

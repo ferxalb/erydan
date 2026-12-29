@@ -102,7 +102,7 @@ static inline bool is_external_netx(uint32_t external) {
 /* What is missing in the code of an instruction, since it is known. */
 enum {
   OMIT_FIRST = 1,  /* its first check */
-  OMIT_SECOND = 2, /* its second */
+  OMIT_SECOND = 2, /* its second; of a shift, that no bit is lost */
   OMIT_ACCESS = 4, /* the read of the element: another value has it */
   OMIT_CALL = 8    /* the call: its function does nothing but give a constant */
 };

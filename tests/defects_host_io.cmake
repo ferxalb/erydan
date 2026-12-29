@@ -149,7 +149,7 @@ plant(${f} "signal(SIGXFSZ,SIG_IGN);" "")
 # What an application may be built or run with. The words are read in Erydan now,
 # so the first is the same defect as the one in defects_wasm.cmake.
 plant(tooling/erydan/command.ery "to[2] == 1 || (to[3] == 0 && to[4] == 0)" "true")
-set(f driver/main.c)
+set(f driver/act.c)
 plant(${f} "if (b->out && !b->files &&" "if (false &&")
 plant(${f} "r->files ? &working_directory : NULL" "&working_directory")
 plant(${f} "         : b->files                    ? 4

@@ -43,10 +43,12 @@ set(suites
   native_code:fast:2:all
   reciprocal:fast:2:all
   facts:fast:1:all
+  turned:fast:3:all
   witness:pr:3:all
   witness_1:pr:3:all
   witness_2:pr:3:all
   bulk:fast:3:all
+  bulk_read:fast:3:all
   arm64:fast:2:all
   image:fast:1:all
   macho:fast:1:all
@@ -57,6 +59,7 @@ set(suites
   inline:fast:1:all
   forged:fast:1:all
   forged_memory:fast:1:all
+  forged_claims:fast:1:all
   forged_streams:fast:1:all
   streams:fast:1:all
   forged_access:fast:1:all
@@ -116,6 +119,7 @@ set(suites
   streams_random:fast:2:posix
   access_generated:pr:7:all
   access_programs:fast:3:posix
+  std_edges:fast:3:posix
   network_generated:pr:17:all
   network_programs:pr:30:posix
   ready:fast:8:native
@@ -177,11 +181,11 @@ endif()
 set(local_suites
   core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release release_notes publish update installer protocol control memory resource compose hostile separate
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
-  spared inline forged forged_memory forged_streams streams forged_access
+  spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
   guard infer context whole types modules flow driver native modules_native
   direct streams_programs access_programs network_programs ready
-  library_programs tools x64_selection x64_native streams_probe)
+  library_programs tools x64_selection x64_native streams_probe turned bulk_read std_edges)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

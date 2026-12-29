@@ -26,14 +26,50 @@
 static void pause_ms(long ms) {
   nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000}, NULL);
 }
+/* The directory has to be the owner's alone, whatever the caller's umask. */
 static int produce(void) {
+  struct stat is;
+  if (stat(".", &is) || (is.st_mode & 0777) != 0700)
+    return 1;
   FILE *f = fopen("program", "w");
   return !f || fputs("built", f) < 0 || fclose(f) ? 1 : 0;
+}
+/* A compiler puts files of its own beside its output, under names that the
+   driver does not know, and leaves them if it is killed. */
+static bool litter(void) {
+  static const char *const names[] = {"ccA1b2C3.s", "unit-4d5e6f.o", ".hidden"};
+  for (unsigned k = 0; k < sizeof names / sizeof *names; k++) {
+    FILE *f = fopen(names[k], "w");
+    if (!f || fputs("half", f) < 0 || fclose(f))
+      return false;
+  }
+  return !symlink("../kept-outside", "ccLink.s");
+}
+/* What another user can do who may write where the output goes: the name of the
+   scratch directory leads elsewhere before it is cleaned. */
+static bool swapped(void) {
+  char here[4096], up[4100];
+  const char *name = getcwd(here, sizeof here) ? strrchr(here, '/') : NULL;
+  if (!name)
+    return false;
+  snprintf(up, sizeof up, "..%s", name);
+  return !rename(up, "../moved") && !symlink("victim", up);
 }
 /* Runs as the compiler, in the driver's private scratch directory. */
 static int compiler(const char *how) {
   if (!strcmp(how, "ok"))
     return produce();
+  if (!strcmp(how, "litter"))
+    return !litter() || produce();
+  if (!strcmp(how, "litter crash"))
+    return litter() ? raise(SIGKILL) : 1;
+  if (!strcmp(how, "swap"))
+    return litter() && swapped() ? 1 : raise(SIGKILL);
+  if (!strcmp(how, "litter hang")) {
+    if (litter())
+      pause_ms(30000);
+    return 1;
+  }
   if (!strcmp(how, "fail"))
     return 1;
   if (!strcmp(how, "crash"))
@@ -86,14 +122,36 @@ static unsigned scratch(void) {
   REQUIRE(!closedir(d));
   return found;
 }
+/* The cleanup takes the files of the directory that was made, wherever its name
+   leads by then, and none of another. */
+static void swap(const Program *p) {
+  char how[] = "swap";
+  REQUIRE(!mkdir("victim", 0700));
+  FILE *f = fopen("victim/kept", "w");
+  REQUIRE(f && !fclose(f));
+  REQUIRE(!native(p, MODE_RESULT, "driver-output", how));
+  REQUIRE(!access("victim/kept", F_OK));
+  REQUIRE(!rmdir("moved")); /* so it is empty */
+  REQUIRE(!unlink("victim/kept") && !rmdir("victim"));
+  DIR *d = opendir(".");
+  REQUIRE(d);
+  for (struct dirent *e = readdir(d); e; e = readdir(d))
+    if (!strncmp(e->d_name, ".ery-", 5))
+      REQUIRE(!unlink(e->d_name)); /* the link */
+  REQUIRE(!closedir(d) && !scratch());
+}
 static double build(const Program *p, const char *how, bool expected) {
   char level[16];
   REQUIRE(strlen(how) < sizeof level);
   strcpy(level, how);
   unlink("driver-output");
   double start = now();
-  REQUIRE(native(p, MODE_RESULT, "driver-output", level) == expected);
+  const bool built = native(p, MODE_RESULT, "driver-output", level);
   double taken = now() - start;
+  if (built != expected)
+    fprintf(stderr, "%s: %s after %.2f s\n", how, built ? "built" : "refused",
+            taken);
+  REQUIRE(built == expected);
   REQUIRE((access("driver-output", F_OK) == 0) == expected);
   REQUIRE(scratch() == 0);
   return taken;
@@ -240,6 +298,12 @@ static void whole(const Program *p) {
   REQUIRE(!stat("driver-output", &is) && is.st_nlink == 1 &&
           is.st_size == (off_t)image.size && !access("driver-output", X_OK));
   REQUIRE(!publish_program(&image, "driver-output") && scratch() == 0);
+  /* A umask that takes the owner's right to read leaves nothing behind. */
+  unlink("driver-output");
+  const mode_t usual = umask(0400);
+  const bool made = publish_program(&image, "driver-output");
+  umask(usual);
+  REQUIRE(made && scratch() == 0);
 #if WRAPS_WRITE
   shortest = 1;
   unsigned failed = 0;
@@ -274,10 +338,22 @@ int main(int argc, char **argv) {
   REQUIRE(p);
   unlink("survived");
   build(p, "ok", true);
+  const mode_t usual = umask(0400);
+  build(p, "ok", true);
+  umask(usual);
   build(p, "fail", false);
   build(p, "crash", false);
   build(p, "talk", true);
   build(p, "closed", true);
+  /* Nothing of the tool's own stays, whether it finished, crashed or was
+     stopped, and what a link among it leads to is not touched. */
+  FILE *outside = fopen("kept-outside", "w");
+  REQUIRE(outside && !fclose(outside));
+  build(p, "litter", true);
+  build(p, "litter crash", false);
+  build(p, "litter hang", false);
+  REQUIRE(!access("kept-outside", F_OK) && !unlink("kept-outside"));
+  swap(p);
   /* A descendant that stays behind does not hold the result back. */
   REQUIRE(build(p, "stray", true) < .9);
   double taken = build(p, "hang", false);

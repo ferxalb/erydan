@@ -356,6 +356,33 @@ static void rules(void) {
   free(q);
   release(p);
 }
+/* What is written is a parameter. A window into one is not, though it is a
+   slice of the same bytes and may be handed to a function. */
+static void parameters_only(void) {
+  static const char text[] =
+      "fn g(v:u8[])->u64{0} fn f(m:mut u8[],v:u8[])->u64{let t=v[1..2] "
+      "let a=len(v) let n=g(t) a+n}"
+      "fn main()->u64{let mut m=array(u8,2) f(m,b\"abc\")}";
+  for (unsigned op = WRITE_OUT; op <= WRITE_ERR; op++) {
+    Program *p = build(text), *q = calloc(1, sizeof *q);
+    REQUIRE(q);
+    IR *bad = &q->ir;
+    const unsigned char one[] = {(unsigned char)op};
+    REQUIRE(stream_place(p, 1, one, 1));
+    unsigned at = 0, window = 0;
+    for (unsigned r = p->ir.f[1].first; r < p->ir.f[1].end; r++) {
+      if (is_host(p->ir.ins[r].op))
+        at = r;
+      if (p->ir.ins[r].op == SLICE)
+        window = r;
+    }
+    REQUIRE(window && window < at && p->ir.ins[window].elem == U8);
+    BAD(ins[at].arg[0], (uint16_t)window);
+    ir_discard(bad);
+    free(q);
+    release(p);
+  }
+}
 /* A window made before a read shows what is not there any more, as after a
    store. A write leaves it as it is. */
 static void windows(void) {
@@ -395,6 +422,7 @@ int main(void) {
   fuel();
   naming();
   rules();
+  parameters_only();
   windows();
   return 0;
 }

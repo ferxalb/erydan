@@ -15,7 +15,7 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME json_models COMMAND ${CMAKE_COMMAND}
     -Dcli=$<TARGET_FILE:erydan>
     -Dtool=$<TARGET_FILE:json_models_test>
-    -Dsource=${PROJECT_SOURCE_DIR}/examples/edition/json_models.ery
+    -Ddirect=${links} -Dsource=${PROJECT_SOURCE_DIR}/examples/edition/json_models.ery
     -P ${PROJECT_SOURCE_DIR}/tests/differential/json_models.cmake)
   set_tests_properties(json_models PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
 endif()

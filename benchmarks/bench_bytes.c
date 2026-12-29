@@ -1,4 +1,4 @@
-/* Focused benchmark comparing Erydan native SSE2/AVX2 byte operations against
+/* Focused benchmark comparing Erydan native SSE2 byte operations against
    equivalent Clang++ -std=c++20 -O3 references (benchmarks/bytes_cpp.cpp).
    Covers short/boundary/large buffers, early/missing matches, unaligned inputs,
    warmups, alternating order, independent verification, compile/witness time,

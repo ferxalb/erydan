@@ -246,6 +246,22 @@ static bool divide_shortest(Witness *w) {
   w->reg[R_DX] = t_constant(&w->terms, 0);
   return divide(w, &plain);
 }
+/* ror of the low 32 bits. If the upper ones are 0, so that the low ones are all
+   of x, it is x >> r | (x & (2^r - 1)) << (32 - r): the part on the right has
+   the 32 - r upper bits of x and the one on the left the r lower ones, and
+   neither passes 32 bits. Writing 32 bits clears the upper ones. */
+static bool rotate(Witness *w, const Decoded *d) {
+  Terms *t = &w->terms;
+  const Term x = read_operand(w, &d->a);
+  const uint64_t r = d->b.value;
+  if (!x || !t->node[x].half)
+    return refuse(w, "bits are turned of what may have more than 32");
+  const Term low = t_make(t, T_AND, x, t_constant(t, (UINT64_C(1) << r) - 1)),
+             left = t_make(t, T_SHL, low, t_constant(t, 32 - r)),
+             right = t_make(t, T_SHR, x, t_constant(t, r));
+  flags(w, F_NONE, 0, 0, 0);
+  return write_operand(w, &d->a, t_make(t, T_OR, right, left));
+}
 static bool execute(Witness *w, const Decoded *d) {
   static const unsigned char kinds[] = {
       [D_ADD] = T_ADD, [D_OR] = T_OR,   [D_AND] = T_AND, [D_SUB] = T_SUB,
@@ -277,6 +293,10 @@ static bool execute(Witness *w, const Decoded *d) {
     x = read_operand(w, &d->a);
     y = read_operand(w, &d->b);
     r = t_make(t, (TermKind)kinds[d->op], x, y);
+    if (d->half) { /* the flags are of those 32 bits, which nothing asks */
+      flags(w, F_NONE, 0, 0, 0);
+      return write_operand(w, &d->a, t_extend(t, r, 4, false));
+    }
     flags(w,
           d->op == D_ADD   ? F_ADD
           : d->op == D_SUB ? F_SUB
@@ -311,7 +331,8 @@ static bool execute(Witness *w, const Decoded *d) {
     flags(w, F_SUB, t_constant(t, 0), x, 0);
     return write_operand(w, &d->a, t_make(t, T_NEG, x, 0));
   case D_NOT:
-    return write_operand(w, &d->a, t_make(t, T_NOT, read_operand(w, &d->a), 0));
+    r = t_make(t, T_NOT, read_operand(w, &d->a), 0);
+    return write_operand(w, &d->a, d->half ? t_extend(t, r, 4, false) : r);
   case D_CQO:
     return write_operand(w, &dx, t_make(t, T_SIGN, read_operand(w, &ax), 0));
   case D_SHL:
@@ -321,6 +342,8 @@ static bool execute(Witness *w, const Decoded *d) {
     y = read_operand(w, &d->b);
     flags(w, F_NONE, 0, 0, 0);
     return write_operand(w, &d->a, t_make(t, (TermKind)kinds[d->op], x, y));
+  case D_ROR:
+    return rotate(w, d);
   case D_SETCC:
     return write_operand(w, &d->a,
                          t_make(t, T_BYTE, holds_condition(w, d->cc), 0));

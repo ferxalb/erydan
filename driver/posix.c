@@ -1,8 +1,9 @@
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* realpath */
 #include "build.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -58,11 +59,20 @@ static bool await(pid_t child, int wake) {
       pause = pause < 5000000 ? pause * 2 : 10000000;
     }
   } while (milliseconds() < deadline);
-  if (wake >= 0)
-    close(wake);
   kill(-child, SIGKILL);
   kill(child, SIGKILL);
   while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+  }
+  /* Its descendants got the signal too, but one that is just making a file ends
+     only after that. The last to end closes the pipe. */
+  if (wake >= 0) {
+    char unused[64];
+    struct pollfd ready = {wake, POLLIN, 0};
+    for (deadline = milliseconds() + 1000;
+         milliseconds() < deadline &&
+         (poll(&ready, 1, 10) <= 0 || read(wake, unused, sizeof unused) > 0);) {
+    }
+    close(wake);
   }
   return false;
 }
@@ -101,8 +111,10 @@ static bool tool(const char *dir, char **args) {
   return await(child, wake);
 }
 /* A private directory beside the output, on the same file system so that a link
-   can publish the result, and the files that a build makes in it. */
+   can publish the result, and the files that a build makes in it. `at` is the
+   directory itself, whatever its name leads to later. */
 typedef struct {
+  int at;
   char dir[4096], unit[4120], program[4120], image[4120];
 } Scratch;
 static bool scratch_open(Scratch *s, const char *out, const char *unit) {
@@ -112,17 +124,42 @@ static bool scratch_open(Scratch *s, const char *out, const char *unit) {
     return false;
   memcpy(s->dir, out, n);
   strcpy(s->dir + n, ".ery-XXXXXX");
-  if (!mkdtemp(s->dir))
+  /* The caller's umask may take a right that the cleanup needs. */
+  const mode_t usual = umask(0077);
+  const bool made = mkdtemp(s->dir) != NULL;
+  umask(usual);
+  if (!made)
     return false;
+  /* Another user who may write there can put something else in its place. */
+  struct stat is;
+  s->at = open(s->dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (s->at < 0 || fstat(s->at, &is) || is.st_uid != geteuid()) {
+    if (s->at >= 0)
+      close(s->at);
+    rmdir(s->dir);
+    return false;
+  }
   snprintf(s->unit, sizeof s->unit, "%s/%s", s->dir, unit);
   snprintf(s->program, sizeof s->program, "%s/program", s->dir);
   snprintf(s->image, sizeof s->image, "%s/image", s->dir);
   return true;
 }
+/* Takes away every file and link in it, those that a tool made for itself and
+   left behind among them, and then the directory. No link is followed. */
 static void scratch_close(const Scratch *s) {
-  unlink(s->unit);
-  unlink(s->program);
-  unlink(s->image);
+  DIR *d = fdopendir(s->at);
+  /* A directory that changes while it is read may pass over a name. */
+  bool again = d != NULL;
+  for (unsigned round = 0; again && round < 8; round++, rewinddir(d)) {
+    again = false;
+    for (struct dirent *e = readdir(d); e; e = readdir(d))
+      if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
+        again |= !unlinkat(dirfd(d), e->d_name, 0);
+  }
+  if (d)
+    closedir(d);
+  else
+    close(s->at);
   rmdir(s->dir);
 }
 static bool copy_exec_if_ok(const char *candidate, char out[4096]) {

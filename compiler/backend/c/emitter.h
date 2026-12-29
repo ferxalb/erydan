@@ -9,6 +9,7 @@
    EryIR and append to one stream. */
 #include "ir/internal.h"
 #include <inttypes.h>
+enum { USE_V = 1, USE_P = 2, USE_N = 4 };
 typedef struct {
   FILE *out;
   const IR *p;
@@ -16,6 +17,10 @@ typedef struct {
   unsigned owners;      /* buffers that registers can own */
   unsigned transit;     /* roots for those that a function returns, from 0 */
   const uint32_t *root; /* the root of a register's first buffer */
+  const unsigned char *reg_use;  /* USE_* bits for current function's insts */
+  unsigned reg_base;             /* first inst index of current function */
+  const unsigned char *slot_use; /* non-zero if slot is read */
+  unsigned slot_base;            /* first slot index of current function */
   const char *unwind;   /* what a trap releases first */
   bool handles;         /* a struct has a buffer in it */
   bool network;         /* a buffer can have a socket */
@@ -24,6 +29,18 @@ typedef struct {
   unsigned modules;
   Mode mode;
 } Unit;
+static inline bool uses_v(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_V) != 0;
+}
+static inline bool uses_p(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_P) != 0;
+}
+static inline bool uses_n(const Unit *u, unsigned j) {
+  return !u->reg_use || (u->reg_use[j - u->reg_base] & USE_N) != 0;
+}
+static inline bool uses_slot(const Unit *u, unsigned s) {
+  return !u->slot_use || u->slot_use[s - u->slot_base] != 0;
+}
 /* The buffers a register, parameter or result of this type owns. */
 static inline unsigned owned_by(const Unit *u, unsigned type) {
   return type == HEAP ? 1 : buffers_in(u->p, u->layout, type);

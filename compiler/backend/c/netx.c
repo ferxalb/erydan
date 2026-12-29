@@ -605,7 +605,8 @@ void netx_functions(FILE *out) {
 }
 void netx_operation(const Unit *u, const Inst *i, unsigned j) {
   const unsigned a = i->arg[0], b = i->arg[1], c = i->arg[2];
-  fprintf(u->out, "v%u=", j);
+  if (uses_v(u, j))
+    fprintf(u->out, "v%u=", j);
   switch (i->op) {
   case NETX_BIND:
     fprintf(u->out, "eryx_bind(p%u,n%u,v%u,v%u);\n", a, a, b, c);

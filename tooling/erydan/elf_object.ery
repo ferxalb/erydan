@@ -1,0 +1,101 @@
+fn put_byte(out: mut u8[], at: u64, value: u64) {
+    if at < len(out) {
+        out[at] = cast(u8, value & 255)
+        return at + 1
+    }
+    len(out) + 1
+}
+
+fn put_le(out: mut u8[], at: u64, value: u64, bytes: u64) {
+    let mut next = at
+    let mut rest = value
+    let mut k = 0
+    while k < bytes {
+        next = put_byte(out, next, rest)
+        if next > len(out) { return next }
+        rest = rest >> 8
+        k = k + 1
+    }
+    next
+}
+
+pub fn elf_object_header(table_at: u64, sections: u64, names_index: u64,
+                         out: mut u8[]) -> u64 {
+    if len(out) < 64 { return len(out) + 1 }
+    let mut at = 0
+    at = put_byte(out, at, 0x7f)
+    at = put_byte(out, at, 0x45)
+    at = put_byte(out, at, 0x4c)
+    at = put_byte(out, at, 0x46)
+    at = put_byte(out, at, 2)
+    at = put_byte(out, at, 1)
+    at = put_byte(out, at, 1)
+    at = 16
+    at = put_le(out, at, 1, 2)
+    at = put_le(out, at, 62, 2)
+    at = put_le(out, at, 1, 4)
+    at = 40
+    at = put_le(out, at, table_at, 8)
+    at = 52
+    at = put_le(out, at, 64, 2)
+    at = 58
+    at = put_le(out, at, 64, 2)
+    at = put_le(out, at, sections, 2)
+    at = put_le(out, at, names_index, 2)
+    at
+}
+
+pub fn elf_object_relas(rows: u64[], out: mut u8[]) -> u64 {
+    let mut k = 0
+    let mut at = 0
+    while k + 2 < len(rows) {
+        if len(out) - at < 24 { return len(out) + 1 }
+        at = put_le(out, at, rows[k], 8)
+        at = put_le(out, at, rows[k + 2], 4)
+        at = put_le(out, at, rows[k + 1], 4)
+        at = put_le(out, at, 0xfffffffffffffffc, 8)
+        if at > len(out) { return at }
+        k = k + 3
+    }
+    at
+}
+
+pub fn elf_object_syms(rows: u64[], out: mut u8[]) -> u64 {
+    let mut k = 0
+    let mut at = 0
+    while k + 4 < len(rows) {
+        if len(out) - at < 24 { return len(out) + 1 }
+        at = put_le(out, at, rows[k], 4)
+        at = put_le(out, at, rows[k + 1], 1)
+        at = put_byte(out, at, 0)
+        at = put_le(out, at, rows[k + 2], 2)
+        at = put_le(out, at, rows[k + 3], 8)
+        at = put_le(out, at, rows[k + 4], 8)
+        if at > len(out) { return at }
+        k = k + 5
+    }
+    at
+}
+
+pub fn elf_object_sections(rows: u64[], out: mut u8[]) -> u64 {
+    let mut k = 0
+    let mut at = 0
+    while k + 8 < len(rows) {
+        if len(out) - at < 64 { return len(out) + 1 }
+        at = put_le(out, at, rows[k], 4)
+        at = put_le(out, at, rows[k + 1], 4)
+        at = put_le(out, at, rows[k + 2], 8)
+        at = put_le(out, at, 0, 8)
+        at = put_le(out, at, rows[k + 3], 8)
+        at = put_le(out, at, rows[k + 4], 8)
+        at = put_le(out, at, rows[k + 5], 4)
+        at = put_le(out, at, rows[k + 6], 4)
+        at = put_le(out, at, rows[k + 7], 8)
+        at = put_le(out, at, rows[k + 8], 8)
+        if at > len(out) { return at }
+        k = k + 9
+    }
+    at
+}
+
+fn main() { 0 }

@@ -116,12 +116,18 @@ void access_functions(FILE *out, Reach r) {
 }
 void access_operation(const Unit *u, const Inst *i, unsigned j) {
   const unsigned a = i->arg[0], b = i->arg[1];
-  if (i->op == ARG_COUNT)
-    fprintf(u->out, "v%u=ery_count;\n", j);
-  else if (i->op == ARG_GET)
-    fprintf(u->out, "v%u=ery_argument(v%u,p%u,n%u);\n", j, a, b, b);
-  else
-    fprintf(u->out, "v%u=%s(p%u,n%u,p%u,n%u);\n", j,
+  if (i->op == ARG_COUNT) {
+    if (uses_v(u, j))
+      fprintf(u->out, "v%u=ery_count;\n", j);
+  } else if (i->op == ARG_GET) {
+    if (uses_v(u, j))
+      fprintf(u->out, "v%u=", j);
+    fprintf(u->out, "ery_argument(v%u,p%u,n%u);\n", a, b, b);
+  } else {
+    if (uses_v(u, j))
+      fprintf(u->out, "v%u=", j);
+    fprintf(u->out, "%s(p%u,n%u,p%u,n%u);\n",
             i->op == READ_FILE ? "ery_read_file" : "ery_create_file", a, a, b,
             b);
+  }
 }

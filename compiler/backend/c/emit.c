@@ -1,5 +1,6 @@
 #include "backend/c/emitter.h"
 #include <stdlib.h>
+#include <string.h>
 /* Every scalar is a uint64_t in canonical form: zero-extended when unsigned or
    bool, sign-extended when signed. Storage is a pointer p and an element count
    n, with elements of their own width and always of an unsigned C type, so no
@@ -64,7 +65,8 @@ static bool instruction(const Unit *u, const Inst *i, unsigned j) {
   }
   switch (i->op) {
   case CONSTANT:
-    fprintf(out, "v%u=UINT64_C(%" PRIu64 ");\n", j, i->value);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=UINT64_C(%" PRIu64 ");\n", j, i->value);
     return true;
   case ADD:
     if (i->type != U64) {
@@ -107,17 +109,20 @@ static bool instruction(const Unit *u, const Inst *i, unsigned j) {
   case GT:
   case GE:
     if (is_signed(i->elem)) {
-      const char *flip = "UINT64_C(9223372036854775808)";
-      fprintf(out, "v%u=(v%u^%s)%s(v%u^%s);\n", j, a, flip, infix(i->op), b,
-              flip);
+      if (uses_v(u, j)) {
+        const char *flip = "UINT64_C(9223372036854775808)";
+        fprintf(out, "v%u=(v%u^%s)%s(v%u^%s);\n", j, a, flip, infix(i->op), b,
+                flip);
+      }
       return true;
     }
     break;
   case BAND:
   case BOR:
   case BXOR:
-    fprintf(out, "v%u=v%u%sv%u;\n", j, (unsigned)i->arg[0], infix(i->op),
-            (unsigned)i->arg[1]);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=v%u%sv%u;\n", j, (unsigned)i->arg[0], infix(i->op),
+              (unsigned)i->arg[1]);
     return true;
   case SHL:
   case SHR:
@@ -133,9 +138,11 @@ static bool instruction(const Unit *u, const Inst *i, unsigned j) {
     return true;
   case SIZE_OF:
   case ALIGN_OF: {
-    Shape s = shape_of(u->p, u->layout, i->target);
-    fprintf(out, "v%u=UINT64_C(%u);\n", j,
-            (unsigned)(i->op == SIZE_OF ? s.size : s.align));
+    if (uses_v(u, j)) {
+      Shape s = shape_of(u->p, u->layout, i->target);
+      fprintf(out, "v%u=UINT64_C(%u);\n", j,
+              (unsigned)(i->op == SIZE_OF ? s.size : s.align));
+    }
     return true;
   }
   case MAKE:
@@ -144,13 +151,16 @@ static bool instruction(const Unit *u, const Inst *i, unsigned j) {
     aggregate(u, i, j);
     return true;
   case NOT:
-    fprintf(out, "v%u=!v%u;\n", j, (unsigned)i->arg[0]);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=!v%u;\n", j, (unsigned)i->arg[0]);
     return true;
   case LOAD:
-    fprintf(out, "v%u=s%u;\n", j, (unsigned)i->target);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=s%u;\n", j, (unsigned)i->target);
     return true;
   case STORE:
-    fprintf(out, "s%u=v%u;\n", (unsigned)i->target, (unsigned)i->arg[0]);
+    if (uses_slot(u, i->target))
+      fprintf(out, "s%u=v%u;\n", (unsigned)i->target, (unsigned)i->arg[0]);
     return true;
   case CALL:
     call(u, i, j);
@@ -158,7 +168,8 @@ static bool instruction(const Unit *u, const Inst *i, unsigned j) {
   default:
     return memory(u, i, j);
   }
-  fprintf(out, "v%u=v%u%sv%u;\n", j, a, infix(i->op), b);
+  if (uses_v(u, j))
+    fprintf(out, "v%u=v%u%sv%u;\n", j, a, infix(i->op), b);
   return true;
 }
 void value_type(const Unit *u, unsigned t) {
@@ -179,6 +190,108 @@ static void variable(const Unit *u, unsigned t, char prefix, unsigned n) {
     fprintf(u->out, prefix == 'v' ? "uint64_t v%u=0;\n" : "uint64_t s%u=0;\n",
             n);
 }
+static bool pure_op(const Unit *u, const Inst *i) {
+  switch (i->op) {
+  case CONSTANT:
+  case EQ:
+  case NE:
+  case LT:
+  case LE:
+  case GT:
+  case GE:
+  case BAND:
+  case BOR:
+  case BXOR:
+  case BNOT:
+  case WADD:
+  case WSUB:
+  case WMUL:
+  case SIZE_OF:
+  case ALIGN_OF:
+  case NOT:
+  case LOAD:
+  case FIELD:
+  case EXTRACT:
+  case LEN:
+    return true;
+  case MAKE:
+  case INSERT:
+    return !owned_by(u, i->type);
+  default:
+    return false;
+  }
+}
+static bool mark_bit(unsigned char *slot, unsigned char bit) {
+  if ((*slot & bit) == bit)
+    return false;
+  *slot |= bit;
+  return true;
+}
+static bool mark_reg(const Unit *u, unsigned char *reg_use, unsigned r,
+                     unsigned char ref_bits) {
+  if (r < u->reg_base)
+    return false;
+  const unsigned char bits =
+      reference(u->p->ins[r].type) ? ref_bits : USE_V;
+  return mark_bit(&reg_use[r - u->reg_base], bits);
+}
+static void mark_reads(const Unit *u, const Function *f,
+                       unsigned char *reg_use, unsigned char *slot_use) {
+  const IR *p = u->p;
+  const unsigned nf = f->end - f->first, ns = f->slot_end - f->slot;
+  if (nf)
+    memset(reg_use, 0, nf);
+  if (ns)
+    memset(slot_use, 0, ns);
+  for (unsigned n = f->block; n < f->block_end; n++) {
+    const Block *b = &p->blocks[n];
+    if (b->term == BRANCH)
+      mark_reg(u, reg_use, b->value, USE_V);
+    else if (b->term == RETURN && f->returns != UNIT)
+      mark_reg(u, reg_use, b->value, USE_P | USE_N);
+  }
+  /* Fixed-point pass: pure instructions only pull in their operands if their
+     result is read. Side-effecting/trapping instructions always pull in theirs. */
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (unsigned j = f->first; j < f->end; j++) {
+      const Inst *i = &p->ins[j];
+      if (i->op == PARAM)
+        continue;
+      if (i->op == STORE) {
+        if (slot_use[i->target - f->slot])
+          changed |= mark_reg(u, reg_use, i->arg[0], USE_P | USE_N);
+        continue;
+      }
+      if (pure_op(u, i) && !(reg_use[j - f->first] & USE_V))
+        continue;
+      if (i->op == LOAD) {
+        changed |= mark_bit(&slot_use[i->target - f->slot], 1);
+      } else if (i->op == MAKE) {
+        const unsigned count_ = p->types[i->type - TYPE_FIRST].count;
+        for (unsigned k = 0; k < count_; k++)
+          changed |= mark_reg(u, reg_use, p->operands[i->arg[0] + k], USE_P | USE_N);
+      } else if (i->op == LEN || i->op == DROP) {
+        const unsigned a = i->arg[0];
+        changed |= mark_reg(u, reg_use, a, USE_N);
+      } else if (i->op == REFILL) {
+        changed |= mark_reg(u, reg_use, i->arg[1], USE_P | USE_N);
+      } else if (i->op == MOVE) {
+        changed |= mark_reg(u, reg_use, i->arg[0], USE_P | USE_N);
+      } else if (i->op == CALL) {
+        const Function *g = &p->f[i->target];
+        const Inst *param = &p->ins[g->first];
+        for (unsigned x = 0; x < i->n; x++)
+          changed |= mark_reg(u, reg_use, i->arg[x],
+                              reference(param[x].type) ? (USE_P | USE_N) : USE_V);
+      } else {
+        for (unsigned x = 0; x < i->n; x++)
+          changed |= mark_reg(u, reg_use, i->arg[x], USE_P | USE_N);
+      }
+    }
+  }
+}
 static void declarations(const Unit *u, const Function *f) {
   const IR *p = u->p;
   for (unsigned j = f->first; j < f->end; j++) {
@@ -195,19 +308,31 @@ static void declarations(const Unit *u, const Function *f) {
       fprintf(u->out, "size_t m%u=0;\n", (unsigned)i->target);
     if (i->op == PARAM)
       continue;
-    if (reference(i->type))
-      fprintf(u->out, "%s%s *p%u=0;uint64_t n%u=0;\n",
-              i->type == VIEW ? "const " : "", narrow(u, i->elem), j, j);
-    else if (i->type && i->type != UNIT)
+    if (reference(i->type)) {
+      if (uses_p(u, j))
+        fprintf(u->out, "%s%s *p%u=0;", i->type == VIEW ? "const " : "",
+                narrow(u, i->elem), j);
+      if (uses_n(u, j))
+        fprintf(u->out, "uint64_t n%u=0;", j);
+      if (uses_p(u, j) || uses_n(u, j))
+        fputc('\n', u->out);
+    } else if (i->type && i->type != UNIT && uses_v(u, j))
       variable(u, i->type, 'v', j);
   }
   for (unsigned s = f->slot; s < f->slot_end; s++)
-    variable(u, p->slots[s], 's', s);
+    if (uses_slot(u, s))
+      variable(u, p->slots[s], 's', s);
 }
-static bool function(const Unit *u, unsigned k) {
+static bool function(Unit *u, unsigned k, unsigned char *reg_use,
+                     unsigned char *slot_use) {
   FILE *out = u->out;
   const IR *p = u->p;
   const Function *f = &p->f[k];
+  u->reg_use = reg_use;
+  u->reg_base = f->first;
+  u->slot_use = slot_use;
+  u->slot_base = f->slot;
+  mark_reads(u, f, reg_use, slot_use);
   fputs("static ", out);
   value_type(u, f->returns);
   fprintf(out, " f%u(", k);
@@ -254,14 +379,16 @@ static bool function(const Unit *u, unsigned k) {
   return true;
 }
 /* Structs in declaration order, each checked against the computed layout, and
-   one membership test per enum. */
-static void declared_types(const Unit *u) {
+   one membership test per enum that a CAST targets. */
+static void declared_types(const Unit *u, const bool enum_used[TYPES]) {
   const IR *p = u->p;
   FILE *out = u->out;
   for (unsigned k = 0; k < p->nt; k++) {
     const Type *d = &p->types[k];
     unsigned id = TYPE_FIRST + k;
     if (d->kind == ENUM) {
+      if (!enum_used[k])
+        continue;
       fprintf(out, "static inline int ery_is_t%u(uint64_t x){\nswitch(x){\n",
               id);
       for (unsigned j = 0; j < d->count; j++)
@@ -331,10 +458,11 @@ static bool emit(const Program *program, Mode mode, const Source *part,
             .modules = module_count(p),
             .mode = mode};
   bool reads = false, writes = false, puts = false;
-  bool written = true, used[PROGRAM_FUNCS];
+  bool written = true, used[PROGRAM_FUNCS], enum_used[TYPES] = {false};
   unsigned bulk_reads = 0; /* a bit for each that is written */
   Reach reach = {false, false, false};
   bool structs = false, words = false, typed = false, signs = false;
+  unsigned max_ops = 0, max_slots = 0;
   for (unsigned k = 0; k < p->nt; k++)
     structs |= p->types[k].kind == STRUCT;
   for (unsigned k = 0; k < p->nfields; k++)
@@ -360,12 +488,24 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   }
   if (part)
     part_reach(program, used);
-  for (unsigned k = 0; k < p->nf; k++)
-    for (unsigned j = p->f[k].first; (!part || used[k]) && j < p->f[k].end; j++) {
-      const unsigned op = p->ins[j].op;
+  for (unsigned k = 0; k < p->nf; k++) {
+    if (part && !used[k])
+      continue;
+    const unsigned ops = p->f[k].end - p->f[k].first,
+                   slots = p->f[k].slot_end - p->f[k].slot;
+    if (ops > max_ops)
+      max_ops = ops;
+    if (slots > max_slots)
+      max_slots = slots;
+    for (unsigned j = p->f[k].first; j < p->f[k].end; j++) {
+      const Inst *i = &p->ins[j];
+      const unsigned op = i->op;
       puts |= op == PUT_BYTES;
       bulk_reads |= is_bulk_read(op) ? 1u << (op - FIND_BYTE) : 0;
+      if (op == CAST && declared(p, i->type))
+        enum_used[i->type - TYPE_FIRST] = true;
     }
+  }
   uint32_t *root = NULL;
   if (u.owners) {
     root = malloc((size_t)p->count * sizeof *root);
@@ -380,6 +520,14 @@ static bool emit(const Program *program, Mode mode, const Source *part,
       }
     }
     u.root = root;
+  }
+  unsigned char *reg_use = max_ops ? malloc(max_ops) : NULL,
+                *slot_use = max_slots ? malloc(max_slots) : NULL;
+  if ((max_ops && !reg_use) || (max_slots && !slot_use)) {
+    free(root);
+    free(reg_use);
+    free(slot_use);
+    return false;
   }
   u.unwind = u.owners ? "ery_unwind();" : p->nr ? "ery_release(0);" : "";
   const bool host = reads || writes, files = reach.reads || reach.creates,
@@ -432,14 +580,16 @@ static bool emit(const Program *program, Mode mode, const Source *part,
     network_functions(&u);
   if (u.netx)
     netx_functions(out);
-  declared_types(&u);
+  declared_types(&u, enum_used);
   for (unsigned k = 0; written && k < p->nf; k++) {
     if (part && !used[k])
       continue;
     u.module = p->f[k].module;
-    written = function(&u, k);
+    written = function(&u, k, reg_use, slot_use);
   }
   free(root);
+  free(reg_use);
+  free(slot_use);
   if (!written)
     return false;
   if (part)

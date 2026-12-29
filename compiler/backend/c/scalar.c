@@ -73,7 +73,8 @@ void conversion(const Unit *u, const Inst *i, unsigned j) {
       trap(u, 407, i->at);
     }
   }
-  fprintf(out, "v%u=v%u;\n", j, a);
+  if (uses_v(u, j))
+    fprintf(out, "v%u=v%u;\n", j, a);
 }
 void integer(const Unit *u, const Inst *i, unsigned j) {
   FILE *out = u->out;
@@ -82,6 +83,8 @@ void integer(const Unit *u, const Inst *i, unsigned j) {
   uint64_t mask = type_mask(t), sign = type_sign(t);
   switch (i->op) {
   case BNOT:
+    if (!uses_v(u, j))
+      break;
     if (sign || bits == 64)
       fprintf(out, "v%u=~v%u;\n", j, a);
     else
@@ -90,7 +93,8 @@ void integer(const Unit *u, const Inst *i, unsigned j) {
   case NEG:
     fprintf(out, "if(v%u==UINT64_C(%" PRIu64 "))", a, 0 - sign);
     trap(u, 401, i->at);
-    fprintf(out, "v%u=0u-v%u;\n", j, a);
+    if (uses_v(u, j))
+      fprintf(out, "v%u=0u-v%u;\n", j, a);
     break;
   case SHL:
   case SHR:
@@ -103,8 +107,11 @@ void integer(const Unit *u, const Inst *i, unsigned j) {
       else
         fprintf(out, "if(v%u>(UINT64_C(%" PRIu64 ")>>v%u))", a, mask, b);
       trap(u, 401, i->at);
-      fprintf(out, "v%u=v%u<<v%u;\n", j, a, b);
-    } else if (sign)
+      if (uses_v(u, j))
+        fprintf(out, "v%u=v%u<<v%u;\n", j, a, b);
+    } else if (!uses_v(u, j))
+      break;
+    else if (sign)
       fprintf(out, "v%u=(v%u>>63)!=0?~(~v%u>>v%u):v%u>>v%u;\n", j, a, a, b, a,
               b);
     else
@@ -113,6 +120,8 @@ void integer(const Unit *u, const Inst *i, unsigned j) {
   case WADD:
   case WSUB:
   case WMUL:
+    if (!uses_v(u, j))
+      break;
     if (bits == 64)
       fprintf(out, "v%u=v%u%sv%u;\n", j, a, infix(i->op), b);
     else if (sign)
@@ -126,6 +135,8 @@ void integer(const Unit *u, const Inst *i, unsigned j) {
     break;
   default:
     checked(u, i, a, b);
+    if (!uses_v(u, j))
+      break;
     if (sign && (i->op == DIV || i->op == REM))
       fprintf(out, "v%u=ery_%s(v%u,v%u);\n", j, i->op == DIV ? "div" : "rem", a,
               b);

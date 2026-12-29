@@ -1,0 +1,77 @@
+fn put_byte(out: mut u8[], at: u64, value: u64) {
+    if at < len(out) {
+        out[at] = cast(u8, value & 255)
+        return at + 1
+    }
+    len(out) + 1
+}
+
+fn put_le(out: mut u8[], at: u64, value: u64, bytes: u64) {
+    let mut next = at
+    let mut rest = value
+    let mut k = 0
+    while k < bytes {
+        next = put_byte(out, next, rest)
+        if next > len(out) { return next }
+        rest = rest >> 8
+        k = k + 1
+    }
+    next
+}
+
+pub fn elf_image_header(entry: u64, pages: u64, out: mut u8[]) -> u64 {
+    if len(out) < 176 { return len(out) + 1 }
+    let mut at = 0
+    at = put_byte(out, at, 0x7f)
+    at = put_byte(out, at, 0x45)
+    at = put_byte(out, at, 0x4c)
+    at = put_byte(out, at, 0x46)
+    at = put_byte(out, at, 2)
+    at = put_byte(out, at, 1)
+    at = put_byte(out, at, 1)
+    at = 16
+    at = put_le(out, at, 2, 2)
+    at = put_le(out, at, 62, 2)
+    at = put_le(out, at, 1, 4)
+    at = put_le(out, at, wrapping_add(0x401000, entry), 8)
+    at = put_le(out, at, 64, 8)
+    at = 52
+    at = put_le(out, at, 64, 2)
+    at = put_le(out, at, 56, 2)
+    at = put_le(out, at, 2, 2)
+    at = 64
+    at = put_le(out, at, 1, 4)
+    at = put_le(out, at, 5, 4)
+    at = put_le(out, at, 4096, 8)
+    at = put_le(out, at, 0x401000, 8)
+    at = put_le(out, at, 0x401000, 8)
+    at = put_le(out, at, pages, 8)
+    at = put_le(out, at, pages, 8)
+    at = put_le(out, at, 4096, 8)
+    at = 120
+    at = put_le(out, at, 0x6474e551, 4)
+    at = put_le(out, at, 6, 4)
+    at = 168
+    at = put_le(out, at, 16, 8)
+    at
+}
+
+pub fn elf_image_patch(out: mut u8[], base: u64, links: u64[]) -> u64 {
+    let mut k = 0
+    let mut done = 0
+    while k + 1 < len(links) {
+        let at = links[k]
+        let to = links[k + 1]
+        if at < base { return len(links) + 1 }
+        let off = at - base
+        if off > len(out) || len(out) - off < 4 { return len(links) + 1 }
+        let rel = wrapping_sub(wrapping_sub(to, at), 4)
+        let end = put_le(out, off, rel, 4)
+        if end > len(out) { return len(links) + 1 }
+        done = done + 1
+        k = k + 2
+    }
+    done
+}
+
+fn main() { 0 }

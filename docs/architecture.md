@@ -18,7 +18,7 @@ Erydan is moving into Erydan, one part after another, and C is what it moves awa
 | tools of the repository, tooling/erydan | Erydan. The first is SHA-256, and a test compares it with the tools of others |
 | of the driver, SHA-256 (tooling/erydan/revision.ery), the archive of a library (archive.ery), the records of `inspect` (inspect.ery) and what a command line means (command.ery) | Erydan. The build makes verified machine code of them on x86_64 Linux and macOS, and C elsewhere ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the compiler, every byte of a WebAssembly module and its check (tooling/erydan/wasm_*.ery) | Erydan, made in the same way. The tables it reads and its memory are C ([WebAssembly](internals/wasm.md)) |
-| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) | Erydan in the driver. `stage` has the same encoder in C (native/x64/form.c), and a build has one of the two and never both |
+| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | the rest of the compiler and driver, and the interpreter | C17 |
 
 The build turns the library into bytes of the compiler, and a program compiles the modules that it imports like its own. So the library passes the same validator and witness as any program. A C17 compiler is still all that a fresh clone needs, and nothing depends on an Erydan that was built before: `stage` (tooling/stage.c), which is the compiler as a library, makes the parts of the driver while it is built: an object and a header, or C.
@@ -104,7 +104,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |
 | ir/flow.c, separate.c | what depends on paths, what one call may reach twice |
 | interpreter/eval.c, owning.c, host.c, access.c, network.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock |
-| backend/native/native.c, target.c, profile.c, elf.c, macho.c | the order of the stages and their workspace, targets, what is refused, the object file of each system |
+| backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
 | backend/native/parts.c | what values registers and slots are, and what each instruction reads, writes and copies |
 | backend/native/live.c, allocate.c | what needs a place and for how long, which place |
 | backend/native/inline.c | the program without calls of short functions, for the generator |

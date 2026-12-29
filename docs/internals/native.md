@@ -48,10 +48,10 @@ The list in native/profile.c is written out. An operation or type that a later E
 | witness | check/witness.c, machine.c, meaning.c, storage.c, lifetime.c, memory.c, together.c, facts.c, parts.c, term.c, reciprocal.c, bulk.c, decode.c, for ARM64 machine_arm64.c and decode_arm64.c | bytes, EryIR and a claim | accepted or E505 |
 | runtime | native/x64/runtime.c, memory.c, host.c, access.c, network.c | | the entry, the trap routine, for programs that allocate the buffers, for those with streams the transfers, and for others arguments, files and sockets |
 | library | native/library.c, native/x64/library.c, check/library.c | a program without operations on the host | what it exports, the header, the entries for C and their runtime, and the check of these |
-| object | native/elf.c | text and links | an ELF64 relocatable file |
+| object | native/elf.c (`ery`), native/elf_part.c + elf_object.ery (`ery_self`) | text and links | an ELF64 relocatable file |
 | object check | check/object.c, digest.c | the file and what the witness saw | accepted or E505 |
 | link | driver/posix.c | the file | an executable, by the configured linker |
-| or image | native/image.c | text and links | an executable without a linker |
+| or image | native/image.c (`ery`), native/image_part.c + elf_image.ery (`ery_self`) | text and links | an executable without a linker |
 | image check | check/object.c | the executable and the object | accepted or E505 |
 
 Functions go through the stages up to the witness one at a time. The workspace is one allocation for each of the allocator, the selection and the witness, sized to the largest function, so memory follows the largest function and the size of the text. Nothing refers to an address, a time or the host, so equal programs give equal objects, whichever compiler built Erydan. How an executable is laid out around that text is up to the configured linker.
@@ -312,7 +312,7 @@ What is not left out, though it could be: checks of products beyond 64-bit bound
 
 ## Without a linker
 
-With `--no-linker` native/image.c writes the executable from the text and links of the object, and no tool is started. The file has:
+With `--no-linker` `native/image_part.c` with `tooling/erydan/elf_image.ery` in the driver (or `native/image.c` in `stage`) writes the executable from the text and links of the object, and no tool is started. The file has:
 
 | Bytes | |
 | --- | --- |

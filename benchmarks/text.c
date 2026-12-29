@@ -52,7 +52,7 @@ static void input(const char *path) {
     x ^= x << 13, x ^= x >> 7, x ^= x << 17;
     char text[256];
     int n = snprintf(text, sizeof text, "%u %s", line, level[x & 7]);
-    for (unsigned k = 0, words = 1 + (x >> 3) % 12; k < words; k++)
+    for (uint64_t k = 0, words = 1 + (x >> 3) % 12; k < words; k++)
       n += snprintf(text + n, sizeof text - (size_t)n, " %s",
                     word[x >> (8 + 4 * k) & 15]);
     text[n++] = '\n';

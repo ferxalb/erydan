@@ -71,6 +71,8 @@ static const unsigned char form[OPCODES] = {
     [COUNT_BYTE] = 37,
     [EQUAL_BYTES] = 38,
     [PREFIX_BYTES] = 39,
+    [COUNT_WORDS] = 46,
+    [FIND_PAIR] = 47,
     /* Lowered to the above. */
     [SIZE_OF] = W_CONSTANT,
     [ALIGN_OF] = W_CONSTANT,

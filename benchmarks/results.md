@@ -1,5 +1,20 @@
 # Recorded results
 
+## Words, pairs and SHA-256 on macOS (0.0.1)
+
+Host and target: `macOS 26 x86_64`, native execution, Release builds, one workload at a time, `bench_text` with 7 rounds after one that is not counted. The input is 100 MB of generated log lines. The baseline is the revision before these changes. Both builds make the programs from the same, new source, and their outputs are equal and those of `wc`, `grep` and a system tool for SHA-256. A short local run; it qualifies no release and says nothing of Linux or arm64.
+
+| Program | Before, ms | After, ms | Ratio | Aim, ms |
+| --- | ---: | ---: | ---: | ---: |
+| `words`, a loop over bytes | 424.4 | 307.3 | 0.724 | 200, missed |
+| `counting`, the same by `std::text` | – | 71.3 | – | 200, reached |
+| `matching`, a search for each line | 200.7 | 144.2 | 0.718 | 48, missed |
+| `digest`, SHA-256 | 751.0 | 475.4 | 0.633 | 400, missed |
+
+The aims were set beside the table below, which is of another host. With its old source, which read 64 bytes at a time, `digest` took 2,008 ms. As a reference on this host, scalar SHA-256 in C at `-O2` takes about 470 ms and 410 ms with its rounds interleaved, a search for each line in C with `memchr` and `memmem` 240 ms, and SHA-256 of a system tool with instructions of the processor 270 ms. Erydan uses no such instructions.
+
+`words` gains by `&&` and `||` without a branch: the test of a byte is one block then, so its call goes, and with it the values that were spilled around it. To compile one of the three programs of benchmarks/text and have the witness accept it takes 0.4 to 1.2 ms in process, the median of 101 runs, with an aim of 10. The encoder in Erydan is up to 0.1 ms of that slower than the one in C.
+
 ## Scans, rotations and register pressure (0.0.1)
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds, one workload at a time on a fixed processor. The baseline is the revision before these changes, built the same way. Each round runs every build once and the order rotates. The ratio is the median of the paired rounds, new to old. One round goes first and is not counted. Every program gives the same output with both, and that of SHA-256 is that of a system tool. The runs qualify no release and say nothing of macOS.

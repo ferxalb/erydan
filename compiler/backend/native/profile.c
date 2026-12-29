@@ -62,6 +62,8 @@ static bool operation(const Inst *i, bool with_netx) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
   case ARG_COUNT:
   case ARG_GET:
   case READ_FILE:

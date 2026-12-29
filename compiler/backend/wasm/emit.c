@@ -15,7 +15,7 @@
 #include "wasm_module_part.c"
 #define ASK(result, name, ...) (result) = erydan_wasm_##name(__VA_ARGS__)
 #endif
-enum { HELPERS = 7, EXPORT = 3, PARAMETERS = 500 };
+enum { HELPERS = 9, EXPORT = 3, PARAMETERS = 500 };
 static bool refuse(Unit *u, unsigned code, const Function *f, Span at,
                    const char *what) {
   *u->e = (Error){code, at, what, f ? module_source(u->program, f->module) : 0};

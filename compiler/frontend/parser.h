@@ -167,6 +167,7 @@ typedef struct {
   bool script;       /* the function is what stands outside of all others */
   bool main;         /* the function is main, or a test */
   bool testing;      /* the function is a test, which can assert */
+  bool deciding;     /* in the condition of an `if` or a loop */
   bool lends;        /* the next expression may be a storage that is named */
   bool tail;         /* the end of the current block is that of the function */
   unsigned brackets; /* open ones, in which a line ends nothing */

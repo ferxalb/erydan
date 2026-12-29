@@ -169,7 +169,10 @@ int main(void) {
   one("fn f()->u64{3+4}" MAIN("f()"), 1, "7");
   one("fn f(a:u64)->u64{let mut b=a b+1}" MAIN("f(3)"), 1, "4");
   one("fn f(a:u64)->u64{if a>1{return 5} 6}" MAIN("f(3)"), 1, "5");
-  one("fn f(a:bool)->bool{a&&!a}" MAIN("if f(true){return 1} 2"), 1, "2");
+  one("fn f(a:bool)->bool{if a{return !a} a}" MAIN("if f(true){return 1} 2"), 1,
+      "2");
+  /* Both sides of this one are in one block. */
+  one("fn f(a:bool)->bool{a&&!a}" MAIN("if f(true){return 1} 2"), 0, "2");
   one("fn f(a:u64[])->u64{len(a)+1}" MAIN("let x=[1,2] f(x)"), 1, "3");
   one("fn f(a:u64)->u64{let b=[a,2] b[1]}" MAIN("f(3)"), 1, "2");
   one("fn f(a:u64)->u64{a}" MAIN("f(3)"), 1, "3");

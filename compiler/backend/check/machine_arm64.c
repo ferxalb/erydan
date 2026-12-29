@@ -327,6 +327,10 @@ Event step_arm64(Witness *w) {
       return (Event){.kind = E_EQ};
     case A_PREFIX:
       return (Event){.kind = E_PREFIX};
+    case A_WORDS:
+      return (Event){.kind = E_WORDS};
+    case A_PAIR:
+      return (Event){.kind = E_PAIR};
     case A_FILL:
     case A_COPY:
       return many(w, a.op == A_COPY);

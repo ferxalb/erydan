@@ -127,6 +127,11 @@ enum {
   COUNT_BYTE,   /* count of u8 arg[1] in u8 PARAM arg[0] from u64 arg[2]. */
   EQUAL_BYTES,  /* whether u8 PARAMs arg[0] and arg[1] hold identical bytes. */
   PREFIX_BYTES, /* whether u8 PARAM arg[1] is a prefix of u8 PARAM arg[0]. */
+  COUNT_WORDS,  /* how many words begin in u8 PARAM arg[0] from u64 arg[2] on,
+                   where  u8 arg[1] is the byte before that place. A word is an
+                   unbroken  run of other bytes than 9 to 13 and 32. */
+  FIND_PAIR, /* first index >= arg[2] in u8 PARAM arg[0] of the low byte of u16
+                arg[1] with its high byte right behind, or len(arg[0]). */
   OPCODES
 };
 /* The host operations. Each asks the host once for a transfer of at most the
@@ -150,7 +155,7 @@ static inline bool is_netx(unsigned op) {
 }
 /* Reusable read-only bulk byte operations. */
 static inline bool is_bulk_read(unsigned op) {
-  return op >= FIND_BYTE && op <= PREFIX_BYTES;
+  return op >= FIND_BYTE && op <= FIND_PAIR;
 }
 enum { JUMP = 1, BRANCH, RETURN };
 /* The most names and numbers a bound may be a sum of, for two ranges to be

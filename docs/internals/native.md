@@ -26,7 +26,7 @@ The native backend accepts the following EryIR 14 operations on the types allowe
 | arguments, files | ARG_COUNT, ARG_GET, READ_FILE, CREATE_FILE |
 | sockets, clock | CLOCK, NET_LISTEN, NET_CONNECT, NET_WAIT, NET_READABLE, NET_WRITABLE, NET_ACCEPT, NET_RECEIVE, NET_SEND, NET_CLOSE |
 | scalable networking and TLS (macOS) | NETX_BIND, NETX_CONNECT, NETX_ACCEPT, NETX_RECV, NETX_SEND, NETX_WAIT, NETX_CTL, NETX_TLS_CONFIG, NETX_RESOLVE |
-| bulk bytes | PUT_BYTES, FIND_BYTE, COUNT_BYTE, EQUAL_BYTES, PREFIX_BYTES |
+| bulk bytes | PUT_BYTES, FIND_BYTE, COUNT_BYTE, EQUAL_BYTES, PREFIX_BYTES, COUNT_WORDS, FIND_PAIR |
 
 Terminators are JUMP, BRANCH and RETURN. Types are all integer widths, `bool`, enums, structs, owning structs, views, loans, region buffers, owned buffers and fixed arrays, as parameters and results wherever EryIR allows them, in one module or across modules, and in instances of generic functions.
 
@@ -255,13 +255,14 @@ What the 141 bytes do is trusted like the contract of a routine, and tests follo
 
 ### Read-only bulk byte operations
 
-`FIND_BYTE`, `COUNT_BYTE`, `EQUAL_BYTES` and `PREFIX_BYTES` lower to four fixed machine-code sequences in `native/x64/bulk.c` (independently mirrored in `check/bulk.c`) and to four in `native/arm64/bulk.c` (mirrored in `check/decode_arm64.c`), [described below](#macos-on-arm64). On x86_64:
+`FIND_BYTE`, `COUNT_BYTE`, `EQUAL_BYTES`, `PREFIX_BYTES`, `COUNT_WORDS` and `FIND_PAIR` lower to six fixed machine-code sequences in `native/x64/bulk.c` (independently mirrored in `check/bulk.c`) and to six in `native/arm64/bulk.c` (mirrored in `check/decode_arm64.c`), [described below](#macos-on-arm64). On x86_64:
 
 * Parameters arrive in `rdi`, `rsi`, `rdx` and `rcx`; the result is returned in `rax`.
 * Each sequence preserves `rbx`, `rbp`, `rsp` and `r12`–`r15`, touches no stack word, and reads strictly within `[ptr, ptr + len)` with zero out-of-bounds vector loads (including tails and page boundaries).
 * SSE2 is the baseline. `FIND_BYTE`, `EQUAL_BYTES` and `PREFIX_BYTES` look at the first 16 bytes alone, so an early answer costs no more, and then at 64 at a time from an address that is a multiple of 16. `COUNT_BYTE` counts 64 at a time in 16 counters of one byte, which it empties after at most 63 rounds, and has a scalar tail of at most 15 bytes.
 * None asks what the processor is, and none has an instruction beyond the baseline. `CPUID` leaves the guest under a hypervisor and costs microseconds there. A program that looks for each line of a large buffer would pay for it at every line, since a program without buffers has no writable state that could hold the answer. What AVX2 would give without that question, less than twice the speed for lengths between about 8 KiB and 1 MiB, does not outweigh it.
-* The sizes are 244, 240, 316 and 322 bytes. `PUT_BYTES` has 164 and uses `rep movsb` from 1024 bytes.
+* `COUNT_WORDS` marks the blanks among 16 bytes, moves the marks one place up behind the last one of the 16 before, and counts in 16 counters of one byte, emptied after at most 255 rounds. `FIND_PAIR` compares two loads that lie one byte apart.
+* The sizes are 244, 240, 316, 322, 291 and 177 bytes. `PUT_BYTES` has 164 and uses `rep movsb` from 1024 bytes.
 * Each x86_64 sequence begins with a `0x31` opcode form refused by `check/decode.c` and is accepted by the witness only as a complete exact byte match inside one block. None invalidates existing memory windows or known elements.
 
 ### Short functions

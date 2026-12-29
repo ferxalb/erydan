@@ -51,6 +51,15 @@ pub fn count_byte(bytes: u8[], target: u8, from: u64) {
     bulk_count(bytes, target, from)
 }
 
+pub fn find_pair(bytes: u8[], first: u8, second: u8, from: u64) {
+    let i = bulk_pair(bytes, cast(u16, first) | (cast(u16, second) << 8), from)
+    Found { index: i, ok: i < len(bytes) }
+}
+
+pub fn count_words(bytes: u8[], before: u8, from: u64) {
+    bulk_words(bytes, before, from)
+}
+
 fn if_min(a: u64, b: u64) {
     if a < b { return a }
     b
@@ -62,13 +71,14 @@ pub fn find_bytes(haystack: u8[], needle: u8[], from: u64) {
         return Found { index: at, ok: true }
     }
     if len(needle) > len(haystack) { return Found { index: len(haystack), ok: false } }
+    if len(needle) == 1 { return find_byte(haystack, needle[0], from) }
     let limit = len(haystack) - len(needle)
-    let first = needle[0]
+    let first = cast(u16, needle[0]) | (cast(u16, needle[1]) << 8)
     let mut i = from
     while i <= limit {
-        let hit = bulk_find(haystack, first, i)
+        let hit = bulk_pair(haystack, first, i)
         if hit > limit { return Found { index: len(haystack), ok: false } }
-        if starts_with(haystack[hit..], needle) {
+        if len(needle) == 2 || starts_with(haystack[hit..], needle) {
             return Found { index: hit, ok: true }
         }
         i = hit + 1

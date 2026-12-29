@@ -71,6 +71,8 @@ uint16_t term_of(unsigned function, unsigned position);
    integer type, or any signed one after a minus. If nothing decides it, it is a
    u64: a preference, which no constraint has to respect. False without room. */
 bool numeral_variable(Types *, unsigned at, bool negative, uint16_t *term);
+/* The instructions behind `from` are one place further up now. */
+void numerals_moved(Types *, unsigned from);
 /* The type if it is decided, or would be by that preference, which then holds
    from here on. Otherwise 0. */
 unsigned char preferred(Types *, uint16_t term);

@@ -10,7 +10,14 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 - Rotations, sums that wrap in 32 bits and branches on flags that are still set are done for x86_64 only. For arm64 the code of a program changes only by the choice of what is spilled, narrow shifts without a check, and stored values.
 - A program of about 92,000 lines exceeds the 30 seconds that the C compiler gets, as [documented](docs/internals/backend.md#driver). It is one translation unit. Dividing it is not done.
 
+- `&&` and `||` whose right side cannot trap are computed without a branch outside of conditions, words and pairs of bytes have operations of their own, and SHA-256 reads and hashes many blocks at once. The [measurements](benchmarks/results.md) name the aims that were not reached: SHA-256 in 400 ms, a search for each line in 48 ms and words by a loop over bytes in 200 ms, each for 100 MB.
+- The allocator still gives a value one place for its life. The loops of these programs spill nothing, so splitting has no measurement in its favour. A version of SHA-256 that kept its state in variables across a whole block spilled and was a quarter slower. Writing it with copies in the loop settled that, and it is the case to begin with.
+- AVX2 is not used, for the reason in the [contract](docs/internals/native.md#read-only-bulk-byte-operations).
+- The encoder of x86-64 is the first part of the native backend in Erydan ([ADR 031](docs/adr/031-erydan-in-erydan.md)). In C remain the frontend, the validator, the interpreter, selection, allocation, facts, jumps and links, the fixed sequences, everything for arm64, the object files, the witness and the C backend.
+
 ## Verification
+
+The operations for words and pairs on arm64 have run only in the emulator of the tests. The changes to the frontend, the validator, the witness and the native backend since the last merge have no run on Linux or arm64, with sanitizers, or of the checks that tooling/affected.cmake names. The new planted defects were each noticed on `macOS 26 x86_64`.
 
 Validation is [local first](DEVELOPMENT.md#validation). A pull request runs one job, a change to a critical part also runs what tooling/affected.cmake selects, and a release is qualified by one run of ci.yml on its final commit. The final commit of v0.0.1 has no such run yet.
 

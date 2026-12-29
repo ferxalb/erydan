@@ -2,7 +2,11 @@
    which releases what the function still owns and closes its regions. */
 #include "frontend/parser.h"
 static bool condition(Parser *p, Value *v) {
-  if (!expression(p, v, 0))
+  const bool outer = p->deciding;
+  p->deciding = true;
+  const bool ok = expression(p, v, 0);
+  p->deciding = outer;
+  if (!ok)
     return false;
   return is(p, v, BOOL) || fail(p, 208, v->at, "type mismatch");
 }

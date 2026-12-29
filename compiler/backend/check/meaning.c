@@ -241,6 +241,8 @@ static Term converted(Witness *w, const Inst *i, Term a) {
                  i->at);
   else if (shorter || (was && !is))
     fine = fits(w, a, to, 407, i->at);
+  if (fine)
+    learn_range(w, a, to);
   return fine ? a : 0;
 }
 /* Arguments and results go over as words, one for each value. Loans end with

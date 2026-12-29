@@ -12,6 +12,8 @@
 | `text::equals_ascii_ci(a, b)`, `text::starts_with_ascii_ci(bytes, prefix)` | the same with `A` to `Z` equal to `a` to `z`. No other byte changes |
 | `text::find_byte(bytes, byte, from)` | `Found { index: u64, ok: bool }`, the first such byte at `from` or after it |
 | `text::count_byte(bytes, byte, from)` | the number of occurrences of `byte` at `from` or after it |
+| `text::count_words(bytes, before, from)` | how many words begin at `from` or after it. A word is a run of bytes that are not 9 to 13 or space, and `before` is the byte that stands before `from`, so a text can be counted in pieces |
+| `text::find_pair(bytes, first, second, from)` | `Found`, the first place at `from` or after it with these two bytes in a row |
 | `text::find_bytes(bytes, part, from)` | the same for several bytes. No bytes at all are found at `from`, or at the end if that comes first |
 | `text::contains(bytes, part)` | whether they are there |
 | `text::split_once(bytes, byte)` | `find_byte` from 0. What stands before and after `index` is `bytes[..index]` and `bytes[index + 1..]` |

@@ -1,0 +1,49 @@
+import std::io
+import std::text
+
+struct Scan { lines: u64, rest: u64 }
+
+fn scan(bytes: u8[], word: u8[]) {
+    let mut at = 0
+    let mut lines = 0
+    while at < len(bytes) {
+        let end = text::find_byte(bytes, 10u8, at)
+        if !end.ok { return Scan { lines: lines, rest: at } }
+        if text::contains(bytes[at..end.index], word) { lines = lines + 1 }
+        at = end.index + 1
+    }
+    Scan { lines: lines, rest: at }
+}
+
+fn main() {
+    let word = b"error"
+    let mut buffer = own(u8, 1048576)
+    let mut held = 0
+    let mut total = 0
+    let mut open = true
+    while open {
+        if held == len(buffer) { return 3 }
+        let got = io::read(buffer[held..])
+        if got.status != io::Status::Ok && got.status != io::Status::End { return 1 }
+        let full = held + got.count
+        if got.status == io::Status::End {
+            if text::contains(buffer[..full], word) { total = total + 1 }
+            open = false
+        } else {
+            let s = scan(buffer[..full], word)
+            total = total + s.lines
+            let mut i = 0
+            held = full - s.rest
+            while i < held {
+                buffer[i] = buffer[s.rest + i]
+                i = i + 1
+            }
+        }
+    }
+    let mut line = array(u8, 24)
+    let digits = text::format_u64(total, line[..23])
+    line[digits.count] = 10u8
+    let done = io::write_all(line[..digits.count + 1])
+    if done.status != io::Status::Ok { return 2 }
+    0
+}

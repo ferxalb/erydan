@@ -298,6 +298,8 @@ static void bulk_read_op(Selection *s, const Inst *i, unsigned at) {
   MachineOp op = i->op == FIND_BYTE    ? M_FIND
                  : i->op == COUNT_BYTE ? M_COUNT
                  : i->op == EQUAL_BYTES ? M_EQ
+                 : i->op == COUNT_WORDS ? M_WORDS
+                 : i->op == FIND_PAIR   ? M_PAIR
                                         : M_PREFIX;
   hand_over(s, i);
   one(s, op, reg(RAX));
@@ -387,6 +389,8 @@ bool x64_storage(Selection *s, const Inst *i, unsigned at) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
     bulk_read_op(s, i, at);
     return true;
   case ARRAY:
@@ -532,6 +536,10 @@ uint32_t x64_most(const Selection *s, const Inst *i) {
     return EACH + BULK_EQ_BYTES / 8;
   case PREFIX_BYTES:
     return EACH + BULK_PREFIX_BYTES / 8;
+  case COUNT_WORDS:
+    return EACH + BULK_WORDS_BYTES / 8;
+  case FIND_PAIR:
+    return EACH + BULK_PAIR_BYTES / 8;
   default:
     return EACH;
   }

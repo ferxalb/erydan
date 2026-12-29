@@ -26,7 +26,8 @@ else()
     add_link_options(-fsanitize=address,undefined)
   endif()
 endif()
-add_library(ery STATIC compiler/compile.c compiler/ir/arena.c compiler/ir/graph.c
+# The compiler in C, but for the one part that is written twice.
+add_library(ery_core OBJECT compiler/compile.c compiler/ir/arena.c compiler/ir/graph.c
   compiler/frontend/link.c compiler/frontend/scope.c compiler/frontend/generic.c
   compiler/frontend/lexer.c compiler/frontend/lower.c
   compiler/frontend/expr.c compiler/frontend/access.c compiler/frontend/call.c
@@ -82,6 +83,9 @@ add_library(ery STATIC compiler/compile.c compiler/ir/arena.c compiler/ir/graph.
   compiler/backend/native/x64/bulk.c
   compiler/backend/check/bulk.c
   compiler/backend/native/native.c)
+target_include_directories(ery_core PUBLIC include PRIVATE compiler)
+# With the encoder in C this is the compiler that everything starts from.
+add_library(ery STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form.c)
 target_include_directories(ery PUBLIC include PRIVATE compiler)
 # The standard library is Erydan text that the compiler holds as bytes.
 foreach(name io args fs text net http json netx web core console model site serve)
@@ -91,7 +95,7 @@ foreach(name io args fs text net http json netx web core console model site serv
   string(REGEX REPLACE "(..)" "0x\\1," ${name}_BYTES "${${name}_BYTES}")
 endforeach()
 configure_file(compiler/std/library.c.in ${CMAKE_CURRENT_BINARY_DIR}/library.c @ONLY)
-target_sources(ery PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/library.c)
+target_sources(ery_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/library.c)
 # What of the driver is written in Erydan. The compiler, which is a library here,
 # makes it, so a build starts from a C compiler alone and nothing that `stage`
 # links with depends on what it makes. On a host with native libraries it makes a
@@ -149,11 +153,13 @@ erydan_part(driver/inspect.c inspect)
 erydan_part(driver/command.c command)
 erydan_part(driver/project.c manifest)
 erydan_part(driver/format.c format)
+erydan_part(compiler/backend/native/x64/form_part.c x64_form)
 erydan_part(compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes)
 erydan_part(compiler/backend/wasm/check.c wasm_check wasm_body wasm_read)
 if(parts_target)
   set_property(SOURCE driver/sha256.c driver/archive.c driver/inspect.c driver/command.c
     driver/project.c driver/format.c
+    compiler/backend/native/x64/form_part.c
     compiler/backend/wasm/emit.c compiler/backend/wasm/check.c APPEND PROPERTY
     COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
 endif()
@@ -163,12 +169,20 @@ add_custom_target(made DEPENDS ${parts})
 add_library(ery_wasm STATIC compiler/backend/wasm/lower.c
   compiler/backend/wasm/emit.c compiler/backend/wasm/check.c)
 target_include_directories(ery_wasm PRIVATE compiler)
-target_link_libraries(ery_wasm PUBLIC ery ${wasm_module_object} ${wasm_check_object})
+target_include_directories(ery_wasm PUBLIC include)
+target_link_libraries(ery_wasm PUBLIC ${wasm_module_object} ${wasm_check_object})
 add_dependencies(ery_wasm made)
+# The same compiler as `ery`, with the encoder for x86-64 in Erydan. `stage`, which
+# makes that, has `ery`, so nothing here depends on itself. What links one of the
+# two has no other encoder to fall back to.
+add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form_part.c)
+target_include_directories(ery_self PUBLIC include PRIVATE compiler)
+target_link_libraries(ery_self PUBLIC ${x64_form_object})
+add_dependencies(ery_self made)
 add_executable(erydan driver/main.c driver/act.c driver/command.c driver/inspect.c driver/sha256.c
   driver/identity.c)
 add_dependencies(erydan made)
-target_link_libraries(erydan PRIVATE ery_wasm ery ${revision_object} ${inspect_object}
+target_link_libraries(erydan PRIVATE ery_wasm ery_self ${revision_object} ${inspect_object}
   ${command_object})
 include(cmake/identity.cmake)
 if(UNIX)
@@ -339,6 +353,19 @@ if(BUILD_TESTING)
   target_link_libraries(bulk_test PRIVATE once ery)
   target_include_directories(bulk_test PRIVATE compiler)
   add_test(NAME bulk COMMAND bulk_test)
+  # It includes form_part.c under another name, beside the encoder of `ery`.
+  add_executable(form_test tests/conformance/form.c)
+  target_include_directories(form_test PRIVATE compiler ${made} tooling/erydan)
+  if(parts_target)
+    target_compile_definitions(form_test PRIVATE ERYDAN_NATIVE_PARTS)
+  endif()
+  target_link_libraries(form_test PRIVATE ery ${x64_form_object})
+  add_dependencies(form_test made)
+  add_test(NAME form COMMAND form_test)
+  add_executable(straight_test tests/conformance/straight.c)
+  target_link_libraries(straight_test PRIVATE ery)
+  target_include_directories(straight_test PRIVATE compiler)
+  add_test(NAME straight COMMAND straight_test)
   add_executable(bulk_read_test tests/conformance/bulk_read.c)
   target_link_libraries(bulk_read_test PRIVATE once ery)
   target_include_directories(bulk_read_test PRIVATE compiler)
@@ -907,6 +934,7 @@ if(BUILD_TESTING)
     add_executable(arm_bench benchmarks/arm_bench.c)
     target_link_libraries(arm_bench PRIVATE ery)
     target_include_directories(arm_bench PRIVATE compiler)
+    add_executable(bench_text benchmarks/text.c benchmarks/watch.c)
     add_executable(bench_compare benchmarks/compare.c)
     add_executable(bench_scale benchmarks/scale.c)
     target_link_libraries(bench_scale PRIVATE ery)

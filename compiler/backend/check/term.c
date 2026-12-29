@@ -170,6 +170,21 @@ Term t_extend(Terms *t, Term x, unsigned bytes, bool sign) {
     return 0;
   if (bytes == 1 && !sign && t->node[x].kind == T_BYTE)
     return t->node[x].a;
+  if (bytes == 4 && !sign && t->node[x].kind == T_MUL) {
+    /* (a * 2^s) mod 2^32 equals ((a & (2^(32-s) - 1)) * 2^s) for 1 <= s < 32. */
+    const Node *n = &t->node[x];
+    unsigned s = power(t, n->b);
+    Term a = n->a, factor = n->b;
+    if (!s) {
+      s = power(t, n->a);
+      a = n->b;
+      factor = n->a;
+    }
+    if (s && s < 32) {
+      Term low = t_make(t, T_AND, a, t_constant(t, (UINT64_C(1) << (32 - s)) - 1));
+      return t_make(t, T_MUL, low, factor);
+    }
+  }
   return intern(t, (sign ? T_EXTEND : T_ZERO) + bytes, x, 0, 0);
 }
 Term t_not(Terms *t, Term c) {

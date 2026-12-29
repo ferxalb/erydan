@@ -41,8 +41,8 @@ endforeach()
 set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Release)
-set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read turned)
-set(code bulk bulk_read turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
+set(code bulk bulk_read form straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served std_edges streams access network http network_programs streams_programs access_programs)
 set(netx netx)
@@ -56,7 +56,7 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test turned_test spared_test image_test http_test network_client netx_test
+  library_test dylib_test bulk_test bulk_read_test form_test straight_test turned_test spared_test image_test http_test network_client netx_test
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline) # they take a second or two
 list(APPEND targets macho_test darwin_test arm64_test inline_test)
@@ -932,6 +932,30 @@ plant(${f} "          .at = i->at, .op = CONSTANT" "          .op = CONSTANT")
 set(f compiler/backend/check/term.c)
 plant(${f} "holds(t, a, 1) ? b : a" "holds(t, a, 1) ? a : b")
 plant(${f} "UINT64_C(1) << t->node[b].value" "UINT64_C(2) << t->node[b].value")
+# Words, two bytes in a row, and both sides of && and || in one block.
+set(f compiler/backend/check/bulk.c)
+plant(${f} ": i->op == COUNT_WORDS ? E_WORDS" ": i->op == COUNT_WORDS ? E_COUNT")
+plant(${f} "(i->op == FIND_PAIR ? U16 : U8)" "U8")
+set(f compiler/backend/native/x64/bulk.c)
+plant(${f} "0x3c, 0x05,                               /* cmpb $0x5, %al */" "0x3c, 0x04,                               /* cmpb $0x4, %al */")
+set(f compiler/backend/check/facts.c)
+plant(${f} "  order(w, value, 0, t_constant(&w->terms, type_mask(type)));" "  order(w, value, 0, t_constant(&w->terms, type_mask(type) - 1));")
+set(f compiler/backend/check/term.c)
+plant(${f} "(UINT64_C(1) << (32 - s)) - 1" "(UINT64_C(1) << (31 - s)) - 1")
+set(f compiler/ir/rules.c)
+plant(${f} "(i->type == BOOL && (i->op == BAND || i->op == BOR))" "i->type == BOOL")
+set(f compiler/frontend/expr.c)
+plant(${f} "if (!harmless(r, &r->ins[k]))" "if (false && !harmless(r, &r->ins[k]))")
+plant(${f} "i.arg[a] -= i.arg[a] > kept;" "i.arg[a] -= 0;")
+plant(${f} "  numerals_moved(&p->types, kept);
+" "")
+plant(${f} "if (p->deciding || " "if (")
+set(f compiler/frontend/apart.c)
+plant(${f} " ||
+        ((i->op == BAND || i->op == BOR) && i->type == BOOL))" ")")
+# The encoder in Erydan, which `form` holds against the one in C.
+set(f compiler/backend/native/x64/form.c)
+plant(${f} "(prefix & WIDE) | (field >> 3) << 2" "(prefix & WIDE) | (field >> 3) << 1")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_wasm.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_arm64.cmake")
 # The file that the linker of macOS makes, which only that host has.

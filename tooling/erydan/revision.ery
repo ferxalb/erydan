@@ -5,13 +5,7 @@ pub fn digest_start(state: mut u32[]) { sha256::keep(sha256::start(), state) }
 pub fn digest_blocks(state: mut u32[], bytes: u8[]) {
     let mut k = array(u32, 64)
     sha256::constants(k)
-    let mut s = sha256::resume(state)
-    let mut at = 0
-    while at < len(bytes) {
-        s = sha256::block(s, bytes[at..at + 64], k)
-        at = at + 64
-    }
-    sha256::keep(s, state)
+    sha256::keep(sha256::blocks(sha256::resume(state), bytes, k), state)
 }
 
 pub fn digest_end(state: u32[], tail: u8[], total: u64, out: mut u8[]) {

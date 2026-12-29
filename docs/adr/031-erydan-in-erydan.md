@@ -26,6 +26,15 @@ On x86_64 Linux and macOS `stage` makes of each part an object with `emit_librar
 
 The meaning of a command line (command.ery) is a part too, and the [WebAssembly backend](032-portable-modules.md) is the first of the compiler, as a library that `stage` does not link. The C that command.ery took the place of is the reference of its suite, and nowhere else.
 
+## Extension in 0.0.1: a part of the native backend
+
+The encoder of x86-64 instructions is the first part of what `stage` itself is linked with. It exists twice: native/x64/form.c, and tooling/erydan/x64_form.ery behind native/x64/form_part.c, with one function as their interface.
+
+* The library `ery` has the one in C, and `stage` links it. `stage` makes the one in Erydan, and the library `ery_self`, which only the driver links, has that. All other sources are the same objects, so the graph has no cycle and starts from a C compiler.
+* Which one a program has is decided when it is linked. Nothing chooses while it runs, and there is no way back to C if the one in Erydan refuses: the build of the program then fails.
+* The C stays as the reference. The suite `form` requires equal bytes and lengths for every operation, register and form of an address, and has the decoder of the witness read them back. The witness checks what either wrote, as before.
+* Jumps, links and the fixed sequences of many instructions stay in C, in native/x64/encode.c.
+
 ## Consequences
 
 * What `stage` is linked with cannot itself be in Erydan this way: the frontend, the validator and the C backend. For them another start is needed, and this decision makes none. The driver, and the native backend if it becomes a library of its own, can follow.

@@ -145,7 +145,7 @@ static const Kept kept[] = {
     {2, 0, 2, 1,
      "fn go(k:u64)->u64{let a=[1,2,3,4] let mut t=0 let mut i=0 while "
      "i<4{t=t+a[i] i=i+2} t+k%2}"},
-    {1, 0, 3, 1,
+    {2, 0, 2, 1,
      "fn go(k:u64)->u64{let a=[1,2,3,4] let mut t=0 let mut i=0 while i<4{if "
      "i==2{i=i+k%5} t=t+a[i] i=i+1} t}"},
     {0, 0, 3, 0,
@@ -155,12 +155,25 @@ static const Kept kept[] = {
      "fn go(k:u64)->u64{let mut i=0u8 let n=cast(u8,k) while i<n{i=i+100u8} "
      "cast(u64,i)}"},
     /* Overflow that a comparison excludes, and one that it does not. */
-    {1, 0, 1, 0,
+    {2, 0, 0, 0,
      "fn go(k:u64)->u64{let x=cast(u8,k) if x<200u8{return cast(u64,x+56u8)} "
      "cast(u64,x-200u8)}"},
-    {0, 0, 2, 0,
+    {1, 0, 1, 0,
      "fn go(k:u64)->u64{let x=cast(u8,k) if x<=200u8{return cast(u64,x+56u8)} "
      "cast(u64,x-201u8)}"},
+    /* Narrow unsigned values loaded from storage or cast are bounded by their
+       type width: a 256-entry lookup table needs no bounds check. */
+    {1, 0, 0, 2,
+     "fn go(k:u64)->u64{let b=[cast(u8,k&255)] let t=array(u8,256) "
+     "cast(u64,t[cast(u64,b[0])])}"},
+    {0, 0, 1, 2,
+     "fn go(k:u64)->u64{let b=[cast(u8,k&255)] let t=array(u8,255) "
+     "cast(u64,t[cast(u64,b[0])])}"},
+    /* Sequential loop preserves the exit lower bound for the next loop. */
+    {4, 0, 1, 1,
+     "fn go(k:u64)->u64{let a=array(u8,16) let mut i=0 while i<4{i=i+1} "
+     "let mut s=0 while i<16{s=wrapping_add(s,cast(u64,a[i-4])) i=i+1} "
+     "s+(k&0)}"},
     {1, 0, 1, 0, "fn go(k:u64)->u64{let x=k%1000 x*x+x}"},
     {2, 0, 0, 0, "fn go(k:u64)->u64{if k<10{return 10-k} k-10}"},
     {0, 0, 0, 0,

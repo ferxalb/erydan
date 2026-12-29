@@ -38,6 +38,8 @@ typedef enum {
   A_COUNT,
   A_EQ,
   A_PREFIX,
+  A_WORDS,
+  A_PAIR,
   A_JUMP,
   A_BRANCH, /* if cc holds */
   A_CALL,

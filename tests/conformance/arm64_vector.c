@@ -54,11 +54,40 @@ bool arm64_vector(uint32_t w, uint64_t x[32], unsigned char v[32][16]) {
   default:
     break;
   }
+  if ((w & 0xfff8fc00) == 0x4f00e400) { /* movi v.16b, #0 to #255 */
+    memset(v[d], (int)((w >> 11 & 224) | (w >> 5 & 31)), 16);
+    return true;
+  }
+  if ((w & 0xffe0fc00) == 0x0e003c00 && (w >> 16 & 1)) { /* umov w, v.b[] */
+    if (d != 31)
+      x[d] = a[w >> 17 & 15];
+    return true;
+  }
+  if ((w & 0xffe08400) == 0x6e000000) { /* ext v.16b, from #0 to #15 on */
+    for (unsigned k = 0, at = w >> 11 & 15; k < 16; k++, at++)
+      v[d][k] = at < 16 ? a[at] : b[at - 16];
+    return true;
+  }
   if ((w & 0xffffffe0) == 0x6f00e400) { /* movi v.2d, #0 */
     memset(v[d], 0, 16);
     return true;
   }
   const uint32_t three = w & 0xffe0fc00;
+  switch (three) {
+  case 0x4e201c00: /* and, bic, orr and umin, v.16b */
+  case 0x4e601c00:
+  case 0x4ea01c00:
+  case 0x6e206c00:
+    for (unsigned k = 0; k < 16; k++)
+      v[d][k] = (unsigned char)(three == 0x4e201c00   ? a[k] & b[k]
+                                : three == 0x4e601c00 ? a[k] & ~b[k]
+                                : three == 0x4ea01c00 ? a[k] | b[k]
+                                : a[k] < b[k]         ? a[k]
+                                                      : b[k]);
+    return true;
+  default:
+    break;
+  }
   if (three != 0x6e208c00 && three != 0x6e208400)
     return false;
   for (unsigned k = 0; k < 16; k++) /* cmeq and sub, v.16b */

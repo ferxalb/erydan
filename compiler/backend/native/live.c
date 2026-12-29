@@ -202,28 +202,40 @@ static unsigned rotation(const Work *w, const Block *b, unsigned k, uint32_t *x,
   const Inst *i = &w->p->ins[k];
   if (i->op != BOR || i->type != U32)
     return 0;
-  const bool turned = w->p->ins[i->arg[0]].op == SHL;
+  const bool turned =
+      w->p->ins[i->arg[0]].op == SHL || w->p->ins[i->arg[0]].op == WMUL;
   const unsigned right = i->arg[turned], left = i->arg[!turned];
   if (right < b->first || left < b->first)
     return 0;
   const Inst *low = &w->p->ins[right], *high = &w->p->ins[left];
   uint64_t r, l, mask;
-  if (low->op != SHR || high->op != SHL || !leaves(w, left, OMIT_SECOND) ||
-      high->arg[0] < b->first || w->p->ins[high->arg[0]].op != BAND ||
-      !constant_value(w, low->arg[1], &r) || !r || r > 31 ||
-      !constant_value(w, high->arg[1], &l) || l != 32 - r)
+  if (low->op != SHR || !constant_value(w, low->arg[1], &r) || !r || r > 31)
     return 0;
-  const Inst *cut = &w->p->ins[high->arg[0]];
-  const bool other = constant_value(w, cut->arg[0], &mask);
-  if ((!other && !constant_value(w, cut->arg[1], &mask)) ||
-      mask != (UINT64_C(1) << r) - 1)
-    return 0;
+  const Inst *cut = high;
+  bool other = false;
+  if (high->op == WMUL) {
+    other = constant_value(w, high->arg[0], &mask);
+    if ((!other && !constant_value(w, high->arg[1], &mask)) ||
+        mask != UINT64_C(1) << (32 - r))
+      return 0;
+  } else {
+    if (high->op != SHL || !leaves(w, left, OMIT_SECOND) ||
+        high->arg[0] < b->first || w->p->ins[high->arg[0]].op != BAND ||
+        !constant_value(w, high->arg[1], &l) || l != 32 - r)
+      return 0;
+    cut = &w->p->ins[high->arg[0]];
+    other = constant_value(w, cut->arg[0], &mask);
+    if ((!other && !constant_value(w, cut->arg[1], &mask)) ||
+        mask != (UINT64_C(1) << r) - 1)
+      return 0;
+  }
   *x = value_of(w, low->arg[0]);
   *also = value_of(w, cut->arg[other]);
   *x = w->role[*x] == ROLE_ALIAS ? w->same[*x] : *x;
   *also = w->role[*also] == ROLE_ALIAS ? w->same[*also] : *also;
   const uint32_t part[] = {value_of(w, right), value_of(w, left),
-                           value_of(w, high->arg[0])};
+                           high->op == SHL ? value_of(w, high->arg[0])
+                                           : value_of(w, left)};
   for (unsigned n = 0; n < 3; n++)
     if (w->role[part[n]] != ROLE_PLACE || w->uses[part[n]] != 1 ||
         w->last[part[n]] == NOWHERE)
@@ -248,12 +260,13 @@ static void rotate_block(Work *w, const Block *b) {
     const Inst *i = &w->p->ins[k];
     for (unsigned n = 0; n < 2; n++) {
       const Inst *part = &w->p->ins[i->arg[n]];
-      uint32_t v[] = {value_of(w, i->arg[n]), part->op == SHL
-                                                  ? value_of(w, part->arg[0])
-                                                  : value_of(w, i->arg[n])};
-      for (unsigned j = 0; j < 2; j++) {
-        w->role[v[j]] = ROLE_TURNED;
-        w->same[v[j]] = x;
+      const uint32_t v = value_of(w, i->arg[n]);
+      w->role[v] = ROLE_TURNED;
+      w->same[v] = x;
+      if (part->op == SHL) {
+        const uint32_t cut = value_of(w, part->arg[0]);
+        w->role[cut] = ROLE_TURNED;
+        w->same[cut] = x;
       }
     }
     if (w->last[x] != NOWHERE && w->home[x] == w->home[value_of(w, k)])

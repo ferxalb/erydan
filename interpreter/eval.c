@@ -58,6 +58,9 @@ static void reclaim(Machine *m) {
       discard(m, &m->part[k]);
 }
 /* Region and storage-creating instructions, which are not on the hot path. */
+static bool parts_words(unsigned char c) {
+  return c == 32 || (c >= 9 && c <= 13);
+}
 static bool storage(Machine *m, const Inst *i, unsigned j) {
   switch (i->op) {
   case REGION_ENTER:
@@ -153,6 +156,37 @@ static bool storage(Machine *m, const Inst *i, unsigned j) {
     for (uint64_t k = 0; k < rem; k++)
       count += base[k] == target;
     m->v[j] = count;
+    return true;
+  }
+  case COUNT_WORDS: {
+    const Ref src = m->r[i->arg[0]];
+    const uint64_t from = m->v[i->arg[2]];
+    uint64_t count = 0;
+    if (from < src.n) {
+      const uint64_t rem = src.n - from;
+      if (!spend(m, rem / 8 + (rem % 8 != 0), i->at))
+        return false;
+      const unsigned char *cell = src.cells;
+      unsigned char before = (unsigned char)m->v[i->arg[1]];
+      for (uint64_t k = from; k < src.n; before = cell[k++])
+        count += parts_words(before) && !parts_words(cell[k]);
+    }
+    m->v[j] = count;
+    return true;
+  }
+  case FIND_PAIR: {
+    const Ref src = m->r[i->arg[0]];
+    const uint64_t from = m->v[i->arg[2]], pair = m->v[i->arg[1]];
+    const unsigned char *cell = src.cells;
+    uint64_t at = from;
+    while (at < src.n && src.n - at > 1 &&
+           (cell[at] | (uint64_t)cell[at + 1] << 8) != pair)
+      at++;
+    const bool found = at < src.n && src.n - at > 1;
+    const uint64_t scanned = from < src.n ? at - from + 1 : 0;
+    if (!spend(m, scanned / 8 + (scanned % 8 != 0), i->at))
+      return false;
+    m->v[j] = found ? at : src.n;
     return true;
   }
   case EQUAL_BYTES:

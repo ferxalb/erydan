@@ -311,6 +311,12 @@ void learn(Witness *w, unsigned op, Term r, Term a, Term b) {
     break;
   }
 }
+void learn_range(Witness *w, Term value, unsigned type) {
+  if (!w->learns || !is_integer(type) || is_signed(type) ||
+      type_bytes(type) >= 8)
+    return;
+  order(w, value, 0, t_constant(&w->terms, type_mask(type)));
+}
 /* Elements whose value is known. A write may reach every one that is not shown
    to lie elsewhere. */
 void forget_elements(Witness *w) { w->nelements = 0; }

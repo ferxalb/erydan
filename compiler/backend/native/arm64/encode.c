@@ -507,6 +507,14 @@ static void encode(Out *b, const Selection *s, uint32_t k, unsigned n,
     for (unsigned j = 0; j < ARM64_PREFIX; j++)
       word(b, arm64_prefix[j]);
     return;
+  case M_WORDS:
+    for (unsigned j = 0; j < ARM64_WORDS; j++)
+      word(b, arm64_words[j]);
+    return;
+  case M_PAIR:
+    for (unsigned j = 0; j < ARM64_PAIR; j++)
+      word(b, arm64_pair[j]);
+    return;
   case M_CALL:
     word(b, ARM64_CALL);
     /* A function that is linked gives its result where C has it. */

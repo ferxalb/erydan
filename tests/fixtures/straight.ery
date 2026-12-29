@@ -1,0 +1,49 @@
+import std::text
+
+fn blank(c: u8) { c == 32 || (c >= 9 && c <= 13) }
+
+fn odd(a: u64, b: u64, c: bool) { (a == 3 || b > 7 && c) && !(a < b) }
+
+fn guarded(x: u64[], i: u64, v: u64) { i < len(x) && x[i] == v || v == 9 }
+
+fn words(bytes: u8[], before: u8) {
+    let mut n = 0
+    let mut last = blank(before)
+    let mut i = 0
+    while i < len(bytes) {
+        let now = blank(bytes[i])
+        if last && !now { n = n + 1 }
+        last = now
+        i = i + 1
+    }
+    n
+}
+
+fn main() {
+    let mut n = 0
+    let mut a = 0
+    let mut c = 0
+    while c < 256 {
+        if blank(cast(u8, c)) { n = n + 1 }
+        c = c + 1
+    }
+    while a < 12 {
+        let mut b = 0
+        while b < 12 {
+            if odd(a, b, true) { n = n + 10 }
+            if odd(a, b, false) { n = n + 1000 }
+            b = b + 1
+        }
+        a = a + 1
+    }
+    let x = [4, 9, 2]
+    if guarded(x, 2, 2) && !guarded(x, 3, 2) && guarded(x, 100, 9) { n = n + 100000 }
+    let line = b"one\ttwo  three\x0b\x0cfour\x08five "
+    let mut at = 0
+    while at <= len(line) {
+        if words(line[at..], 32u8) != text::count_words(line[at..], 32u8, 0) { return 1 }
+        if words(line[at..], 'x') != text::count_words(line[at..], 'x', 0) { return 2 }
+        at = at + 1
+    }
+    n + 1000000 * text::count_words(line, 32u8, 0)
+}

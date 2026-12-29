@@ -40,7 +40,7 @@ Selection *selection_open(Work *w, bool arm64) {
   traps *= TRAPS_EACH;
   labels += traps + 2;
   /* Bytes of an operation: one instruction, or as many as arm64 needs. */
-  const size_t longest = arm64 ? 64 : 15;
+  const size_t longest = arm64 ? 64 : FORM_BYTES;
   size_t head = (sizeof(Selection) + 15) & ~(size_t)15;
   unsigned char *at =
       malloc(head + code * sizeof(Machine) + traps * sizeof(struct TrapSite) +

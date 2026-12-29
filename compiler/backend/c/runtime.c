@@ -236,6 +236,30 @@ void bulk_read_helpers(FILE *out, unsigned wanted) {
         "return !bn||memcmp(a,b,(size_t)bn)==0;\n"
         "}\n",
         out);
+  if (wanted >> (COUNT_WORDS - FIND_BYTE) & 1)
+    fputs("static uint64_t ery_count_words(const void *p,uint64_t n,uint64_t "
+          "t,uint64_t from){\n"
+          "const unsigned char *b=(const unsigned char *)p;\n"
+          "uint64_t count=0,k=from;\n"
+          "unsigned blank=(t==32u)|(t-9u<5u),next;\n"
+          "loop:if(k<n){next=(b[k]==32u)|((unsigned)b[k]-9u<5u);"
+          "count+=blank&(next^1u);blank=next;k++;goto loop;}\n"
+          "return count;\n"
+          "}\n",
+          out);
+  if (wanted >> (FIND_PAIR - FIND_BYTE) & 1)
+    fputs("static uint64_t ery_find_pair(const void *p,uint64_t n,uint64_t "
+          "t,uint64_t from){\n"
+          "const unsigned char *b=(const unsigned char *)p,*hit;\n"
+          "loop:if(from>=n||n-from<2)return n;\n"
+          "hit=(const unsigned char *)memchr(b+from,(int)(t&255u),"
+          "(size_t)(n-from-1));\n"
+          "if(!hit)return n;\n"
+          "from=(uint64_t)(hit-b);\n"
+          "if(b[from+1]==t>>8)return from;\n"
+          "from++;goto loop;\n"
+          "}\n",
+          out);
 }
 /* One transfer each, as compiler/ir/internal.h states it. An interrupted call
    is repeated, and no error number goes further than this. */

@@ -15,13 +15,17 @@ enum {
   ARM64_FIND = 32,
   ARM64_COUNT = 29,
   ARM64_EQ = 28,
-  ARM64_PREFIX = 28
+  ARM64_PREFIX = 28,
+  ARM64_WORDS = 54,
+  ARM64_PAIR = 45
 };
 extern const uint32_t arm64_bulk[ARM64_BULK];
 extern const uint32_t arm64_find[ARM64_FIND];
 extern const uint32_t arm64_count[ARM64_COUNT];
 extern const uint32_t arm64_eq[ARM64_EQ];
 extern const uint32_t arm64_prefix[ARM64_PREFIX];
+extern const uint32_t arm64_words[ARM64_WORDS];
+extern const uint32_t arm64_pair[ARM64_PAIR];
 /* A call of the system, by where it is in its part. */
 typedef struct {
   uint16_t at;

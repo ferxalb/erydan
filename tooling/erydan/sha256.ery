@@ -36,53 +36,116 @@ fn sum(a: u32, b: u32) {
     wrapping_add(a, b)
 }
 
-pub fn block(s: State, bytes: u8[], k: u32[]) {
+pub fn blocks(s: State, bytes: u8[], k: u32[]) {
     let mut w = array(u32, 64)
-    let mut i = 0
-    while i < 16 {
-        let p = bytes[4 * i..4 * i + 4]
-        w[i] = (cast(u32, p[0]) << 24) | (cast(u32, p[1]) << 16) | (cast(u32, p[2]) << 8) | cast(u32, p[3])
-        i = i + 1
+    let mut t = array(u32, 64)
+    let add = k[0..64]
+    let mut state = s
+    let mut from = 0
+    while from < len(bytes) {
+        let part = bytes[from..from + 64]
+        let mut i = 0
+        let mut at = 0
+        while at <= 60 {
+            let x = (cast(u32, part[at]) << 24) | (cast(u32, part[at + 1]) << 16) | (cast(u32, part[at + 2]) << 8) | cast(u32, part[at + 3])
+            w[i] = x
+            t[i] = sum(x, add[i])
+            i = i + 1
+            at = at + 4
+        }
+        i = 0
+        while i < 48 {
+            let x = w[i + 1]
+            let y = w[i + 14]
+            let near = turned(x, 7) ^ turned(x, 18) ^ (x >> 3)
+            let far = turned(y, 17) ^ turned(y, 19) ^ (y >> 10)
+            let z = sum(sum(sum(w[i], near), w[i + 9]), far)
+            w[i + 16] = z
+            t[i + 16] = sum(z, add[i + 16])
+            i = i + 1
+        }
+        let mut a = state.a
+        let mut b = state.b
+        let mut c = state.c
+        let mut d = state.d
+        let mut e = state.e
+        let mut f = state.f
+        let mut g = state.g
+        let mut h = state.h
+        i = 0
+        let mut both = b ^ c
+        let mut other = 0u32
+        while i <= 56 {
+            h = sum(h, t[i])
+            h = sum(h, ((f ^ g) & e) ^ g)
+            h = sum(h, turned(turned(turned(e, 14) ^ e, 5) ^ e, 6))
+            d = sum(d, h)
+            other = a ^ b
+            h = sum(h, (both & other) ^ b)
+            h = sum(h, turned(turned(turned(a, 9) ^ a, 11) ^ a, 2))
+            g = sum(g, t[i + 1])
+            g = sum(g, ((e ^ f) & d) ^ f)
+            g = sum(g, turned(turned(turned(d, 14) ^ d, 5) ^ d, 6))
+            c = sum(c, g)
+            both = h ^ a
+            g = sum(g, (other & both) ^ a)
+            g = sum(g, turned(turned(turned(h, 9) ^ h, 11) ^ h, 2))
+            f = sum(f, t[i + 2])
+            f = sum(f, ((d ^ e) & c) ^ e)
+            f = sum(f, turned(turned(turned(c, 14) ^ c, 5) ^ c, 6))
+            b = sum(b, f)
+            other = g ^ h
+            f = sum(f, (both & other) ^ h)
+            f = sum(f, turned(turned(turned(g, 9) ^ g, 11) ^ g, 2))
+            e = sum(e, t[i + 3])
+            e = sum(e, ((c ^ d) & b) ^ d)
+            e = sum(e, turned(turned(turned(b, 14) ^ b, 5) ^ b, 6))
+            a = sum(a, e)
+            both = f ^ g
+            e = sum(e, (other & both) ^ g)
+            e = sum(e, turned(turned(turned(f, 9) ^ f, 11) ^ f, 2))
+            d = sum(d, t[i + 4])
+            d = sum(d, ((b ^ c) & a) ^ c)
+            d = sum(d, turned(turned(turned(a, 14) ^ a, 5) ^ a, 6))
+            h = sum(h, d)
+            other = e ^ f
+            d = sum(d, (both & other) ^ f)
+            d = sum(d, turned(turned(turned(e, 9) ^ e, 11) ^ e, 2))
+            c = sum(c, t[i + 5])
+            c = sum(c, ((a ^ b) & h) ^ b)
+            c = sum(c, turned(turned(turned(h, 14) ^ h, 5) ^ h, 6))
+            g = sum(g, c)
+            both = d ^ e
+            c = sum(c, (other & both) ^ e)
+            c = sum(c, turned(turned(turned(d, 9) ^ d, 11) ^ d, 2))
+            b = sum(b, t[i + 6])
+            b = sum(b, ((h ^ a) & g) ^ a)
+            b = sum(b, turned(turned(turned(g, 14) ^ g, 5) ^ g, 6))
+            f = sum(f, b)
+            other = c ^ d
+            b = sum(b, (both & other) ^ d)
+            b = sum(b, turned(turned(turned(c, 9) ^ c, 11) ^ c, 2))
+            a = sum(a, t[i + 7])
+            a = sum(a, ((g ^ h) & f) ^ h)
+            a = sum(a, turned(turned(turned(f, 14) ^ f, 5) ^ f, 6))
+            e = sum(e, a)
+            both = b ^ c
+            a = sum(a, (other & both) ^ c)
+            a = sum(a, turned(turned(turned(b, 9) ^ b, 11) ^ b, 2))
+            i = i + 8
+        }
+        state = State {
+            a: sum(state.a, a), b: sum(state.b, b), c: sum(state.c, c), d: sum(state.d, d),
+            e: sum(state.e, e), f: sum(state.f, f), g: sum(state.g, g), h: sum(state.h, h)
+        }
+        from = from + 64
     }
-    while i < 64 {
-        let x = w[i - 15]
-        let y = w[i - 2]
-        let near = turned(x, 7) ^ turned(x, 18) ^ (x >> 3)
-        let far = turned(y, 17) ^ turned(y, 19) ^ (y >> 10)
-        w[i] = sum(sum(w[i - 16], near), sum(w[i - 7], far))
-        i = i + 1
-    }
-    let mut a = s.a
-    let mut b = s.b
-    let mut c = s.c
-    let mut d = s.d
-    let mut e = s.e
-    let mut f = s.f
-    let mut g = s.g
-    let mut h = s.h
-    i = 0
-    while i < 64 {
-        let mixed = turned(e, 6) ^ turned(e, 11) ^ turned(e, 25)
-        let first = sum(sum(h, mixed), sum((e & f) ^ (~e & g), sum(k[i], w[i])))
-        let second = sum(turned(a, 2) ^ turned(a, 13) ^ turned(a, 22), (a & b) ^ (a & c) ^ (b & c))
-        h = g
-        g = f
-        f = e
-        e = sum(d, first)
-        d = c
-        c = b
-        b = a
-        a = sum(first, second)
-        i = i + 1
-    }
-    State {
-        a: sum(s.a, a), b: sum(s.b, b), c: sum(s.c, c), d: sum(s.d, d),
-        e: sum(s.e, e), f: sum(s.f, f), g: sum(s.g, g), h: sum(s.h, h)
-    }
+    state
 }
 
 pub fn finish(s: State, buffer: mut u8[], total: u64, k: u32[]) {
     let mut rest = total % 64
+    let add = k[0..64]
     let mut state = s
     buffer[rest] = 0x80
     rest = rest + 1
@@ -91,7 +154,7 @@ pub fn finish(s: State, buffer: mut u8[], total: u64, k: u32[]) {
             buffer[rest] = 0
             rest = rest + 1
         }
-        state = block(state, buffer, k)
+        state = blocks(state, buffer, k)
         rest = 0
     }
     while rest < 56 {
@@ -103,7 +166,7 @@ pub fn finish(s: State, buffer: mut u8[], total: u64, k: u32[]) {
         buffer[rest] = cast(u8, (bits >> (8 * (63 - rest))) & 255)
         rest = rest + 1
     }
-    block(state, buffer, k)
+    blocks(state, buffer, k)
 }
 
 pub fn hex(word: u32, out: mut u8[]) {

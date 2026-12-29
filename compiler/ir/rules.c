@@ -193,9 +193,9 @@ static bool bulk_read(const IR *p, const Function *f, unsigned at,
                       const Inst *i) {
   if (i->elem || i->target)
     return false;
-  if (i->op == FIND_BYTE || i->op == COUNT_BYTE)
+  if (i->op != EQUAL_BYTES && i->op != PREFIX_BYTES)
     return i->n == 3 && i->type == U64 && bytes(p, f, at, i->arg[0], false) &&
-           reg(p, f, i->arg[1], U8) && reg(p, f, i->arg[2], U64);
+           reg(p, f, i->arg[1], i->op == FIND_PAIR ? U16 : U8) && reg(p, f, i->arg[2], U64);
   return i->n == 2 && i->type == BOOL && bytes(p, f, at, i->arg[0], false) &&
          bytes(p, f, at, i->arg[1], false);
 }
@@ -275,6 +275,8 @@ static bool memory(const IR *p, const Layout *l, const Function *f, unsigned at,
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
     return bulk_read(p, f, at, i);
   case NETX_BIND:
   case NETX_CONNECT:
@@ -370,7 +372,8 @@ static inline bool instruction(const IR *p, const Layout *l, const Function *f,
   case BAND:
   case BOR:
   case BXOR:
-    if (i->elem || !is_integer(i->type))
+    if (i->elem || !(is_integer(i->type) ||
+                     (i->type == BOOL && (i->op == BAND || i->op == BOR))))
       return false;
     break;
   case SHL:

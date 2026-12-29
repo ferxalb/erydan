@@ -185,3 +185,110 @@ const uint32_t arm64_prefix[ARM64_PREFIX] = {
     0x14000002, /* 68: b 0x70 */
     0xd2800028, /* 6c: mov x8, #0x1 */
 };
+/* What begins a word is no blank and has one before it: `ext` puts the answers
+   of 16 bytes one place up, behind the last one before them. Each round adds at
+   most 1 to a byte of v2. */
+const uint32_t arm64_words[ARM64_WORDS] = {
+    0xd2800008, /* 0: mov x8, #0x0 */
+    0xeb01007f, /* 4: cmp x3, x1 */
+    0x54000682, /* 8: b.hs 0xd8 */
+    0x12001c42, /* c: and w2, w2, #0xff */
+    0x52800406, /* 10: mov w6, #0x20 */
+    0x51002445, /* 14: sub w5, w2, #0x9 */
+    0x710014bf, /* 18: cmp w5, #0x5 */
+    0x7a462044, /* 1c: ccmp w2, w6, #0x4, hs */
+    0x1a9f17e2, /* 20: cset w2, eq */
+    0x8b030007, /* 24: add x7, x0, x3 */
+    0xcb030021, /* 28: sub x1, x1, x3 */
+    0x92400c29, /* 2c: and x9, x1, #0xf */
+    0xd344fc25, /* 30: lsr x5, x1, #4 */
+    0xb40003a5, /* 34: cbz x5, 0xa8 */
+    0x4f01e404, /* 38: movi.16b v4, #0x20 */
+    0x4f00e525, /* 3c: movi.16b v5, #0x9 */
+    0x4f00e486, /* 40: movi.16b v6, #0x4 */
+    0x4b0203e6, /* 44: neg w6, w2 */
+    0x4e010cc3, /* 48: dup.16b v3, w6 */
+    0x52801fe6, /* 4c: mov w6, #0xff */
+    0xeb0600bf, /* 50: cmp x5, x6 */
+    0x9a8630a6, /* 54: csel x6, x5, x6, lo */
+    0xcb0600a5, /* 58: sub x5, x5, x6 */
+    0x6f00e402, /* 5c: movi.2d v2, #0000000000000000 */
+    0x3cc104e0, /* 60: ldr q0, [x7], #0x10 */
+    0x6e248c01, /* 64: cmeq.16b v1, v0, v4 */
+    0x6e258400, /* 68: sub.16b v0, v0, v5 */
+    0x6e266c07, /* 6c: umin.16b v7, v0, v6 */
+    0x6e278c00, /* 70: cmeq.16b v0, v0, v7 */
+    0x4ea11c00, /* 74: orr.16b v0, v0, v1 */
+    0x6e007861, /* 78: ext.16b v1, v3, v0, #0xf */
+    0x4ea01c03, /* 7c: mov.16b v3, v0 */
+    0x4e601c20, /* 80: bic.16b v0, v1, v0 */
+    0x6e208442, /* 84: sub.16b v2, v2, v0 */
+    0xf10004c6, /* 88: subs x6, x6, #0x1 */
+    0x54fffea1, /* 8c: b.ne 0x60 */
+    0x6e303842, /* 90: uaddlv.16b h2, v2 */
+    0x1e260046, /* 94: fmov w6, s2 */
+    0x8b060108, /* 98: add x8, x8, x6 */
+    0xb5fffd85, /* 9c: cbnz x5, 0x4c */
+    0x0e1f3c62, /* a0: umov.b w2, v3[15] */
+    0x12000042, /* a4: and w2, w2, #0x1 */
+    0x52800401, /* a8: mov w1, #0x20 */
+    0xb4000169, /* ac: cbz x9, 0xd8 */
+    0x384014e5, /* b0: ldrb w5, [x7], #0x1 */
+    0x510024a6, /* b4: sub w6, w5, #0x9 */
+    0x710014df, /* b8: cmp w6, #0x5 */
+    0x7a4120a4, /* bc: ccmp w5, w1, #0x4, hs */
+    0x1a9f17e6, /* c0: cset w6, eq */
+    0x0a260045, /* c4: bic w5, w2, w6 */
+    0x8b050108, /* c8: add x8, x8, x5 */
+    0x2a0603e2, /* cc: mov w2, w6 */
+    0xd1000529, /* d0: sub x9, x9, #0x1 */
+    0x17fffff6, /* d4: b 0xac */
+};
+/* Two loads that lie one apart, so that each place has both of its bytes. */
+const uint32_t arm64_pair[ARM64_PAIR] = {
+    0xaa0103e8, /* 0: mov x8, x1 */
+    0xeb01007f, /* 4: cmp x3, x1 */
+    0x54000562, /* 8: b.hs 0xb4 */
+    0xd1000421, /* c: sub x1, x1, #0x1 */
+    0xeb01007f, /* 10: cmp x3, x1 */
+    0x54000502, /* 14: b.hs 0xb4 */
+    0x53083c45, /* 18: ubfx w5, w2, #8, #8 */
+    0x12001c42, /* 1c: and w2, w2, #0xff */
+    0x91000407, /* 20: add x7, x0, #0x1 */
+    0xcb030026, /* 24: sub x6, x1, x3 */
+    0xf10040df, /* 28: cmp x6, #0x10 */
+    0x540002e3, /* 2c: b.lo 0x88 */
+    0x4e010c41, /* 30: dup.16b v1, w2 */
+    0x4e010ca2, /* 34: dup.16b v2, w5 */
+    0xd1004029, /* 38: sub x9, x1, #0x10 */
+    0x3ce36800, /* 3c: ldr q0, [x0, x3] */
+    0x3ce368e3, /* 40: ldr q3, [x7, x3] */
+    0x6e218c00, /* 44: cmeq.16b v0, v0, v1 */
+    0x6e228c63, /* 48: cmeq.16b v3, v3, v2 */
+    0x4e231c00, /* 4c: and.16b v0, v0, v3 */
+    0x0f0c8400, /* 50: shrn.8b v0, v0, #0x4 */
+    0x9e660006, /* 54: fmov x6, d0 */
+    0xb5000106, /* 58: cbnz x6, 0x78 */
+    0x91004063, /* 5c: add x3, x3, #0x10 */
+    0xeb09007f, /* 60: cmp x3, x9 */
+    0x54fffec9, /* 64: b.ls 0x3c */
+    0xeb01007f, /* 68: cmp x3, x1 */
+    0x54000242, /* 6c: b.hs 0xb4 */
+    0xaa0903e3, /* 70: mov x3, x9 */
+    0x17fffff2, /* 74: b 0x3c */
+    0xdac000c6, /* 78: rbit x6, x6 */
+    0xdac010c6, /* 7c: clz x6, x6 */
+    0x8b460868, /* 80: add x8, x3, x6, lsr #2 */
+    0x1400000c, /* 84: b 0xb4 */
+    0x38636806, /* 88: ldrb w6, [x0, x3] */
+    0x6b0200df, /* 8c: cmp w6, w2 */
+    0x54000081, /* 90: b.ne 0xa0 */
+    0x386368e6, /* 94: ldrb w6, [x7, x3] */
+    0x6b0500df, /* 98: cmp w6, w5 */
+    0x540000a0, /* 9c: b.eq 0xb0 */
+    0x91000463, /* a0: add x3, x3, #0x1 */
+    0xeb01007f, /* a4: cmp x3, x1 */
+    0x54ffff03, /* a8: b.lo 0x88 */
+    0x14000002, /* ac: b 0xb4 */
+    0xaa0303e8, /* b0: mov x8, x3 */
+};

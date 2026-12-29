@@ -93,6 +93,9 @@ static uint32_t less(uint32_t x, unsigned r) {
 static uint32_t short_by_one(uint32_t x, unsigned r) {
   return x >> r | (x & ((1u << r) - 1)) << (31 - r);
 }
+static uint32_t short_mul(uint32_t x, unsigned r) {
+  return x >> r | x << (31 - r);
+}
 static uint32_t of_two(uint32_t x, unsigned r) {
   return x >> r | ((x ^ 5) & ((1u << r) - 1)) << (32 - r);
 }
@@ -111,6 +114,27 @@ static void rotations(void) {
     snprintf(go, sizeof go, "fn go(x:u32)->u32{((%uu32&x)<<%u)|(x>>%u)}", mask,
              32 - r, r);
     agrees(go, 1, 0, right, r);
+    /* Wrapping multiplication by 2^(32-r) in both orders and via a slot. */
+    const uint32_t mul = 1u << (32 - r);
+    snprintf(go, sizeof go, "fn go(x:u32)->u32{(x>>%u)|wrapping_mul(x,%uu32)}",
+             r, mul);
+    agrees(go, 1, 0, right, r);
+    snprintf(go, sizeof go, "fn go(x:u32)->u32{wrapping_mul(%uu32,x)|(x>>%u)}",
+             mul, r);
+    agrees(go, 1, 0, right, r);
+    snprintf(
+        go, sizeof go,
+        "fn go(k:u32)->u32{let mut x=k let y=(x>>%u)|wrapping_mul(x,%uu32) "
+        "x=0u32 x^y}",
+        r, mul);
+    agrees(go, 1, 0, right, r);
+    snprintf(go, sizeof go, "fn go(x:u32)->u32{(x>>%u)|wrapping_mul(x,%uu32)}",
+             r, mul >> 1);
+    agrees(go, 0, 0, short_mul, r);
+    snprintf(go, sizeof go,
+             "fn go(x:u32)->u32{let y=x^5u32 (x>>%u)|wrapping_mul(y,%uu32)}", r,
+             mul);
+    agrees(go, 0, 0, of_two, r);
     /* Through a slot whose value changes afterwards. */
     snprintf(go, sizeof go,
              "fn go(k:u32)->u32{let mut x=k let y=(x>>%u)|((x&%uu32)<<%u) "

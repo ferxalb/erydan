@@ -217,6 +217,8 @@ unsigned reads_of(const Work *w, unsigned at, Range out[READS]) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
   case CALL:
     for (; n < i->n; n++)
       out[n] = whole(w, i->arg[n]);
@@ -286,6 +288,8 @@ bool disturbs(const Work *w, unsigned at) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
     return true;
   case ARRAY:
   case COPY:

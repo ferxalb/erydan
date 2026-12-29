@@ -109,6 +109,10 @@ bool numeral_variable(Types *t, unsigned at, bool negative, uint16_t *term) {
   t->used = true;
   return true;
 }
+void numerals_moved(Types *t, unsigned from) {
+  for (unsigned k = t->numerals; k-- > 0 && t->numeral[k] >> 1 > from;)
+    t->numeral[k] -= 1u << 1;
+}
 unsigned char preferred(Types *t, uint16_t term) {
   term = settle(t, term);
   if (term < OPEN)

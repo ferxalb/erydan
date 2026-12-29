@@ -1,0 +1,217 @@
+import std::text
+
+pub enum Op: u64 {
+    Mov = 0, Add = 1, Or = 2, And = 3, Sub = 4, Xor = 5, Cmp = 6, Test = 7,
+    Imul = 8, Imul3 = 9, Mul = 10, Idiv = 11, Neg = 12, Not = 13, Cqo = 14,
+    Shl = 15, Shr = 16, Sar = 17, Ror = 18, Set = 19, Extend = 20, Lea = 21,
+    Store = 22, Fill = 23, Copy = 24, Call = 25, Ret = 26, Push = 27, Pop = 28,
+    Stop = 29, Nothing = 30
+}
+
+pub enum Kind: u64 { Register = 0, Frame = 1, Number = 2, Memory = 3 }
+
+struct Place { kind: Kind, base: u64, index: u64, scale: u64, value: u64 }
+
+fn byte(at: u64, out: mut u8[], value: u64) {
+    text::append_byte(out, at, cast(u8, value & 255))
+}
+
+fn wide(at: u64, out: mut u8[], value: u64, bytes: u64) {
+    let mut next = at
+    let mut rest = value
+    let mut k = 0
+    while k < bytes {
+        next = byte(next, out, rest)
+        rest = rest >> 8
+        k = k + 1
+    }
+    next
+}
+
+fn small(value: u64) { wrapping_add(value, 128) < 256 }
+
+fn size(value: u64) {
+    if small(value) { return 1 }
+    4
+}
+
+fn shift(scale: u64) {
+    if scale == 8 { return 3 }
+    scale >> 1
+}
+
+fn memory(at: u64, out: mut u8[], low: u64, p: Place) {
+    let base = p.base & 7
+    let mut mode = 0x80
+    if small(p.value) { mode = 0x40 }
+    if p.value == 0 && base != 5 { mode = 0 }
+    let mut next = at
+    if p.scale > 0 || base == 4 {
+        let mut index = 4
+        if p.scale > 0 { index = p.index & 7 }
+        next = byte(next, out, mode | low | 4)
+        next = byte(next, out, (shift(p.scale) << 6) | (index << 3) | base)
+    } else {
+        next = byte(next, out, mode | low | base)
+    }
+    if mode == 0 { return next }
+    wide(next, out, p.value, size(p.value))
+}
+
+fn form(at: u64, out: mut u8[], prefix: u64, opcode: u64, field: u64, p: Place) {
+    let mut rex = (prefix & 8) | ((field >> 3) << 2) | (p.base >> 3)
+    if p.scale > 0 { rex = rex | ((p.index >> 3) << 1) }
+    let mut next = at
+    if rex > 0 || prefix & 0x40 > 0 { next = byte(next, out, 0x40 | rex) }
+    if opcode > 255 { next = byte(next, out, opcode >> 8) }
+    next = byte(next, out, opcode)
+    let low = (field & 7) << 3
+    if p.kind == Kind::Register { return byte(next, out, 0xc0 | low | (p.base & 7)) }
+    if p.kind == Kind::Number { return len(out) + 1 }
+    memory(next, out, low, p)
+}
+
+fn low_byte(p: Place) {
+    if p.kind == Kind::Register && p.base >= 4 && p.base <= 7 { return 0x40 }
+    0
+}
+
+fn constant(at: u64, out: mut u8[], to: Place, value: u64) {
+    if to.kind != Kind::Register || value >= 0xffffffff80000000 {
+        return wide(form(at, out, 8, 0xc7, 0, to), out, value, 4)
+    }
+    if value == 0 { return form(at, out, 0, 0x33, to.base, to) }
+    let mut prefix = to.base >> 3
+    let mut bytes = 4
+    if value > 0xffffffff {
+        prefix = prefix | 8
+        bytes = 8
+    }
+    let mut next = at
+    if prefix > 0 { next = byte(next, out, 0x40 | prefix) }
+    wide(byte(next, out, 0xb8 | (to.base & 7)), out, value, bytes)
+}
+
+struct Step { op: Op, wide: u64, sign: bool, bytes: u64, cc: u64, group: u64, value: u64 }
+
+fn within(op: Op, first: Op, last: Op) {
+    cast(u64, op) >= cast(u64, first) && cast(u64, op) <= cast(u64, last)
+}
+
+fn number(p: Place) { p.kind == Kind::Number }
+
+fn arithmetic(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
+    if number(from) {
+        let mut opcode = 0x81
+        if small(from.value) { opcode = 0x83 }
+        return wide(form(at, out, s.wide, opcode, s.group, to), out, from.value, size(from.value))
+    }
+    form(at, out, s.wide, (s.group << 3) | 3, to.base, from)
+}
+
+fn moved(at: u64, out: mut u8[], to: Place, from: Place) {
+    if number(from) { return constant(at, out, to, from.value) }
+    if to.kind == Kind::Frame { return form(at, out, 8, 0x89, from.base, to) }
+    form(at, out, 8, 0x8b, to.base, from)
+}
+
+fn shifted(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
+    if !number(from) { return form(at, out, 8, 0xd3, s.group, to) }
+    let mut prefix = 8
+    if s.op == Op::Ror { prefix = 0 }
+    byte(form(at, out, prefix, 0xc1, s.group, to), out, from.value)
+}
+
+fn extended(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
+    let mut prefix = 0
+    let mut opcode = 0x8b
+    if s.sign { prefix = 8 }
+    if s.bytes == 4 {
+        if s.sign { opcode = 0x63 }
+        return form(at, out, prefix, opcode, to.base, from)
+    }
+    opcode = 0x0fb6
+    if s.sign { opcode = 0x0fbe }
+    if s.bytes == 1 { prefix = prefix | low_byte(from) } else { opcode = opcode | 1 }
+    form(at, out, prefix, opcode, to.base, from)
+}
+
+fn stored(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
+    let mut next = at
+    let mut prefix = 0
+    let mut narrow = 1
+    if s.bytes == 1 { narrow = 0 }
+    if s.bytes == 2 { next = byte(next, out, 0x66) }
+    if s.bytes == 8 { prefix = 8 }
+    if number(from) {
+        let mut count = s.bytes
+        if count > 4 { count = 4 }
+        return wide(form(next, out, prefix, 0xc6 | narrow, 0, to), out, from.value, count)
+    }
+    if s.bytes == 1 { prefix = low_byte(from) }
+    form(next, out, prefix, 0x88 | narrow, from.base, to)
+}
+
+fn stack(at: u64, out: mut u8[], opcode: u64, base: u64) {
+    let mut next = at
+    if base > 7 { next = byte(next, out, 0x41) }
+    byte(next, out, opcode | (base & 7))
+}
+
+fn step(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
+    if s.op == Op::Nothing { return at }
+    if s.op == Op::Mov { return moved(at, out, to, from) }
+    if within(s.op, Op::Add, Op::Cmp) { return arithmetic(at, out, s, to, from) }
+    if s.op == Op::Extend { return extended(at, out, s, to, from) }
+    if s.op == Op::Store { return stored(at, out, s, to, from) }
+    if s.op == Op::Lea { return form(at, out, 8, 0x8d, to.base, from) }
+    if s.op == Op::Test { return form(at, out, 8, 0x85, to.base, to) }
+    if s.op == Op::Imul { return form(at, out, 8, 0x0faf, to.base, from) }
+    if s.op == Op::Imul3 {
+        let mut opcode = 0x69
+        if small(s.value) { opcode = 0x6b }
+        return wide(form(at, out, 8, opcode, to.base, from), out, s.value, size(s.value))
+    }
+    if within(s.op, Op::Mul, Op::Not) { return form(at, out, s.wide, 0xf7, s.group, to) }
+    if within(s.op, Op::Shl, Op::Ror) { return shifted(at, out, s, to, from) }
+    if s.op == Op::Set { return form(at, out, low_byte(to), 0x0f90 | s.cc, 0, to) }
+    if s.op == Op::Cqo { return text::append(out, at, b"\x48\x99") }
+    if s.op == Op::Fill { return text::append(out, at, b"\xf3\x48\xab") }
+    if s.op == Op::Copy { return text::append(out, at, b"\xf3\x48\xa5") }
+    if s.op == Op::Call { return wide(byte(at, out, 0xe8), out, 0, 4) }
+    if s.op == Op::Ret { return byte(at, out, 0xc3) }
+    if s.op == Op::Push { return stack(at, out, 0x50, to.base) }
+    if s.op == Op::Pop { return stack(at, out, 0x58, to.base) }
+    if s.op == Op::Stop { return byte(at, out, 0xcc) }
+    len(out) + 1
+}
+
+fn place(word: u64, value: u64) {
+    Place {
+        kind: cast(Kind, word & 3), base: (word >> 2) & 15, index: (word >> 6) & 15,
+        scale: (word >> 10) & 15, value: value
+    }
+}
+
+pub fn x64_form(table: mut u64[], out: mut u8[]) -> u64 {
+    let groups = b"\x00\x00\x01\x04\x05\x06\x07\x00\x00\x00\x04\x07\x03\x02\x00\x04\x05\x07\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    let mut at = 0
+    let mut k = 0
+    while k < len(table) {
+        let word = table[k]
+        let op = word & 255
+        if op >= len(groups) { return len(out) + 1 }
+        let s = Step {
+            op: cast(Op, op), wide: (word >> 8) & 8, sign: (word >> 12) & 1 == 1, bytes: (word >> 13) & 15,
+            cc: (word >> 17) & 15, group: cast(u64, groups[op]), value: table[k + 3]
+        }
+        let next = step(at, out, s, place(word >> 32, table[k + 1]), place(word >> 48, table[k + 2]))
+        if next > len(out) { return next }
+        table[k] = next - at
+        at = next
+        k = k + 4
+    }
+    at
+}
+
+fn main() { 0 }

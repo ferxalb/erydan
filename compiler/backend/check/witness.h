@@ -142,6 +142,8 @@ typedef enum {
   E_COUNT,  /* count of a byte in a slice from an index */
   E_EQ,     /* byte equality of two slices */
   E_PREFIX, /* whether the second slice is a prefix of the first */
+  E_WORDS,  /* how many words begin from the place on */
+  E_PAIR,   /* the first place of two bytes in a row */
   E_LEAVE,  /* the first instruction of a return, not yet followed */
 } EventKind;
 typedef struct {
@@ -229,6 +231,7 @@ bool passes(Witness *, const Inst *, unsigned which, Term bad, unsigned code);
 /* Takes a condition as true, and what an operation says of its result. */
 void assume(Witness *, Term condition);
 void learn(Witness *, unsigned op, Term result, Term a, Term b);
+void learn_range(Witness *, Term value, unsigned type);
 /* Elements whose value is known in this block. */
 void remember_element(Witness *, Term where, unsigned type, Term value,
                       bool wrote);

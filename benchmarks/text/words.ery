@@ -1,0 +1,59 @@
+import std::io
+
+struct Counts { lines: u64, words: u64, inside: bool }
+
+fn blank(c: u8) { c == 32 || (c >= 9 && c <= 13) }
+
+fn count(bytes: u8[], before: Counts) {
+    let mut lines = before.lines
+    let mut words = before.words
+    let mut inside = before.inside
+    let mut i = 0
+    while i < len(bytes) {
+        let c = bytes[i]
+        if c == 10 { lines = lines + 1 }
+        if blank(c) {
+            inside = false
+        } else {
+            if !inside { words = words + 1 }
+            inside = true
+        }
+        i = i + 1
+    }
+    Counts { lines: lines, words: words, inside: inside }
+}
+
+fn decimal(text: mut u8[], end: u64, value: u64) {
+    let mut at = end
+    let mut rest = value
+    while at == end || rest > 0 {
+        at = at - 1
+        text[at] = cast(u8, 48 + rest % 10)
+        rest = rest / 10
+    }
+    at
+}
+
+fn main() {
+    let mut buffer = own(u8, 65536)
+    let mut total = 0
+    let mut c = Counts { lines: 0, words: 0, inside: false }
+    let mut open = true
+    while open {
+        let got = io::read(buffer)
+        if got.status == io::Status::End { open = false }
+        if got.status != io::Status::Ok && got.status != io::Status::End { return 1 }
+        c = count(buffer[..got.count], c)
+        total = total + got.count
+    }
+    let mut text = array(u8, 63)
+    text[62] = 10u8
+    let bytes = decimal(text, 62, total)
+    text[bytes - 1] = 32u8
+    let words = decimal(text, bytes - 1, c.words)
+    text[words - 1] = 32u8
+    let lines = decimal(text, words - 1, c.lines)
+    let done = io::write_all(text[lines..])
+    if done.status != io::Status::Ok { return 2 }
+    0
+}

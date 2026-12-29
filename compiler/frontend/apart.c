@@ -13,7 +13,8 @@ typedef struct {
   unsigned parts;
 } Bound;
 /* The earliest read of this variable that must have given the same value: no
-   store and no other path lies between. */
+   store and no other path lies between. A && or || counts as one, whether or not
+   its sides got blocks of their own. */
 static uint32_t same_read(const Parser *p, uint32_t reg) {
   const Inst *ins = p->ir->ins;
   unsigned b = p->block;
@@ -22,7 +23,8 @@ static uint32_t same_read(const Parser *p, uint32_t reg) {
   uint32_t found = reg;
   for (unsigned j = reg; j > p->ir->blocks[b].first; j--) {
     const Inst *i = &ins[j - 1];
-    if (i->op == STORE && i->target == ins[reg].target)
+    if ((i->op == STORE && i->target == ins[reg].target) ||
+        ((i->op == BAND || i->op == BOR) && i->type == BOOL))
       break;
     if (i->op == LOAD && i->target == ins[reg].target)
       found = j - 1;

@@ -120,3 +120,9 @@ compiler/frontend/owner.c holds the rules of [owned buffers](../language/memory.
 Whether a parameter without a type takes ownership is known only when its body reaches `move(x)`, or decides its type to be an owning struct, after code may have been lowered that treats it as a slice or a plain value. The function is then read again from its header with that parameter marked. A parameter is marked once, so a function is read at most 9 times, and only functions with such a parameter are read more than once. If the reading ends in an error and a parameter was found to be an owner, the error is dropped and the function read again, since the error may follow from the wrong assumption. Instructions, blocks and counts return to where the function began. Constraints stay, because the second reading adds the same ones. A file without `move` and without an owning struct never takes this path.
 
 The result kind of a function without a result type starts open. The first `return` or the closing brace decides whether it is a value, an owned buffer or nothing, and each later one must agree.
+
+## Both sides in one block
+
+`&&` and `||` are a branch around the right side. If the right side is one block of at most 12 instructions that only compare, negate or read constants and scalar slots, it cannot trap and nobody can tell that it ran. The branch, its slot and its block are then taken back, and one `BAND` or `BOR` joins the two values. A short function made in this way has one block, so the backends can put it in the place of its calls.
+
+In the condition of an `if` or a loop the branch stays, as each side for itself then says what holds behind it, which spares checks. What a program may do does not depend on this: for [disjoint ranges](../language/memory.md#disjoint-ranges) a `&&` between two reads of a variable counts as another path in either form.

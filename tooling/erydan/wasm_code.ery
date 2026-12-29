@@ -9,12 +9,12 @@ pub enum Op: u32 {
     Cast = 27, Load = 28, Store = 29,
     Call = 30, Length = 31, Index = 32, Set = 33, Slice = 34,
     Put = 35, Find = 36, Count = 37, Equal = 38, Prefix = 39, Take = 40, Give = 41, Variant = 42,
-    Enter = 43, Exit = 44, Alloc = 45
+    Enter = 43, Exit = 44, Alloc = 45, Words = 46, Pair = 47
 }
 
-pub enum Helper: u8 { Trap = 0, Zero = 1, Move = 2, Find = 3, Count = 4, Same = 5, Alloc = 6 }
+pub enum Helper: u8 { Trap = 0, Zero = 1, Move = 2, Find = 3, Count = 4, Same = 5, Alloc = 6, Words = 7, Pair = 8 }
 
-pub fn helpers() { 7 }
+pub fn helpers() { 9 }
 
 pub struct Step {
     op: Op, type: u64, elem: u64, target: u64,
@@ -434,5 +434,7 @@ pub fn step(at: u64, out: mut u8[], i: Step, values: u32[]) {
     if i.op == Op::Put { return put(at, out, i) }
     if i.op == Op::Find { return search(at, out, i, Helper::Find) }
     if i.op == Op::Count { return search(at, out, i, Helper::Count) }
+    if i.op == Op::Words { return search(at, out, i, Helper::Words) }
+    if i.op == Op::Pair { return search(at, out, i, Helper::Pair) }
     same(at, out, i)
 }

@@ -262,10 +262,10 @@ static bool bulk_operation(Parser *p, Span at, Value *out, unsigned depth) {
 static bool bulk_read_operation(Parser *p, unsigned op, Span at, Value *out,
                                 unsigned depth) {
   Value a, b, c;
-  if (op == FIND_BYTE || op == COUNT_BYTE) {
+  if (op != EQUAL_BYTES && op != PREFIX_BYTES) {
     if (!expression(p, &a, depth + 1) || !require(p, &a, VIEW, a.at) ||
         !need(p, ',') || !expression(p, &b, depth + 1) ||
-        !require(p, &b, U8, b.at) || !need(p, ',') ||
+        !require(p, &b, op == FIND_PAIR ? U16 : U8, b.at) || !need(p, ',') ||
         !expression(p, &c, depth + 1) || !require(p, &c, U64, c.at) ||
         !need(p, ')'))
       return false;
@@ -324,6 +324,8 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
          : spelled(p, id, "bulk_count")       ? COUNT_BYTE
          : spelled(p, id, "bulk_eq")          ? EQUAL_BYTES
          : spelled(p, id, "bulk_prefix")      ? PREFIX_BYTES
+         : spelled(p, id, "bulk_words")       ? COUNT_WORDS
+         : spelled(p, id, "bulk_pair")        ? FIND_PAIR
          : spelled(p, id, "netx_bind")        ? NETX_BIND
          : spelled(p, id, "netx_connect")     ? NETX_CONNECT
          : spelled(p, id, "netx_accept")      ? NETX_ACCEPT
@@ -797,6 +799,62 @@ static bool compare(Parser *p, Value *out, unsigned depth) {
     return false;
   return !comparison(p->kind) || fail(p, 102, p->tok, "unexpected token");
 }
+/* What the right side of && or || may be made of to run in any case: it cannot
+   trap, and nobody can tell that it ran. */
+static bool harmless(const IR *r, const Inst *i) {
+  switch (i->op) {
+  case CONSTANT:
+  case NOT:
+  case EQ:
+  case NE:
+  case LT:
+  case LE:
+  case GT:
+  case GE:
+    return true;
+  case LOAD:
+    return is_primitive(r->slots[i->target]);
+  case BAND:
+  case BOR:
+    return i->type == BOOL;
+  default:
+    return false;
+  }
+}
+/* Both sides in one block, if the right one, which is the block that is open, is
+   short and harmless. The block, the slot and the two stores that `logical`
+   made for a branch go again. Not in a condition, where each side for itself
+   says what holds behind it, and that spares checks. */
+static bool straight(Parser *p, bool conjunction, unsigned head, uint32_t slot,
+                     Span at, Value *left, const Value *right, bool *done) {
+  enum { SHORT = 12 };
+  IR *r = p->ir;
+  const uint32_t kept = r->blocks[head].end - 1, last = r->count - 1;
+  *done = false;
+  if (p->deciding || p->block != head + 1 || r->ns != slot + 1 ||
+      last - kept - 1 > SHORT)
+    return true;
+  for (uint32_t k = kept + 1; k < last; k++)
+    if (!harmless(r, &r->ins[k]))
+      return true;
+  for (uint32_t k = kept + 1; k < last; k++) {
+    Inst i = r->ins[k];
+    for (unsigned a = 0; a < i.n; a++)
+      i.arg[a] -= i.arg[a] > kept;
+    r->ins[k - 1] = i;
+  }
+  numerals_moved(&p->types, kept);
+  r->count -= 2;
+  r->nb--;
+  r->ns--;
+  p->block = head;
+  Inst both = {
+      .op = conjunction ? BAND : BOR, .type = BOOL, .at = at, .n = 2};
+  both.arg[0] = left->reg;
+  both.arg[1] = right->reg - (right->reg > kept);
+  *done = true;
+  return emit(p, both, left);
+}
 /* left && right and left || right: branch around the right side and join its
    value through a private slot. */
 static bool logical(Parser *p, bool conjunction, Value *left,
@@ -821,6 +879,11 @@ static bool logical(Parser *p, bool conjunction, Value *left,
   if (!side(p, &right, depth) || !require(p, &right, BOOL, at) ||
       !store(p, slot, right.reg, at))
     return false;
+  bool done;
+  if (!straight(p, conjunction, head, slot, at, left, &right, &done))
+    return false;
+  if (done)
+    return true;
   unsigned tail = p->block, skip = 0;
   close_block(p, JUMP, 0, at);
   /* The path around the right side releases what the right side moved. */

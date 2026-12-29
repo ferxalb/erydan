@@ -164,6 +164,10 @@ static void hold(Inference *s, Held h) {
     memmove(s->held, s->held + 1, --s->helds * sizeof *s->held);
   s->held[s->helds++] = h;
 }
+static void narrow_range(Inference *s, uint32_t v, unsigned type) {
+  if (is_integer(type) && !is_signed(type) && type_bytes(type) < 8)
+    order(s, (Ref){v, 0}, 0, (Ref){ZERO, (int64_t)type_mask(type)}, NOWHERE);
+}
 /* INDEX and SET. */
 static void element(Inference *s, unsigned at) {
   Work *w = s->w;
@@ -183,8 +187,10 @@ static void element(Inference *s, unsigned at) {
             .type = reads ? i->type : i->elem,
             .array = array};
   h.index = identity(s, i->arg[1], &h.constant);
-  if (reads)
+  if (reads) {
     fresh(s, value_of(w, at));
+    narrow_range(s, value_of(w, at), i->type);
+  }
   if (s->relevant > RELEVANT) {
     s->helds = reads ? s->helds : 0;
     return;
@@ -319,7 +325,8 @@ void infer_instruction(Inference *s, unsigned at) {
       uint64_t constant;
       if (!constant_value(w, i->arg[0], &constant))
         w->alias[v] = x;
-    }
+    } else
+      narrow_range(s, v, i->type);
     return;
   case LEN: {
     unsigned type = w->p->ins[i->arg[0]].type;
@@ -396,6 +403,8 @@ void infer_instruction(Inference *s, unsigned at) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
   default: {
     Range to = writes_of(w, at);
     for (uint32_t k = to.first; k < to.first + to.n; k++)

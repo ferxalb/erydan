@@ -1,5 +1,5 @@
-/* The four operations that only read many bytes: FIND_BYTE, COUNT_BYTE,
-   EQUAL_BYTES and PREFIX_BYTES as the native backend writes them for x86-64.
+/* The operations that only read many bytes, FIND_BYTE to FIND_PAIR, as the
+   native backend writes them for x86-64.
    No sequence may ask the processor what it is. The witness gets each of them
    with every bit changed, and cut at every byte. On x86-64 with Linux or macOS
    the processor runs them between pages without access, for every length up to
@@ -36,7 +36,7 @@ static Program *build(const char *source) {
   REQUIRE(p);
   return p;
 }
-enum { FIND, COUNT, EQUAL, PREFIX, READERS, MOST = 512 };
+enum { FIND, COUNT, EQUAL, PREFIX, WORDS, PAIR, READERS, MOST = 512 };
 typedef struct {
   const char *name, *source;
   EventKind kind;
@@ -54,6 +54,8 @@ static Reader readers[READERS] = {
     {"count", SCAN("text::count_byte(a,t,from)"), E_COUNT, 0, {0}},
     {"equal", COMPARE("text::equals(a,b)"), E_EQ, 0, {0}},
     {"prefix", COMPARE("text::starts_with(a,b)"), E_PREFIX, 0, {0}},
+    {"words", SCAN("text::count_words(a,t,from)"), E_WORDS, 0, {0}},
+    {"pair", SCAN("text::find_pair(a,t,t,from).index"), E_PAIR, 0, {0}},
 };
 /* The first function that has the sequence: the claim as it was made, and then
    with one bit of the sequence changed. */
@@ -89,15 +91,21 @@ static void take(void *context, unsigned function, Claim *made) {
      count, and a comparison of the whole none of a beginning. */
   IR another = {0};
   ir_copy(&another, t->ir);
-  static const unsigned char pair[READERS] = {COUNT_BYTE, FIND_BYTE,
-                                              PREFIX_BYTES, EQUAL_BYTES};
+  static const unsigned char own[READERS] = {FIND_BYTE,   COUNT_BYTE,
+                                             EQUAL_BYTES, PREFIX_BYTES,
+                                             COUNT_WORDS, FIND_PAIR},
+                             other[READERS] = {COUNT_BYTE,   FIND_BYTE,
+                                               PREFIX_BYTES, EQUAL_BYTES,
+                                               COUNT_BYTE,   FIND_BYTE};
   for (unsigned n = 0; n < another.count; n++)
-    if (another.ins[n].op == pair[(r - readers) ^ 1])
-      another.ins[n].op = pair[r - readers];
+    if (another.ins[n].op == own[r - readers])
+      another.ins[n].op = other[r - readers];
   Witness *swapped = witness_open(&another, &layout);
   REQUIRE(swapped && !witness_function(swapped, function, &claim));
+  /* A pair is two bytes, which no other scan is given. */
   REQUIRE(!strcmp(witness_reason(swapped),
-                  "bytes are not scanned as they must be"));
+                  r->kind == E_PAIR ? "a byte scan has wrong operands"
+                                    : "bytes are not scanned as they must be"));
   refused++;
   witness_close(swapped);
   ir_discard(&another);
@@ -158,7 +166,7 @@ enum { PAGE = 4096, ROOM = 5 * PAGE, PAGES = 14 };
 typedef uint64_t Scan(const unsigned char *, uint64_t, uint64_t, uint64_t);
 typedef uint64_t Compare(const unsigned char *, uint64_t, const unsigned char *,
                          uint64_t);
-static Scan *find, *count;
+static Scan *find, *count, *words, *pair;
 static Compare *equal, *prefix;
 static unsigned char *mapped, *a_page, *b_page;
 static uint64_t find_in(const unsigned char *p, uint64_t n, unsigned char t,
@@ -175,15 +183,39 @@ static uint64_t count_in(const unsigned char *p, uint64_t n, unsigned char t,
     c += p[i] == t;
   return c;
 }
+static bool blank(unsigned char c) { return c == ' ' || (c >= 9 && c <= 13); }
+static uint64_t words_in(const unsigned char *p, uint64_t n, unsigned char t,
+                         uint64_t from) {
+  uint64_t c = 0;
+  for (uint64_t i = from; i < n; i++)
+    c += !blank(p[i]) && blank(i == from ? t : p[i - 1]);
+  return c;
+}
+static uint64_t pair_in(const unsigned char *p, uint64_t n, unsigned char a,
+                        unsigned char b, uint64_t from) {
+  for (uint64_t i = from; i < n && i + 1 < n; i++)
+    if (p[i] == a && p[i + 1] == b)
+      return i;
+  return n;
+}
+static void pairs(const unsigned char *p, uint64_t n, unsigned char a,
+                  unsigned char b, uint64_t from) {
+  REQUIRE(pair(p, n, a | (uint64_t)b << 8, from) == pair_in(p, n, a, b, from));
+  ran++;
+}
 static void scans(const unsigned char *p, uint64_t n, unsigned char t,
                   uint64_t from) {
   /* Only the lowest byte of the target is one. */
   REQUIRE(find(p, n, t, from) == find_in(p, n, t, from));
   REQUIRE(count(p, n, t, from) == count_in(p, n, t, from));
-  ran += 2;
+  REQUIRE(words(p, n, t, from) == words_in(p, n, t, from));
+  ran += 3;
+  pairs(p, n, t, t, from);
+  pairs(p, n, t, 'x', from);
+  pairs(p, n, 'x', t, from);
 }
 /* Two buffers of five pages, with a page behind and one before each that no
-   sequence may touch, and the four sequences on a page of their own. */
+   sequence may touch, and the sequences on a page of their own. */
 static void place(void) {
   unsigned char *at[READERS];
   mapped =
@@ -207,6 +239,8 @@ static void place(void) {
   memcpy(&count, &at[COUNT], sizeof count);
   memcpy(&equal, &at[EQUAL], sizeof equal);
   memcpy(&prefix, &at[PREFIX], sizeof prefix);
+  memcpy(&words, &at[WORDS], sizeof words);
+  memcpy(&pair, &at[PAIR], sizeof pair);
 }
 /* One length between the pages, from both ends of the buffers. */
 static void between_pages(uint64_t n) {
@@ -220,6 +254,8 @@ static void between_pages(uint64_t n) {
     scans(a, n, 'a', n);
     REQUIRE(find(a, n, 'a', UINT64_MAX) == n);
     REQUIRE(!count(a, n, 'a', UINT64_MAX));
+    REQUIRE(!words(a, n, ' ', UINT64_MAX));
+    REQUIRE(pair(a, n, 'a' | 'b' << 8, UINT64_MAX) == n);
     REQUIRE(equal(a, n, b, n) == 1 && equal(a, n, a, n) == 1);
     REQUIRE(prefix(a, n, b, n) == 1 && prefix(a, n, b, 0) == 1);
     if (n) {
@@ -241,6 +277,37 @@ static void between_pages(uint64_t n) {
       a[at] = b[at];
     }
     ran++;
+  }
+}
+/* Bytes on both sides of what a blank is, with the sign bit as well, in every
+   length at every place of 16. The byte before the first one is given, and the
+   one in memory there must not count. */
+static void words_and_pairs(void) {
+  static const unsigned char some[] = {8,   9,   13,   14,   32,   33,  'a',
+                                       'b', 'a', 0x89, 0xa0, 0xff, 0x0, ' '};
+  now = "words and pairs";
+  uint64_t x = 88172645463325252u;
+  for (uint64_t off = 0; off < 16; off++)
+    for (uint64_t n = 0; n <= 200; n++) {
+      unsigned char *p = n & 1 ? a_page + ROOM - n : a_page + PAGE + off;
+      for (uint64_t k = 0; k < n; k++) {
+        x ^= x << 13, x ^= x >> 7, x ^= x << 17;
+        p[k] = some[x % sizeof some];
+      }
+      for (unsigned k = 0; k < sizeof some; k++) {
+        const uint64_t from = k < 4 ? 0 : x % (n + 2) * k / sizeof some;
+        REQUIRE(words(p, n, some[k], from) == words_in(p, n, some[k], from));
+        ran++;
+        pairs(p, n, some[k], some[(k + n) % sizeof some], from);
+      }
+    }
+  /* Every other byte begins a word: a counter of each byte gets one a round. */
+  now = "every other byte";
+  for (unsigned k = 0; k < ROOM; k++)
+    a_page[k] = k & 1 ? 'a' : '\t';
+  for (uint64_t n = 0; n <= ROOM; n += n < 4000 || n > 4200 ? 61 : 1) {
+    REQUIRE(words(a_page, n, ' ', 0) == n / 2);
+    REQUIRE(words(a_page + ROOM - n, n, 'x', 0) == n / 2);
   }
 }
 static void on_the_host(void) {
@@ -295,6 +362,7 @@ static void on_the_host(void) {
   for (uint64_t n = 0; n <= ROOM; n += n < 4000 || n > 4200 ? 61 : 1)
     REQUIRE(count(a_page + ROOM - n, n, 0x5a, 0) == n);
   REQUIRE(count(a_page, ROOM, 0x5a, 17) == ROOM - 17);
+  words_and_pairs();
   REQUIRE(!munmap(mapped, PAGES * PAGE));
 }
 #endif
@@ -315,10 +383,19 @@ static void above(void) {
       "{ok=ok+32} "
       "if text::split_once(a,' ').index==5{ok=ok+64} "
       "if !text::find_byte(none,'a',0).ok&&text::count_byte(none,'a',0)==0&&"
-      "!text::contains(none,a)&&text::contains(none,none){ok=ok+128} ok}");
+      "!text::contains(none,a)&&text::contains(none,none){ok=ok+128} "
+      "if text::count_words(a,32u8,0)==3&&text::count_words(a,'x',0)==2&&"
+      "text::count_words(a,32u8,5)==2&&text::count_words(none,32u8,0)==0"
+      "{ok=ok+256} "
+      "if text::find_bytes(a,b\"lo\",0).index==3&&"
+      "text::find_bytes(a,b\"ef\",0).index==26&&"
+      "!text::find_bytes(a,b\"fe\",0).ok&&"
+      "text::find_pair(a,'o',32u8,0).index==4&&"
+      "!text::find_pair(none,'o',32u8,0).ok&&"
+      "text::find_bytes(a,b\"f\",3).index==27{ok=ok+512} ok}");
   uint64_t v = 0;
   Error e;
-  REQUIRE(evaluate(p, &v, &e) && v == 255);
+  REQUIRE(evaluate(p, &v, &e) && v == 1023);
   Object object;
   REQUIRE(emit_once(p, find_target("x86_64-linux"), &object, &e));
   free_object(&object);

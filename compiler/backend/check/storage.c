@@ -52,6 +52,7 @@ static bool loaded(Witness *w, const Inst *i, unsigned at) {
   w->reg[e.into] = x;
   set_value(w, value_at(w, at), x);
   remember_element(w, where, i->type, x, false);
+  learn_range(w, x, i->type);
   return true;
 }
 /* Whether the low bytes that are written are those of a value. */
@@ -533,6 +534,8 @@ bool follow_storage(Witness *w, unsigned at) {
   case COUNT_BYTE:
   case EQUAL_BYTES:
   case PREFIX_BYTES:
+  case COUNT_WORDS:
+  case FIND_PAIR:
     return bulk_read_bytes(w, i, at);
   default:
     return refuse(w, "an operation is outside what the witness knows");

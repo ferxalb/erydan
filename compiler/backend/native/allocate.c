@@ -118,6 +118,8 @@ static void wishes(Work *w, const Registers *r) {
     case COUNT_BYTE:
     case EQUAL_BYTES:
     case PREFIX_BYTES:
+    case COUNT_WORDS:
+    case FIND_PAIR:
     case CALL: {
       Range a[READS];
       unsigned n = reads_of(w, k, a), at = 0;

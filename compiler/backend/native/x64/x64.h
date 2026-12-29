@@ -60,6 +60,8 @@ typedef enum {
   M_COUNT,
   M_EQ,
   M_PREFIX,
+  M_WORDS,
+  M_PAIR,
   M_CALL,   /* the function `label`, or a routine of the runtime */
   M_RET,
   M_PUSH,
@@ -136,15 +138,25 @@ enum {
   BULK_FIND_BYTES = 244,
   BULK_COUNT_BYTES = 240,
   BULK_EQ_BYTES = 316,
-  BULK_PREFIX_BYTES = 322
+  BULK_PREFIX_BYTES = 322,
+  BULK_WORDS_BYTES = 291,
+  BULK_PAIR_BYTES = 177
 };
 extern const unsigned char x64_bulk[BULK_BYTES];
 extern const unsigned char x64_find[BULK_FIND_BYTES];
 extern const unsigned char x64_count[BULK_COUNT_BYTES];
 extern const unsigned char x64_eq[BULK_EQ_BYTES];
 extern const unsigned char x64_prefix[BULK_PREFIX_BYTES];
+extern const unsigned char x64_words[BULK_WORDS_BYTES];
+extern const unsigned char x64_pair[BULK_PAIR_BYTES];
 /* encode.c. The bytes of M_SHORTEST. */
 enum { SHORTEST_BYTES = 21 };
+/* form.c, or form_part.c in its place, which is the same in Erydan. The bytes of
+   `n` instructions, and the length of each. An instruction of M_JUMP, M_LABEL,
+   M_ENTER or M_LEAVE has none. False if one could not fit in `room`. */
+enum { FORM_BYTES = 15 }; /* bytes of one instruction */
+bool x64_form(Machine *, uint32_t n, unsigned char *out, uint32_t room,
+              uint32_t *size);
 /* A runtime as bytes: where the call of main has its distance and where each
    routine is, 0 for one it lacks. */
 typedef struct {

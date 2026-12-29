@@ -1,11 +1,14 @@
 # EryIR 14
 
-EryIR 14 extends EryIR 13 with four reusable read-only bulk byte operations (`FIND_BYTE`, `COUNT_BYTE`, `EQUAL_BYTES`, `PREFIX_BYTES`), exposed only to the standard library as `bulk_find`, `bulk_count`, `bulk_eq` and `bulk_prefix`. All EryIR 13 instruction numbers and meanings are unchanged. None traps, none writes memory, and none touches any host resource.
+EryIR 14 extends EryIR 13 with six reusable read-only bulk byte operations (`FIND_BYTE`, `COUNT_BYTE`, `EQUAL_BYTES`, `PREFIX_BYTES`, `COUNT_WORDS`, `FIND_PAIR`), exposed only to the standard library as `bulk_find`, `bulk_count`, `bulk_eq`, `bulk_prefix`, `bulk_words` and `bulk_pair`, and lets `BAND` and `BOR` work on `bool`. All EryIR 13 instruction numbers and meanings are unchanged. None traps, none writes memory, and none touches any host resource.
 
 * `FIND_BYTE` takes a `VIEW` or `LOAN` `u8[]` PARAM, a `u8` target byte and a `u64` start offset, and returns the first matching index `>= from` or `len(bytes)` (`from >= len(bytes)` returns `len(bytes)`).
 * `COUNT_BYTE` takes the same operands and returns the count of matching bytes at indices `>= from` (`0` if `from >= len(bytes)`).
 * `EQUAL_BYTES` takes two `VIEW` or `LOAN` `u8[]` PARAMs (aliasing allowed) and returns `true` iff both have equal length and bytes.
 * `PREFIX_BYTES` takes two `VIEW` or `LOAN` `u8[]` PARAMs (aliasing allowed) and returns `true` iff the second is a prefix of the first.
+* `COUNT_WORDS` takes a `VIEW` or `LOAN` `u8[]` PARAM, the `u8` that stands before the start and a `u64` start offset. It returns how many indices `>= from` hold no blank and have one before them, where a blank is 9 to 13 or 32 (`0` if `from >= len(bytes)`).
+* `FIND_PAIR` takes such a PARAM, a `u16` whose low byte comes first and a `u64` start offset, and returns the first index `>= from` where both bytes stand in a row, or `len(bytes)`.
+* `BAND` and `BOR` of two `bool` give a `bool`. The frontend makes them of `&&` and `||` [where the right side may run in any case](frontend.md#both-sides-in-one-block). `BXOR` and the arithmetic stay with integers.
 
 # EryIR 13
 
@@ -41,7 +44,8 @@ A scalar is held in 64 bits, zero-extended when unsigned and sign-extended when 
 | PARAM, CONSTANT | none | a scalar. PARAM also a struct, `VIEW`, `LOAN` or `HEAP` |
 | ADD SUB MUL DIV REM | T, T | integer T, checked |
 | NEG | T | signed T, checked |
-| BAND BOR BXOR, WADD WSUB WMUL | T, T | integer T |
+| BAND BOR | T, T | integer T or `bool` |
+| BXOR, WADD WSUB WMUL | T, T | integer T |
 | BNOT | T | integer T |
 | SHL SHR | T, `u64` | integer T, checked |
 | EQ NE, LT LE GT GE | `elem`, `elem` | `bool`. EQ and NE also compare one enum |

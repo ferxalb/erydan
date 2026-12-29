@@ -1,0 +1,41 @@
+import std::io
+import std::text
+
+fn decimal(text: mut u8[], end: u64, value: u64) {
+    let mut at = end
+    let mut rest = value
+    while at == end || rest > 0 {
+        at = at - 1
+        text[at] = cast(u8, 48 + rest % 10)
+        rest = rest / 10
+    }
+    at
+}
+
+fn main() {
+    let mut buffer = own(u8, 65536)
+    let mut total = 0
+    let mut lines = 0
+    let mut words = 0
+    let mut last = 32u8
+    let mut open = true
+    while open {
+        let got = io::read(buffer)
+        if got.status == io::Status::End { open = false }
+        if got.status != io::Status::Ok && got.status != io::Status::End { return 1 }
+        lines = lines + text::count_byte(buffer[..got.count], 10u8, 0)
+        words = words + text::count_words(buffer[..got.count], last, 0)
+        if got.count > 0 { last = buffer[got.count - 1] }
+        total = total + got.count
+    }
+    let mut text = array(u8, 63)
+    text[62] = 10u8
+    let bytes = decimal(text, 62, total)
+    text[bytes - 1] = 32u8
+    let counted = decimal(text, bytes - 1, words)
+    text[counted - 1] = 32u8
+    let line = decimal(text, counted - 1, lines)
+    let done = io::write_all(text[line..])
+    if done.status != io::Status::Ok { return 2 }
+    0
+}

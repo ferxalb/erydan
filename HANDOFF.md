@@ -12,7 +12,9 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
-The last changes to native code, to scans and to the cleanup after a failed C build are qualified by the CI runs of the exact commit and by nothing else: the full C17 matrix, the exhaustive campaigns with every planted defect on Linux and macOS, and the ARM Lab in the mode `qualification` on macOS arm64 and on Linux arm64, where programs are built through C. On Linux arm64 its sanitizer build is made by Clang, so nothing runs what GCC makes there with sanitizers. A result for an earlier commit does not count, so each of these is open until it has passed on the commit to be released. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
+Validation is [local first](DEVELOPMENT.md#validation). A pull request runs one job, a change to a critical part also runs what tooling/affected.cmake selects, and a release is qualified by one run of ci.yml on its final commit. The final commit of v0.0.1 has no such run yet.
+
+The last changes to native code, to scans and to the cleanup after a failed C build were merged without a complete run of the defects, the campaigns and the sanitizers on macOS arm64 and Linux arm64. `gh workflow run exhaustive.yml --ref main -f check=NAME` closes that for `defects`, `defects-macos`, `campaigns`, `sanitizers-macos` and `sanitizers-linux-arm64`. On Linux arm64 the sanitizer build is made by Clang, so nothing runs what GCC makes there with sanitizers. The [measurements](benchmarks/results.md) are of one host with `Ubuntu 24 x86_64`. macOS needs its own against its own baseline.
 
 Every planted defect that a run on main had left unnoticed has a test now. Those in files of the macOS linker are decided only by the campaign on macOS, as other hosts have files of another linker.
 
@@ -20,7 +22,7 @@ tests/conformance/driver.c failed once on `macOS 15 x86_64` with sanitizers, in 
 
 A maintainer approved that [benchmarks/results.md](benchmarks/results.md) stays above 1,000 lines, undivided, for v0.0.1.
 
-Run the host-relevant local profile during development. The [CI qualification matrix](DEVELOPMENT.md#profiles) covers Release and ASan/UBSan builds. Exhaustive differential campaigns and planted defects run in CI. See the [target reference](docs/internals/targets.md) for the distinction between cross emission and execution.
+A failure that only macOS shows appears in the checks by change or in the qualification of the release, not in the job of a pull request. See the [target reference](docs/internals/targets.md) for the distinction between cross emission and execution.
 
 ## Release work
 

@@ -9,31 +9,31 @@
 #   local host-relevant suites for local development (Release, 1 suite at a time;
 #         excludes arm64, Linux-only, cross-target, campaigns and large generators)
 #   fast  quick checks while working: ctest -L '^fast$'
-#   pr    what a pull request has to pass: ctest -L '^pr$'
-# `fast` is part of `pr`. `local` does not change CI profiles or coverage.
+# A pull request runs FULL. `local` does not change what CI covers.
 # tooling/exhaustive.cmake goes beyond FULL.
 #
-# Each line is name, tier, cost, need. The tier is fast, pr or full. The cost is
+# Each line is name, tier, cost, need. The tier is fast or full. The cost is
 # roughly the seconds of a Release run, by which CTest starts long suites first.
 # It changes no result and no limit.
 set(suites
   core:fast:1:all
   protocol:fast:1:all
-  edition:pr:4:all
-  edition_web:pr:5:all
+  edition:full:4:all
+  edition_web:full:5:all
   format:fast:2:native
-  project:pr:10:native
-  serve:pr:20:native
-  serve_conc:pr:25:native
-  stream_web:pr:20:native
-  json_models:pr:10:native
-  serve_tls:pr:6:tls
+  project:full:10:native
+  serve:full:20:native
+  serve_conc:full:25:native
+  stream_web:full:20:native
+  json_models:full:10:native
+  serve_tls:full:6:tls
   minisign:fast:3:native
   release:fast:1:native
   release_notes:fast:1:native
   publish:fast:1:native
-  update:pr:25:native
-  installer:pr:15:native
+  affected:fast:1:native
+  update:full:25:native
+  installer:full:15:native
   control:fast:1:all
   memory:fast:1:all
   resource:fast:1:all
@@ -44,9 +44,9 @@ set(suites
   reciprocal:fast:2:all
   facts:fast:1:all
   turned:fast:3:all
-  witness:pr:3:all
-  witness_1:pr:3:all
-  witness_2:pr:3:all
+  witness:full:3:all
+  witness_1:full:3:all
+  witness_2:full:3:all
   bulk:fast:3:all
   bulk_read:fast:3:all
   arm64:fast:2:all
@@ -69,18 +69,18 @@ set(suites
   http:fast:5:all
   backend_core:fast:2:all
   netx:fast:2:all
-  sockets:pr:6:all
-  sockets_1:pr:6:all
+  sockets:full:6:all
+  sockets_1:full:6:all
   reach:fast:1:all
   heap:fast:1:all
-  runtime_0:pr:13:all
-  runtime_1:pr:13:all
-  runtime_2:pr:13:all
-  runtime_3:pr:13:all
-  runtime_4:pr:13:all
-  runtime_5:pr:13:all
-  runtime_6:pr:13:all
-  runtime_7:pr:13:all
+  runtime_0:full:13:all
+  runtime_1:full:13:all
+  runtime_2:full:13:all
+  runtime_3:full:13:all
+  runtime_4:full:13:all
+  runtime_5:full:13:all
+  runtime_6:full:13:all
+  runtime_7:full:13:all
   library:fast:1:all
   revision:fast:1:all
   archive:fast:1:all
@@ -96,7 +96,7 @@ set(suites
   context:fast:3:all
   whole:fast:1:all
   types:fast:1:all
-  mutate:pr:6:all
+  mutate:full:6:all
   modules:fast:1:all
   flow:fast:3:all
   mutants_files:fast:4:direct
@@ -105,38 +105,38 @@ set(suites
   driver:fast:7:native
   native:fast:6:all
   modules_native:fast:1:all
-  memory_native:pr:8:all
-  resource_native:pr:12:all
-  compose_native:pr:8:all
-  compose_random:pr:8:all
-  compose_random_1:pr:4:all
-  typed_native:pr:8:all
-  typed_random:pr:5:all
-  typed_programs:pr:6:all
+  memory_native:full:8:all
+  resource_native:full:12:all
+  compose_native:full:8:all
+  compose_random:full:8:all
+  compose_random_1:full:4:all
+  typed_native:full:8:all
+  typed_random:full:5:all
+  typed_programs:full:6:all
   direct:fast:1:all
-  streams_generated:pr:12:all
+  streams_generated:full:12:all
   streams_programs:fast:2:posix
   streams_random:fast:2:posix
-  access_generated:pr:7:all
+  access_generated:full:7:all
   access_programs:fast:3:posix
   std_edges:fast:3:posix
-  network_generated:pr:17:all
-  network_programs:pr:30:posix
+  network_generated:full:17:all
+  network_programs:full:30:posix
   ready:fast:8:native
   library_programs:fast:3:posix
   tools:fast:2:posix
-  scalar_native_0:pr:29:all
-  scalar_native_1:pr:29:all
-  scalar_native_2:pr:29:all
-  scalar_native_3:pr:29:all
-  campaign_memory:pr:14:all
-  campaign_resource:pr:17:all
-  campaign_compose:pr:30:all
-  campaign_compose_rest:pr:30:all
-  campaign_typed:pr:21:all
+  scalar_native_0:full:29:all
+  scalar_native_1:full:29:all
+  scalar_native_2:full:29:all
+  scalar_native_3:full:29:all
+  campaign_memory:full:14:all
+  campaign_resource:full:17:all
+  campaign_compose:full:30:all
+  campaign_compose_rest:full:30:all
+  campaign_typed:full:21:all
   x64_selection:fast:1:all
   x64_native:fast:1:x64
-  watch:pr:9:posix
+  watch:full:9:posix
   streams_probe:fast:2:posix)
 
 # Where a suite exists, stated apart from the conditions that register it.
@@ -179,7 +179,7 @@ endif()
 # Host-relevant local development profile (excludes arm64, Linux-only suites,
 # cross-target checks, exhaustive campaigns and large generated workloads).
 set(local_suites
-  core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release release_notes publish update installer protocol control memory resource compose hostile separate
+  core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release release_notes publish affected update installer protocol control memory resource compose hostile separate
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
@@ -190,7 +190,7 @@ set(local_suites
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")
 foreach(suite IN LISTS suites)
-  if(NOT suite MATCHES "^([a-z0-9_]+):(fast|pr|full):([0-9]+):([a-z0-9]+)$")
+  if(NOT suite MATCHES "^([a-z0-9_]+):(fast|full):([0-9]+):([a-z0-9]+)$")
     message(FATAL_ERROR "tests/profiles.cmake: not a line of the table: ${suite}")
   endif()
   set(name ${CMAKE_MATCH_1})
@@ -212,9 +212,7 @@ foreach(suite IN LISTS suites)
 
   set(labels "")
   if(tier STREQUAL "fast")
-    set(labels fast pr)
-  elseif(tier STREQUAL "pr")
-    set(labels pr)
+    set(labels fast)
   endif()
   if(name IN_LIST local_suites)
     list(APPEND labels local)

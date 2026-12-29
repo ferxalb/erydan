@@ -83,7 +83,11 @@ A fresh Git clone is complete. Work may run in a temporary virtual machine that 
 * Every test that runs a native program or may not terminate has an enforced timeout.
 * A language or IR change updates the grammar or semantics, the relevant ADR and the schemas it touches.
 * Locally on macOS Intel x86_64, run only the host-relevant `local` profile (`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake`) or focused CTest suites directly affected by the change, using incremental Release builds, at most 2 compilation jobs, 1 test suite at a time, and no overlapping builds, tests or benchmarks. Exclude ARM64, Linux-specific, cross-target, exhaustive campaigns and large generated workloads locally.
-* Full Release and ASan/UBSan qualification, Linux and ARM64 validation, cross-compilation, exhaustive differential testing, large mutation campaigns and stress tests run in CI only (`.github/workflows/ci.yml` and `.github/workflows/exhaustive.yml`). Do not start full gates locally. A release is qualified only after CI passes the complete matrix.
+* **Validation is local first.** Before every push the `local` gates pass on the files to be pushed, on any POSIX host. A change of documents alone needs only `cmake -P tooling/public.cmake`. Never push to see what CI says. If a host cannot run the gates, say so in the report before pushing.
+* A pull request runs every suite once in CI, on Linux with sanitizers (`.github/workflows/ci.yml`). A push to `main` runs nothing. Never add a schedule, a second run of the same files or a platform to every push without a maintainer's approval.
+* A change to the validator, the frontend, the interpreter, a backend, the driver or the runtime runs `cmake -P tooling/affected.cmake`, and the checks that it names pass in `.github/workflows/exhaustive.yml` on the last commit before the merge. They are the planted defects of the changed sources, campaigns, longer mutation, and sanitizers on macOS and Linux arm64. The pull request names the run. A change that weakens or removes a suite plants the whole list of defects.
+* A release is qualified by one run of ci.yml, started by hand on its final commit. Do not start it for any other commit. The checks above, not the release, cover the exhaustive work.
+* Do not start full gates locally on macOS Intel x86_64. Exhaustive campaigns, platforms that you do not have and stress tests run in CI only.
 * A change to a rule of the validator, to ownership or to loans plants a defect in that rule and shows which suite notices it. Add it to tests/defects.cmake.
 * Never disable, skip or weaken a test, warning, sanitizer or check to make a change pass.
 * State what was run and what was not. Report host and target separately. Tests are not proofs. Cross compilation is not target execution.
@@ -139,7 +143,7 @@ Documentation describes Erydan: its behavior, contracts, limits and the requirem
 
 ## Done
 
-A change is done when the gates and publication check pass, documents match behavior, HANDOFF.md records what remains and the report names anything skipped or uncertain.
+A change is done when the local gates, the publication check and the checks that tooling/affected.cmake names pass, documents match behavior, HANDOFF.md records what remains and the report names anything skipped or uncertain.
 
 ## Performance and portability
 

@@ -177,7 +177,7 @@ if(built AND native_runs AND os STREQUAL "macOS")
 endif()
 
 # The operations on bytes beside clang++ -O3, as functions of a library.
-if(built AND native_runs AND arch STREQUAL "arm64" AND mode MATCHES "^(simd|benchmark|qualification)$")
+if(built AND native_runs AND arch STREQUAL "arm64" AND mode STREQUAL "benchmark")
   find_program(CXX_BYTES clang++)
   set(dir "${scratch}/bytes")
   file(MAKE_DIRECTORY "${dir}")

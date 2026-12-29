@@ -1,7 +1,6 @@
-# ARM64 development and measurements on hosted runners, started by hand only.
-# tooling/arm_lab.cmake does the work and DEVELOPMENT.md says how to start it.
-# The qualification of a release stays with ci.yml and exhaustive.yml, whose job
-# defects-macos plants the defects that need macOS.
+# Probes and measurements on hosted ARM64 runners, started by hand only. The suites
+# run in ci.yml and exhaustive.yml. tooling/arm_lab.cmake does the work and
+# DEVELOPMENT.md says how to start it.
 name: ARM Lab
 run-name: ARM Lab ${{ inputs.mode }} on ${{ inputs.platform }}
 on:
@@ -15,7 +14,7 @@ on:
       mode:
         description: What to run
         type: choice
-        options: [smoke, native, simd, memory, network, interop, wasm, benchmark, qualification]
+        options: [smoke, benchmark]
         default: smoke
 # actions: read is for the results of an earlier benchmark, to compare with.
 permissions:
@@ -33,7 +32,7 @@ jobs:
         platform: ${{ fromJSON(inputs.platform == 'all' && '["macos-15","macos-26","ubuntu-24.04-arm"]' || format('["{0}"]', inputs.platform)) }}
     # Standard hosted ARM64 runners only.
     runs-on: ${{ matrix.platform }}
-    timeout-minutes: ${{ inputs.mode == 'qualification' && 120 || inputs.mode == 'benchmark' && 45 || 40 }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -42,7 +41,7 @@ jobs:
       # results.json of the last benchmark of this platform on the default
       # branch of this repository. Only numbers are read from it.
       - name: Fetch the earlier benchmark
-        if: inputs.mode == 'benchmark' || inputs.mode == 'qualification'
+        if: inputs.mode == 'benchmark'
         continue-on-error: true
         shell: bash
         env:

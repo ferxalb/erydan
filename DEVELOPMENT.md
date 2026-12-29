@@ -1,51 +1,80 @@
 # Development
 
-Use CMake 4.5+ and a hosted C17 compiler with exact 16/64-bit unsigned types and at least 32-bit unsigned int. Use the README commands for a single build. Locally on macOS Intel x86_64, run the host-relevant `local` profile (`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake`) with an incremental Release build, at most 2 compilation jobs, 1 test suite at a time, and no overlapping builds, tests or benchmarks. Do not run `full` gates locally; full Release and Debug ASan + UBSan qualification, Linux and ARM64 validation, cross-compilation, exhaustive differential tests, large mutation campaigns and stress tests run in CI only. On other hosts or in CI, `cmake -P tooling/gates.cmake` runs the publication check, then builds Release and Debug with ASan + UBSan in separate trees and runs every suite of each. It stops at the first build whose suites fail, after all of them ran. Use fresh directories for qualification. Format C and headers with clang-format (LLVM style). No package installation step in CMake.
+Use CMake 4.5+ and a hosted C17 compiler with exact 16/64-bit unsigned types and at least 32-bit unsigned int. Use the README commands for a single build. Locally on macOS Intel x86_64, run the host-relevant `local` profile (`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake`) with an incremental Release build, at most 2 compilation jobs, 1 test suite at a time, and no overlapping builds, tests or benchmarks. These gates come [before every push](#validation). Do not run `full` gates locally there. On other hosts, `cmake -P tooling/gates.cmake` runs the publication check, then builds Release and Debug with ASan + UBSan in separate trees and runs every suite of each. It stops at the first build whose suites fail, after all of them ran. Use fresh directories for qualification. Format C and headers with clang-format (LLVM style). No package installation step in CMake.
+
+## Validation
+
+Validation is local first. CI confirms what a host cannot show by itself and is not where a change is tried out.
+
+| When | What | Where |
+| --- | --- | --- |
+| before every push | the `local` gates | your computer |
+| every push to a pull request | every suite once, with ASan and UBSan, on Linux x86_64 | ci.yml, 1 job |
+| last commit of a pull request that touches a critical part | [the checks that it needs](#checks-by-change) | exhaustive.yml, by hand |
+| final commit of a release, once | the [qualification](#qualifying-a-release) | ci.yml, by hand, 5 jobs |
+
+A push to `main` starts nothing and nothing runs on a schedule.
+
+1. Run `cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake`. It has to pass on the files that you push. A change of documents alone needs only `cmake -P tooling/public.cmake`.
+2. Run `cmake -P tooling/affected.cmake`. It names what else the change needs.
+3. Push once these pass, and not to see what CI says. If a job fails, reproduce it locally where the host allows before the next push.
+
+### Checks by change
+
+tooling/affected.cmake compares the change with `origin/main` and selects from these rules. The job of a pull request prints the same list in its summary.
+
+| Changed | Checks |
+| --- | --- |
+| a source with planted defects, or a line of the lists in tests/defects*.cmake | `defects`: those of these sources, on Linux x86_64 |
+| a source with defects that only macOS shows | `defects-macos`: on arm64 and x86_64 |
+| compiler/ir, the C and native backends, the witness, interpreter | `campaigns` |
+| compiler/ir, compiler/frontend, compiler/semantic | `mutation` |
+| driver, runtime, interpreter | `sanitizers-macos` on arm64 and x86_64, `sanitizers-linux-arm64` |
+| the Mach-O, Darwin and ARM64 parts of the backends | `sanitizers-macos` |
+
+```sh
+gh workflow run exhaustive.yml --ref BRANCH                      # what the change needs
+gh workflow run exhaustive.yml --ref BRANCH -f check=mutation    # one check, whole
+gh workflow run exhaustive.yml --ref BRANCH -f check=defects -f only='12;40'
+```
+
+They have to pass on the last commit before it is merged. No workflow enforces this: the pull request names the run. A failure that the change did not cause is reported there and in HANDOFF.md.
+
+A check that depends on more than names of files is a matter of judgement. If a change weakens or removes a suite, run `-f check=defects`. On Linux arm64 the sanitizer build uses Clang, because suites built there by GCC run out of time.
+
+## Qualifying a release
+
+One commit has to pass ci.yml started by hand: every suite with sanitizers and in Release on Linux x86_64, every suite in Release on macOS arm64, and the `fast` suites in Release on macOS x86_64 and Linux arm64. Start it once, on the final commit on `main`, when nothing else is to be merged. A new commit needs it again.
+
+```sh
+SHA=$(git rev-parse origin/main)
+gh workflow run ci.yml --ref main
+gh run list --workflow ci.yml --commit "$SHA"
+```
+
+`prepare` of the release refuses a commit without it. The runs on macOS x86_64 and Linux arm64 are reduced, and macOS and Linux arm64 have no sanitizer build here: the [checks by change](#checks-by-change) have them.
 
 ## ARM Lab
 
-.github/workflows/arm-lab.yml runs builds, suites and measurements on hosted ARM64 runners, so none of it has to run on the computer you work on. It is started by hand only, and it replaces nothing of CI. It uses standard runners, which a public repository has at no cost, and no secret beyond the token of the job.
-
-With the GitHub CLI, from a clone:
+.github/workflows/arm-lab.yml probes and measures on hosted ARM64 runners. It is started by hand only, runs no suite and is no part of a qualification. It uses standard runners, which a public repository has at no cost, and no secret beyond the token of the job.
 
 ```sh
 gh workflow run arm-lab.yml                                  # macos-15, smoke
-gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=native
+gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=benchmark
 gh run list --workflow arm-lab.yml --limit 5
 gh run watch RUN
 gh run download RUN --dir lab
 ```
 
-On the web: the repository, **Actions**, **ARM Lab**, **Run workflow**, then the branch, the platform and the mode. GitHub offers this only once the workflow is on the default branch. A newer run for the same branch and mode cancels the older one.
+`platform` is `macos-15` (default), `macos-26`, `ubuntu-24.04-arm` or `all`. `mode` is `smoke` (default), the probes alone, or `benchmark`, which measures too. A newer run for the same branch and mode cancels the older one.
 
-| Input | Values |
-| --- | --- |
-| `platform` | `macos-15` (default), `macos-26`, `ubuntu-24.04-arm`, `all` |
-| `mode` | `smoke` (default), `native`, `simd`, `memory`, `network`, `interop`, `wasm`, `benchmark`, `qualification` |
+Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind. On macOS it also makes a static, an object and a dynamic library and calls them from C, counts the vector instructions in a program that it ran, and serves examples/backend/api.ery over HTTP and HTTPS, with a certificate made for that run. On Linux ARM64 native code is refused with E503, so nothing there is evidence of native execution, and the report says `unsupported`, never `passed`.
 
-Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind and runs the suites of the mode. `memory` and `qualification` also build with ASan and UBSan, optimized as in ci.yml, on Linux ARM64 with Clang because suites built there by GCC run out of time. `benchmark` and `qualification` measure the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`.
+`benchmark` measures the kernels of benchmarks/kernels as native code (macOS only), by the C backend and as the same C++ built with `clang++ -O3`, and on macOS the operations on bytes. A regression is suspected when the ratio of a side to `clang++` is more than 10% above that of the last `benchmark` run of the platform on the default branch, and both runs were stable.
 
-**Read the results with the target in mind.** On macOS a run also makes a static, an object and a dynamic library and calls them from C, counts the vector instructions in a program that it ran, and serves examples/backend/api.ery over HTTP and HTTPS, with a certificate made for that run. `simd`, `benchmark` and `qualification` compare the operations on bytes with clang++. On Linux ARM64 it refuses every program with E503, so nothing there is evidence of native execution. The report says `unsupported` for these, never `passed`.
-
-The job summary has the capability matrix, the suites, the speed and the commands to reproduce. The artifact `arm-lab-PLATFORM-MODE` has `summary.md`, `results.json`, JUnit files, logs and disassembly of some kernels, also when the run fails. It is kept for 30 days. As AGENTS.md demands of everything published, it names a system and a compiler by their major version, and the processor by its architecture and features only.
-
-A regression is suspected when the ratio of a side to `clang++` is more than 10% above that of the last `benchmark` run of the platform on the default branch, and both runs were stable.
+The job summary has the capability matrix, the speed and the commands to reproduce. The artifact `arm-lab-PLATFORM-MODE` has `summary.md`, `results.json`, JUnit files, logs and disassembly of some kernels, also when the run fails. It is kept for 30 days. As AGENTS.md demands of everything published, it names a system and a compiler by their major version, and the processor by its architecture and features only.
 
 The work is in tooling/arm_lab.cmake and the three files that it includes, which also runs by hand on an ARM64 host: `cmake -Dmode=smoke -Dplatform=macos-15 -P tooling/arm_lab.cmake`. The upload uses the action `actions/upload-artifact` (MIT license), pinned to a commit.
-
-## Qualifying a release
-
-One commit has to pass all of these. A pull request runs the `pr` profile of ci.yml only, so start ci.yml by hand: then it runs every suite. A new commit needs all of them again.
-
-```sh
-SHA=$(git rev-parse HEAD)                       # pushed as BRANCH
-gh workflow run ci.yml --ref BRANCH             # full profile, three systems, Release and sanitizers
-gh workflow run exhaustive.yml --ref BRANCH     # campaigns, mutation, planted defects of Linux and macOS
-gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=qualification
-gh run list --commit "$SHA"
-```
-
-Start the ARM Lab once with `platform=all`: a second run of the same branch and mode cancels the first. Its mode `qualification` does not plant defects. Its report names the jobs `defects-macos` of exhaustive.yml, which have to pass on the same commit.
 
 ## Publishing a release
 
@@ -71,7 +100,7 @@ gh secret set ERYDAN_MINISIGN_PASSWORD --repo "$REPO" --env release
 
 The ancestry check of `prepare` is part of the tagged commit itself, so it stops a mistake and not somebody who may push tags. Limit who can create and move tags `v*` with a tag ruleset, or require a reviewer for the environment `release`, before it holds the secrets.
 
-Before releasing `X.Y.Z`, update `CMakeLists.txt`, `editors/vscode/package.json` and add a non-empty `## vX.Y.Z` section to `CHANGELOG.md`, then [qualify](#qualifying-a-release) the exact commit in CI. `prepare` checks the result of ci.yml only. Pushing the tag publishes, so confirm first that exhaustive.yml and the ARM Lab passed on that commit too.
+Before releasing `X.Y.Z`, update `CMakeLists.txt`, `editors/vscode/package.json` and add a non-empty `## vX.Y.Z` section to `CHANGELOG.md`, then [qualify](#qualifying-a-release) the exact commit in CI, which `prepare` checks. Pushing the tag publishes.
 
 For each release, push the tag (pointing to a commit on `main`) or run the workflow manually from `main`:
 
@@ -141,13 +170,12 @@ To replace a key, add the new public key to tooling/release.pub, publish a relea
 | --- | --- | --- |
 | local | host-relevant suites for local development (Release, 1 suite at a time; excludes arm64, Linux-only, cross-target, campaigns and large generated workloads) | `ctest --test-dir build-release --parallel 1 -L '^local$' --no-tests=error` |
 | fast | short suites, for use while working, Release | `ctest --test-dir build --parallel 2 -L '^fast$' --no-tests=error` |
-| pr | what a pull request has to pass. Every suite today | `ctest --test-dir build --parallel 2 -L '^pr$' --no-tests=error` |
-| full | every suite (CI qualification) | `ctest --test-dir build --parallel 2 --no-tests=error` |
-| exhaustive | longer runs, Linux x86_64 (CI only) | `cmake -Dpart=PART -Dwork=DIR -P tooling/exhaustive.cmake` |
+| full | every suite, as in CI | `ctest --test-dir build --parallel 2 --no-tests=error` |
+| exhaustive | what [a change to a critical part](#checks-by-change) needs (CI only) | `cmake -Dpart=PART -Dwork=DIR -P tooling/exhaustive.cmake` |
 
 The gates and the profiles use two places unless `-Djobs=` or `--parallel` says otherwise, which is meant for working on a machine that does other things too. `cmake -Djobs=4 -P tooling/gates.cmake` uses four. A scalar or campaign suite runs `ERYDAN_LANES` C compilers at once, 2 unless the configure says otherwise, and takes as many places. The gates keep their build trees, so a second run builds only what changed. They use Ninja where it is found, and CMake's `CMAKE_C_COMPILER_LAUNCHER` in the environment names a compiler cache. Neither is a requirement.
 
-`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake` runs the publication check, an incremental Release build (up to 2 jobs), and the `local` suites one at a time. `cmake -Dprofile=fast -P tooling/gates.cmake` and `-Dprofile=pr` run the gates with those profiles. `PART` of exhaustive is `campaigns`, `mutation` or `defects`: all three together are the exhaustive profile, beside the full gates. Hosted CI runs `pr` for a pull request and `full` (Release and ASan/UBSan across Ubuntu 24, macOS arm64 and macOS Intel x86_64) for a push to `main` (.github/workflows/ci.yml), and exhaustive weekly and on request (.github/workflows/exhaustive.yml). A release is qualified only when CI passes the complete matrix.
+`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake` runs the publication check, an incremental Release build (up to 2 jobs), and the `local` suites one at a time. `cmake -Dprofile=fast -P tooling/gates.cmake` runs the gates with that profile. `PART` of exhaustive is `campaigns`, `mutation`, `sanitizers` or `defects`.
 
 Hosted CI runner images carry an older CMake, so .github/workflows/ci.yml fetches one pinned Kitware release of CMake 4.5 per system and architecture (Linux x86_64, Linux arm64 and universal macOS) with the preinstalled GitHub CLI and checks its SHA-256 before unpacking it. CMake is distributed under the BSD 3-Clause license. It is a build tool only and no part of it is stored in this repository. To change the release, update the file names and all three digests together from the published checksum list.
 
@@ -175,9 +203,9 @@ When the witness refuses a program that it should take, `REASONS=1 witness_test`
 
 ## Planted defects
 
-A test that cannot fail proves nothing. `cmake -Dwork=DIR -P tests/defects.cmake` copies the sources and build inputs to DIR, which must not exist, breaks one rule at a time and requires a suite to fail. Four processes with `-Dparts=4` and `-Dpart=0` to `3`, each with its own directory, take more than an hour. `-Donly=` with a list of numbers separated by semicolons repeats only those. Run it on Linux x86_64 after a change to a rule for owners, loans, modules, instances or native code, in the validator, the witness or elsewhere, and add the defect that the change makes possible. It is not a gate, because it tests the tests.
+A test that cannot fail proves nothing. `cmake -Dwork=DIR -P tests/defects.cmake` copies the sources and build inputs to DIR, which must not exist, breaks one rule at a time and requires a suite to fail. Four processes with `-Dparts=4` and `-Dpart=0` to `3`, each with its own directory, take more than an hour. `-Donly=` with a list of numbers separated by semicolons repeats only those, and `-Dfiles=` with a list of sources plants only the defects in them. exhaustive.yml runs those of [the sources that changed](#checks-by-change). They are required after a change to a rule for owners, loans, modules, instances or native code, in the validator, the witness or elsewhere. Add the defect that the change makes possible. Nobody plants the whole list for a release, because it tests the tests: `-f check=defects` does it when many suites changed.
 
-Some defects are in what only macOS links, and a few in what only one processor has. Each says so with `needs` in the list, keeps its number on every host and is named at the end of a run that left it out. `-Dsystem=ON` plants only those of the system it runs on, which is how to use the list on macOS: suites that need Linux are missing there, so other defects would survive. exhaustive.yml runs the whole list on Linux x86_64 and these on macOS arm64 and x86_64.
+Some defects are in what only macOS links, and a few in what only one processor has. Each says so with `needs` in the list, keeps its number on every host and is named at the end of a run that left it out. `-Dsystem=ON` plants only those of the system it runs on, which is how to use the list on macOS: suites that need Linux are missing there, so other defects would survive. exhaustive.yml does so on macOS arm64 and x86_64.
 
 `DIR/results.tsv` has one line for each defect: its number, file, the host it needs, the result and the suite that noticed it. The jobs show it and keep it as an artifact named after the commit. A defect whose text is gone (`stale`) or that does not build (`undecided`) fails the run and does not stop it.
 

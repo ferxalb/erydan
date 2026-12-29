@@ -27,7 +27,7 @@ endfunction()
 set(kernels mix:0:50000000:12345 gcd:1:3000000:7919 primes:1:2000000:1 collatz:0:600000:1
   scan:1:1000:7 bytes:1:2000:7 stencil:0:20000:7 lend:1:10000:7 split:1:20000:7
   churn:0:2000000:7 relay:2:6000000:7 parcel:2:3000000:7)
-if(built AND mode MATCHES "^(benchmark|qualification)$")
+if(built AND mode STREQUAL "benchmark")
   record(benchmarks "{}")
   if(baseline AND EXISTS "${baseline}")
     file(READ "${baseline}" old)

@@ -16,6 +16,10 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME publish COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
     -P ${PROJECT_SOURCE_DIR}/tests/conformance/publish.cmake)
   set_tests_properties(publish PROPERTIES TIMEOUT 60)
+  # Which checks a change needs beyond those of a pull request.
+  add_test(NAME affected COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+    -P ${PROJECT_SOURCE_DIR}/tests/conformance/affected.cmake)
+  set_tests_properties(affected PROPERTIES TIMEOUT 60)
   # The driver as it is, object for object, but of another version, with two keys
   # of the signer and with a program of the suite in the place of curl.
   add_executable(fetch_tool tests/differential/fetch.c)

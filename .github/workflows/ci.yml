@@ -1,51 +1,63 @@
+# One job for a pull request, and the qualification of a release, started by hand
+# once on its final commit. A push to main starts nothing: its files have passed
+# as those of the pull request. The local gates come first: see DEVELOPMENT.md.
 name: C17
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
-# A newer commit of a pull request replaces its run. Every commit of main keeps
-# its own group, so none of them is cancelled or left waiting for another.
+# A newer commit of a pull request replaces its run. A qualification is not
+# cancelled by one of another commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   gates:
+    name: ${{ matrix.os }}, ${{ matrix.sanitize == 'ON' && 'sanitizers' || 'Release' }}, ${{ matrix.suites }}
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is arm64 and macos-15-intel x86_64, which runs the native code.
-        os: [ubuntu-24.04, macos-15, macos-15-intel]
-        sanitize: [OFF]
-        include:
-          - os: ubuntu-24.04
-            sanitize: ON
-          - os: macos-15
-            sanitize: ON
-          - os: macos-15-intel
-            sanitize: ON
+        # A pull request runs every suite once, with sanitizers. A release adds the
+        # Release builds. Its two reduced jobs show that the compiler builds and runs
+        # on the other processors.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"ubuntu-24.04","sanitize":"ON","suites":"full"}]'
+          || '[{"os":"ubuntu-24.04","sanitize":"ON","suites":"full"},
+               {"os":"ubuntu-24.04","sanitize":"OFF","suites":"full"},
+               {"os":"macos-15","sanitize":"OFF","suites":"full"},
+               {"os":"macos-15-intel","sanitize":"OFF","suites":"fast"},
+               {"os":"ubuntu-24.04-arm","sanitize":"OFF","suites":"fast"}]') }}
     runs-on: ${{ matrix.os }}
-    # macos-15-intel takes 15 to 21 minutes for the Release suites alone.
-    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 30 || 20 }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/cmake
       - run: cmake -P tooling/public.cmake
+      # What exhaustive.yml has to run on the last commit of this pull request.
+      - name: Checks that this change needs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          { echo '```'; cmake -Dbase=HEAD^1 -P tooling/affected.cmake; echo '```'; } 2>&1 |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build --config Release --parallel 4
-      # A pull request runs the pr profile, anything else every suite. As many
-      # places as the host has processors: tests/profiles.cmake weighs them.
+      # As many places as the host has processors: tests/profiles.cmake weighs them.
       - name: Test
         shell: bash
+        env:
+          SUITES: ${{ matrix.suites }}
         run: |
           set -euo pipefail
           jobs=4
           if [ "$RUNNER_OS" = macOS ]; then jobs=3; fi
           only=()
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then only=(-L '^pr$'); fi
+          if [ "$SUITES" = fast ]; then only=(-L '^fast$'); fi
           ctest --test-dir build -C Release --parallel "$jobs" --no-tests=error --output-on-failure ${only[@]+"${only[@]}"}

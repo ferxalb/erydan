@@ -8,7 +8,7 @@ Host means where erydan runs. Target means where its artifact runs. The C backen
 | --- | --- | --- |
 | macOS x86_64 | Darwin C ABI, Mach-O, hosted libSystem | covered by the macOS x86_64 CI jobs |
 | Linux x86_64 | SysV, ELF, selected libc | built and executed |
-| Linux arm64 | AAPCS64, ELF, selected libc | built and executed on Ubuntu 24 arm64 by the [ARM Lab](../../DEVELOPMENT.md#arm-lab) |
+| Linux arm64 | AAPCS64, ELF, selected libc | built and executed on Ubuntu 24 arm64 by the [qualification of a release](../../DEVELOPMENT.md#qualifying-a-release) |
 | Windows x64 | Microsoft x64, COFF to PE, UCRT | cross-compiled and linked with the MinGW ABI before version 0.3, not executed, no CI job, native driver unavailable |
 | macOS arm64 | Darwin arm64, Mach-O, libSystem | covered by the macOS arm64 CI jobs |
 | Freestanding | board-specific calling convention, image and entry | design only |

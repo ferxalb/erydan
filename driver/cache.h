@@ -18,7 +18,7 @@ typedef struct {
   char target[32];       /* resolved target name */
   char profile[16];      /* "debug" or "release" */
   char flags[16];        /* "-O0", "-O2" or "-" */
-  char runtime[32];      /* "libery_netx.a", "libSystem", "c-host", "none" */
+  char runtime[32];      /* an archive, "libSystem", "c-host", "none" */
   char verification[32]; /* "witness+image", "wasm-check" or "c-compiler" */
   char sha256[65];       /* SHA-256 of the verified output artifact */
   size_t bytes;          /* byte size of the verified output artifact */

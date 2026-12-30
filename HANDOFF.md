@@ -61,25 +61,17 @@ Not completed on this correction: the suites with sanitizers on `Ubuntu 24 x86_6
 
 ### `std::netx` in native code on `x86_64-linux`
 
-Nothing of this is implemented. The target refuses the nine operations with E504, and automatic selection takes C. The generator (`netx_op` in native/x64/storage.c) and the meaning that the witness gives each call (`netx_checked` in check/storage.c) follow System V AMD64 already and are shared with `x86_64-macos`. What is missing is around them:
+It is there, without names of hosts and TLS, by the archive `libery_netx_linux.a` ([ADR 036](docs/adr/036-netx-on-linux.md), [native backend](docs/internals/native.md#stdnetx-on-linux)). The measurements are in [benchmarks/results.md](benchmarks/results.md).
 
-| Where | What |
-| --- | --- |
-| native/native.c, native/profile.c | the operations are in the profile for macOS alone. `--no-linker` has to go on refusing them |
-| native/elf.c, native/elf_part.c | undefined symbols for the nine functions. Both index `rank` with the number of the target, which is past its end for one of them. elf_object.ery takes rows and needs no change |
-| check/object.c, check/runtimes.c | the object may have no undefined symbol, and no call of anything outside on Linux |
-| a new file beside check/macho_netx.c | the linked file has more code than the object and writable data, which `witness_image` refuses |
-| driver/posix.c, driver/cache.c, driver/develop.c, CMakeLists.txt, cmake/install.cmake | the archive to link and where it is, automatic selection, the name of the runtime, `doctor`, installation |
+Three defects of `std::netx` that were there before were found by tests/differential/netx_loop.ery and corrected in runtime/netx/netx_core.c, in its copy in backend/c/netx.c and in interpreter/netx.c: the generation of a handle never advanced, so a closed handle named the next socket in its place (it advances now, and a place is retired after its 1,048,575th socket and does not begin again, for which there is tests/differential/netx_reuse.ery); `accept` read the listener after the table had moved; and the interpreter answered `Failed` for an `accept` with nobody waiting.
 
-**Risks of the runtime.** `_start` is that of Erydan, so no C library is initialized. `libery_netx.a` as it is built now needs one: `errno` and the stack protector are in thread storage, and it uses `malloc`, `atexit`, `snprintf`, `getaddrinfo` and OpenSSL. Linked statically with both it is a file of 6.5 MB whose `getaddrinfo` loads shared libraries when it runs. Linked dynamically it needs a loader, writable tables of addresses and the libraries of the host, which the [security model](docs/security-model.md#native-code) excludes for Linux.
+Left to do:
 
-**The least that would do**, without either: an archive of its own from runtime/netx, compiled without a C library, stack protector or thread storage, over one new file with the calls of the kernel, memory by `mmap` and a handler of signals with its restorer. It has no names of hosts and no TLS.
-
-- A program whose `main` reaches `NETX_CONNECT`, `NETX_RESOLVE` or `NETX_TLS_CONFIG` stays refused with E504 and goes to C, since a name is known only as it runs. `NETX_BIND` takes names as well, so it needs a rule: refuse a host that is not a constant address, or give the operation one answer in every engine. This has to be decided first.
-- `open` and `open_tls` of compiler/std/serve.ery share `opened`, so a server without TLS reaches `NETX_TLS_CONFIG` as well. They have to be parted for `app.listen` to gain anything.
-- The witness has to require: the exact nine names and no other undefined symbol; calls of them from functions and never from the runtime of Erydan, whose digests stay as they are; one segment that runs and is not writable, with the text of the object unchanged at its start; at most one writable segment, which does not run; no loader, dynamic table, thread storage or relocation left; and each call at the address that the symbol table gives for its name. The code of the archive is trusted, as on macOS.
-- The evidence: a suite like `macho_netx` that changes each of these in a linked file, planted defects for each rule, `serve`, `serve_conc` and `stream_web` with `--backend native`, a differential run against the interpreter and C, workers and signals included, and the network benchmarks against the C backend.
-- It is a change of a trust boundary, so it needs an ADR and the security model in the same change.
+- **One socket short.** The table has 4,096 places and the first is never used, so 4,095 sockets fit where [the documents](docs/language/network.md#many-connections) say 4,096. It is so in every engine. netx_loop.ery accepts both.
+- **Two copies of the runtime.** backend/c/netx.c prints its own text of what runtime/netx does. Each of the first two corrections had to be made twice.
+- **What was run**, on `Ubuntu 24 x86_64`: all 90 suites of the `local` profile in Release. The suites named after `std::netx`, those of the server, `stream_web`, `elf_parts`, `forged` and `backend_core` passed with ASan and UBSan. The defects of tests/defects_netx.cmake were each noticed, asked of the short suites alone.
+- **The checks by change.** `tooling/affected.cmake` names the planted defects of the changed sources, the campaigns, the longer mutation and the sanitizers on macOS and Linux arm64. They have to pass on the last commit before a merge. runtime/netx/netx_core.c and serve.ery changed for macOS too, and `netx_engines` has not run there.
+- **The clock.** Native code asks the kernel for the time with a call. See the ADR.
 
 ## Release closure
 

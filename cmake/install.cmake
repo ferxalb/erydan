@@ -9,6 +9,9 @@ if(UNIX)
   else()
     install(TARGETS ery_netx ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/erydan)
   endif()
+  if(TARGET ery_netx_linux)
+    install(TARGETS ery_netx_linux ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/erydan)
+  endif()
   install(FILES LICENSE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/erydan)
   install(FILES
     docs/cli.md docs/projects.md docs/installation.md docs/quickstarts.md

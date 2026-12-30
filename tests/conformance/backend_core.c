@@ -216,8 +216,8 @@ static void test_web_and_netx_contracts(void) {
       "if !text::contains(out[..r.count],b\"X-Request-Id: 99\"){return 5} "
       "if !text::contains(out[..r.count],b\"{\\\"error\\\":\\\"bad\\\",\\\"status\\\":422}\"){return 6} "
       "0}") == 0);
-  /* std::netx requires net permission (E017); supported natively on macOS,
-     rejected on unsupported native targets (E504/E503). */
+  /* std::netx requires net permission (E017), and is native wherever there is a
+     native backend. */
   Error e;
   Program *p = build("import std::netx fn main(){netx::capacity()}", &e);
   REQUIRE(p && uses_network(p) && uses_netx(p));
@@ -227,7 +227,14 @@ static void test_web_and_netx_contracts(void) {
   REQUIRE(emit_native(p, find_target("x86_64-macos"), &o, &e) && o.bytes &&
           o.size > 0);
   free_object(&o);
-  REQUIRE(!emit_native(p, find_target("x86_64-linux"), &o, &e) && e.code == 504);
+  REQUIRE(emit_native(p, find_target("x86_64-linux"), &o, &e) && o.bytes &&
+          o.size > 0);
+  free_object(&o);
+  /* Only a linker can add the runtime, so there is no complete file at once. */
+  Object alone = {0};
+  REQUIRE(!emit_program(p, find_target("x86_64-linux"), MODE_APPLICATION, &o,
+                        &alone, &e) &&
+          e.code == 504 && !o.bytes && !alone.bytes);
   REQUIRE(emit_native(p, find_target("aarch64-macos"), &o, &e) && o.bytes &&
           o.size > 0);
   free_object(&o);
@@ -261,6 +268,10 @@ static void test_web_and_netx_contracts(void) {
             o.bytes && o.size > 0);
     free_object(&o);
   }
+  /* The runtime for Linux has no names of hosts and no TLS. */
+  REQUIRE(!emit_native_mode(p, find_target("x86_64-linux"), MODE_APPLICATION,
+                            &o, &e) &&
+          e.code == 504 && !o.bytes);
   release(p);
 }
 int main(void) {

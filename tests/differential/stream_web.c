@@ -152,8 +152,9 @@ static void start_server(const char *erydan, const char *src, int release) {
       execl(erydan, erydan, "run", app_path, "--allow-net", "--release",
             "--backend", "native", (char *)NULL);
 #else
+      /* The other suite is what is taken without a backend named. */
       execl(erydan, erydan, "run", app_path, "--allow-net", "--release",
-            (char *)NULL);
+            "--backend", "c", (char *)NULL);
 #endif
     else
       execl(erydan, erydan, "run", app_path, "--allow-net", (char *)NULL);

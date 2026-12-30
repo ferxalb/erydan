@@ -1,5 +1,25 @@
 # Recorded results
 
+## `std::netx` in native code on Linux (0.0.1)
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. `bench_http 7 2 CONNECTIONS RATE` with [netx_server.ery](netx_server.ery) three times: native code, the C backend at `-O2`, and the C backend of the revision before, which had no native code for it. The order alternates, each number is the median of 7 rounds of 2 s, and every byte of every answer was compared. A short local run; it qualifies no release and says nothing of macOS or arm64.
+
+| Load | Server | Requests/s | CPU per request | p50 | p99 | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 63 connections, as fast as answers come | native | 151,047 | 6.62 µs | 391 µs | 864 µs | 224 KiB |
+| | C | 156,407 | 6.39 µs | 385 µs | 807 µs | 3,288 KiB |
+| | C, revision before | 151,965 | 6.52 µs | 375 µs | 877 µs | 3,288 KiB |
+| 1 connection | native | 28,334 | 17.89 µs | 31 µs | 66 µs | 136 KiB |
+| | C | 28,460 | 17.42 µs | 32 µs | 59 µs | 3,252 KiB |
+| | C, revision before | 28,235 | 17.54 µs | 32 µs | 63 µs | 3,252 KiB |
+| 63 connections, 40,000 requests/s | native | 40,000 | 9.33 µs | 22 µs | 62 µs | 224 KiB |
+| | C | 40,000 | 8.87 µs | 21 µs | 68 µs | 3,288 KiB |
+| | C, revision before | 40,000 | 8.72 µs | 22 µs | 68 µs | 3,288 KiB |
+
+The two C servers differ by up to 3 %, in both directions, and that is what this host cannot tell apart. In throughput native code is within that. It takes 3 to 7 % more CPU for each request. Its file has 103,064 bytes and needs no library. That of C has 44,240 and is linked with those of the host.
+
+A request of this server asks for the time three times. Native code asks the kernel, 128 ns each time here, and the C library reads it in 24 ns, so most of the difference is that. Programs without `std::netx` are the same bytes as before: examples/system/server.ery was compared.
+
 ## Text programs on Linux at two sizes (0.0.1)
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release build, `--no-linker`, `bench_text` with 11 rounds after one that is not counted. The input at both sizes is that of the generator of `bench_text`. The C counterparts are benchmarks/text/words.c and matching.c at `-O2`. All outputs of a program at one size are equal. Medians in ms. The aims are those for 100 MB.

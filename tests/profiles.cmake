@@ -80,6 +80,10 @@ set(suites
   http:fast:5:all
   backend_core:fast:2:all
   netx:fast:2:all
+  netx_linux:fast:1:direct
+  netx_engines:fast:3:native
+  serve_c:full:20:direct
+  serve_conc_c:full:25:direct
   sockets:full:6:all
   sockets_1:full:6:all
   reach:fast:1:all
@@ -205,6 +209,7 @@ set(local_suites
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
+  netx_linux netx_engines serve_c serve_conc_c
   guard infer context whole types modules flow driver native modules_native built_parts
   direct streams_programs access_programs network_programs ready
   library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)

@@ -119,11 +119,14 @@ static void refusals(void) {
   ASK(made, macho_layout, 0, 0, 1, 1, at, 4);
   REQUIRE(made == 0);
   const uint64_t counts[5] = {0, 0, 1, 0, 7};
-  ASK(made, macho_header, false, 0, counts, 5, at, 5, out, 311);
+  ASK(made, macho_header, 0, 0, counts, 5, at, 5, out, 311);
   REQUIRE(made == 312);
-  ASK(made, macho_header, false, 0, counts, 4, at, 5, out, 312);
+  ASK(made, macho_header, 0, 0, counts, 4, at, 5, out, 312);
   REQUIRE(made == 314);
-  refused += 3;
+  /* The machine is 0 or 1. */
+  ASK(made, macho_header, 2, 0, counts, 5, at, 5, out, 312);
+  REQUIRE(made == 314);
+  refused += 4;
   /* Relocations: beyond the text, an unknown symbol, a row without its pair and
      a buffer that is one byte short. */
   const uint64_t row[2] = {12, 1}, past[2] = {13, 1}, unknown[2] = {12, 2};
@@ -156,19 +159,21 @@ static void refusals(void) {
   /* Calls: a place or a target beyond the text, and on ARM64 a distance that no
      instruction has. */
   unsigned char word[4] = {0};
-  ASK(made, macho_call, false, 12, 0, 16, word, 4);
+  ASK(made, macho_call, 0, 12, 0, 16, word, 4);
   REQUIRE(made == 4 && word[0] == 0xf0 && word[3] == 0xff);
-  ASK(made, macho_call, true, 8, 0, 16, word, 4);
+  ASK(made, macho_call, 1, 8, 0, 16, word, 4);
   REQUIRE(made == 4 && word[0] == 0xfe && word[3] == 0x97);
-  ASK(made, macho_call, false, 13, 0, 16, word, 4);
+  ASK(made, macho_call, 0, 13, 0, 16, word, 4);
   REQUIRE(made == 6);
-  ASK(made, macho_call, false, 0, 16, 16, word, 4);
+  ASK(made, macho_call, 0, 0, 16, 16, word, 4);
   REQUIRE(made == 6);
-  ASK(made, macho_call, true, 0, 6, 16, word, 4);
+  ASK(made, macho_call, 1, 0, 6, 16, word, 4);
   REQUIRE(made == 6);
-  ASK(made, macho_call, false, 0, 4, 16, word, 3);
+  ASK(made, macho_call, 0, 0, 4, 16, word, 3);
   REQUIRE(made == 4);
-  refused += 4;
+  ASK(made, macho_call, 2, 0, 4, 16, word, 4);
+  REQUIRE(made == 6);
+  refused += 5;
 }
 
 extern char **environ;

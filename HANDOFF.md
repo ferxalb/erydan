@@ -42,7 +42,22 @@ The protocol now sees the edition of a file as `ery check FILE` does ([ADR 033](
 | Every suite with GCC ASan and UBSan, Release, as in ci.yml | `Ubuntu 24 x86_64` | 129 suites passed |
 | Planted defects of driver/posix.c that need no macOS | `Ubuntu 24 x86_64` | 8 planted, all noticed |
 
-Not run: `sanitizers-macos` and `sanitizers-linux-arm64` of exhaustive.yml, which `tooling/affected.cmake` names. They are required on the last commit before the merge.
+Run 52844974742 of exhaustive.yml on ac37023 passed the planted defects and the sanitizers on `macOS 15 x86_64`. It could not be built on `Ubuntu 24 arm64`, and the job for `macOS 15 arm64` found no runner: see the next section.
+
+### Parts by way of C
+
+A host without native libraries makes its parts by way of C, which takes unsigned integers and slices of them alone. `macho_header` and `macho_call` of tooling/erydan/macho_object.ery had a `bool`, so no build on Linux arm64 passed since bca347d. Run 52844974742 on ac37023 showed it. The machine is now a `u8` that is 0 or 1, any other value is refused, and the contract of `emit_c_part` is the same. `built_parts` makes every part by way of C on every host, and fails with the part before.
+
+The Mach-O objects are the same bytes as before and as those of native/macho.c, for `x86_64-macos` and `aarch64-macos`: 86 programs and 18 libraries of the tracked sources for each, from the driver before, the driver now and a build with `-DERYDAN_C_PARTS=ON`, all on `Ubuntu 24 x86_64`.
+
+GitHub had no `macOS 15 arm64` runner for run 52844974742. `sanitizers-macos-26` of exhaustive.yml stands in for that job when this happens ([checks by change](DEVELOPMENT.md#checks-by-change)).
+
+| Check with this correction | Host | Result |
+| --- | --- | --- |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 86 suites passed |
+| `local` suites, Release with `-DERYDAN_C_PARTS=ON` | `Ubuntu 24 x86_64` | 86 suites passed |
+
+Not completed on this correction: the suites with sanitizers on `Ubuntu 24 x86_64`, which were stopped before their end, and every check that `tooling/affected.cmake` names (`defects`, `campaigns`, `sanitizers-macos`, `sanitizers-linux-arm64`). They are required on the last commit before the merge.
 
 ### `std::netx` in native code on `x86_64-linux`
 

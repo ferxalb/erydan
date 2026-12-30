@@ -41,9 +41,9 @@ pub fn macho_layout(text: u64, relocations: u64, symbols: u64, strings: u64,
     5
 }
 
-pub fn macho_header(arm64: bool, text: u64, counts: u64[], at: u64[], out: mut u8[]) -> u64 {
+pub fn macho_header(arm64: u8, text: u64, counts: u64[], at: u64[], out: mut u8[]) -> u64 {
     if len(out) < macho_top() { return len(out) + 1 }
-    if len(counts) != 5 || len(at) != 5 { return len(out) + 2 }
+    if arm64 > 1 || len(counts) != 5 || len(at) != 5 { return len(out) + 2 }
     let relocations = counts[0]
     let locals = counts[1]
     let defined = counts[2]
@@ -52,7 +52,7 @@ pub fn macho_header(arm64: bool, text: u64, counts: u64[], at: u64[], out: mut u
     let mut p = put_le(out, 0, 0xfeedfacf, 4)
     let mut cpu = 0x01000007
     let mut sub = 3
-    if arm64 {
+    if arm64 == 1 {
         cpu = 0x0100000c
         sub = 0
     }
@@ -144,10 +144,10 @@ pub fn macho_symbols(rows: u64[], strings: u64, out: mut u8[]) -> u64 {
     at
 }
 
-pub fn macho_call(arm64: bool, place: u64, to: u64, text: u64, out: mut u8[]) -> u64 {
+pub fn macho_call(arm64: u8, place: u64, to: u64, text: u64, out: mut u8[]) -> u64 {
     if len(out) < 4 { return len(out) + 1 }
-    if text < 4 || place > text - 4 || to >= text { return len(out) + 2 }
-    if arm64 {
+    if arm64 > 1 || text < 4 || place > text - 4 || to >= text { return len(out) + 2 }
+    if arm64 == 1 {
         let distance = wrapping_sub(to, place)
         if distance % 4 != 0 { return len(out) + 2 }
         return put_le(out, 0, 0x94000000 | (distance >> 2) & 0x3ffffff, 4)

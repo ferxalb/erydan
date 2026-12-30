@@ -1,0 +1,187 @@
+# The sources of the product, stated once. CMakeLists.txt reads this file, and so
+# do tooling/build and tooling/bootstrap.sh. A line is one of
+#   source GROUP PATH
+#   std NAME...                      the modules of compiler/std, in order
+#   part WRAPPER ROOT [MODULE...]    tooling/erydan/ROOT.ery and its modules,
+#                                    made into what WRAPPER includes
+# Groups: builder is tooling/build. core is the compiler without the writers that
+# exist twice. c_writers
+# and ery_writers are the two forms of those: `stage` links the first and the
+# driver the second. wasm, cli, cli_unix, cli_posix and netx are what they say.
+# Settings that both builds use are here too. `cflags` warnings are those of
+# every C source. A line that begins with `macos` holds on macOS only.
+cflags -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow
+define cli,cli_unix,cli_posix MODULE_HOST
+macos define cli,cli_unix,cli_posix HOST_MACOS_TOOLCHAIN=1
+macos define cli,cli_unix,cli_posix HOST_ARCH="@arch@"
+macos define cli,cli_unix,cli_posix HOST_TARGET="@target@"
+macos define cli,cli_unix,cli_posix HOST_NETX=1
+macos flags netx -mmacosx-version-min=13.0
+macos frameworks Security CoreFoundation
+std io args fs text net http json netx web core console model site serve
+source core compiler/compile.c
+source core compiler/ir/arena.c
+source core compiler/ir/graph.c
+source core compiler/frontend/link.c
+source core compiler/frontend/scope.c
+source core compiler/frontend/generic.c
+source core compiler/frontend/lexer.c
+source core compiler/frontend/lower.c
+source core compiler/frontend/expr.c
+source core compiler/frontend/access.c
+source core compiler/frontend/call.c
+source core compiler/frontend/apart.c
+source core compiler/frontend/owner.c
+source core compiler/frontend/storage.c
+source core compiler/frontend/types.c
+source core compiler/frontend/statement.c
+source core compiler/frontend/function.c
+source core compiler/frontend/head.c
+source core compiler/frontend/edition.c
+source core compiler/frontend/method.c
+source core compiler/frontend/template.c
+source core compiler/frontend/serve.c
+source core compiler/frontend/model.c
+source core compiler/frontend/model_list.c
+source core compiler/frontend/parser.c
+source core compiler/semantic/names.c
+source core compiler/semantic/infer.c
+source core compiler/ir/validate.c
+source core compiler/ir/rules.c
+source core compiler/ir/flow.c
+source core compiler/ir/separate.c
+source core compiler/ir/layout.c
+source core compiler/ir/streams.c
+source core interpreter/eval.c
+source core interpreter/owning.c
+source core interpreter/host.c
+source core interpreter/access.c
+source core interpreter/network.c
+source core interpreter/netx.c
+source core compiler/backend/c/emit.c
+source core compiler/backend/c/part.c
+source core compiler/backend/c/scalar.c
+source core compiler/backend/c/storage.c
+source core compiler/backend/c/runtime.c
+source core compiler/backend/c/access.c
+source core compiler/backend/c/network.c
+source core compiler/backend/c/ready.c
+source core compiler/backend/c/netx.c
+source core compiler/backend/c/netx_sup.c
+source core compiler/backend/c/netx_tls.c
+source core compiler/backend/x64.c
+source core compiler/backend/check/decode.c
+source core compiler/backend/check/reciprocal.c
+source core compiler/backend/check/term.c
+source core compiler/backend/check/machine.c
+source core compiler/backend/check/memory.c
+source core compiler/backend/check/machine_arm64.c
+source core compiler/backend/check/decode_arm64.c
+source core compiler/backend/check/storage.c
+source core compiler/backend/check/lifetime.c
+source core compiler/backend/check/together.c
+source core compiler/backend/check/facts.c
+source core compiler/backend/check/parts.c
+source core compiler/backend/check/digest.c
+source core compiler/backend/check/meaning.c
+source core compiler/backend/check/witness.c
+source core compiler/backend/check/object.c
+source core compiler/backend/check/library.c
+source core compiler/backend/check/library_arm64.c
+source core compiler/backend/check/runtimes.c
+source core compiler/backend/check/inline.c
+source core compiler/backend/check/macho.c
+source core compiler/backend/check/macho_netx.c
+source core compiler/backend/native/target.c
+source core compiler/backend/native/profile.c
+source core compiler/backend/native/reciprocal.c
+source core compiler/backend/native/parts.c
+source core compiler/backend/native/orders.c
+source core compiler/backend/native/facts.c
+source core compiler/backend/native/carry.c
+source core compiler/backend/native/live.c
+source core compiler/backend/native/turn.c
+source core compiler/backend/native/allocate.c
+source core compiler/backend/native/x64/storage.c
+source core compiler/backend/native/x64/call.c
+source core compiler/backend/native/x64/steady.c
+source core compiler/backend/native/x64/memory.c
+source core compiler/backend/native/x64/select.c
+source core compiler/backend/native/x64/encode.c
+source core compiler/backend/native/arm64/encode.c
+source core compiler/backend/native/arm64/runtime.c
+source core compiler/backend/native/arm64/kept.c
+source core compiler/backend/native/arm64/access.c
+source core compiler/backend/native/arm64/network.c
+source core compiler/backend/native/arm64/export.c
+source core compiler/backend/native/arm64/bulk.c
+source core compiler/backend/native/x64/runtime.c
+source core compiler/backend/native/x64/host.c
+source core compiler/backend/native/x64/access.c
+source core compiler/backend/native/x64/network.c
+source core compiler/backend/native/x64/queue.c
+source core compiler/backend/native/x64/library.c
+source core compiler/backend/native/library.c
+source core compiler/backend/native/inline.c
+source core compiler/backend/native/x64/darwin.c
+source core compiler/backend/native/x64/bulk.c
+source core compiler/backend/check/bulk.c
+source core compiler/backend/native/native.c
+source c_writers compiler/backend/native/x64/form.c
+source c_writers compiler/backend/native/image.c
+source c_writers compiler/backend/native/elf.c
+source c_writers compiler/backend/native/macho.c
+source ery_writers compiler/backend/native/x64/form_part.c
+source ery_writers compiler/backend/native/image_part.c
+source ery_writers compiler/backend/native/elf_part.c
+source ery_writers compiler/backend/native/macho_part.c
+source wasm compiler/backend/wasm/lower.c
+source wasm compiler/backend/wasm/emit.c
+source wasm compiler/backend/wasm/check.c
+source cli driver/main.c
+source cli driver/act.c
+source cli driver/command.c
+source cli driver/inspect.c
+source cli driver/sha256.c
+source cli driver/identity.c
+source cli_unix driver/modules.c
+source cli_unix driver/streams.c
+source cli_unix driver/files.c
+source cli_unix driver/network.c
+source cli_unix driver/netx.c
+source cli_posix driver/posix.c
+source cli_posix driver/archive.c
+source cli_posix driver/develop.c
+source cli_posix driver/project.c
+source cli_posix driver/cache.c
+source cli_posix driver/start.c
+source cli_posix driver/human.c
+source cli_posix driver/format.c
+source cli_posix driver/update.c
+source cli_posix driver/release.c
+source cli_posix driver/minisign.c
+source cli_posix driver/ed25519.c
+source cli_posix driver/digest64.c
+source netx runtime/netx/netx_core.c
+source netx runtime/netx/netx_dns.c
+source netx runtime/netx/netx_supervisor.c
+source netx runtime/netx/netx_tls.c
+source netx runtime/netx/netx_abi.c
+part driver/sha256.c revision sha256
+part driver/archive.c archive
+part driver/inspect.c inspect
+part driver/command.c command
+part driver/project.c manifest
+part driver/format.c format
+part compiler/backend/native/x64/form_part.c x64_form
+part compiler/backend/native/image_part.c elf_image
+part compiler/backend/native/elf_part.c elf_object
+part compiler/backend/native/macho_part.c macho_object
+part compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes
+part compiler/backend/wasm/check.c wasm_check wasm_body wasm_read
+part tooling/build/graph.c plan
+source builder tooling/build/main.c
+source builder tooling/build/host.c
+source builder tooling/build/recipe.c
+source builder tooling/build/state.c
+source builder tooling/build/graph.c

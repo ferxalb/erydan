@@ -222,6 +222,11 @@ if(check STREQUAL "affected")
       need(sanitizers-macos "${file}")
       need(sanitizers-linux-arm64 "${file}")
     endif()
+    # The build engine knows macOS only, so the job of a pull request has no
+    # suite of it.
+    if(file MATCHES "^tooling/(build/|bootstrap\\.sh|sources\\.txt|erydan/(plan|macho_object)\\.ery)")
+      need(sanitizers-macos "${file}")
+    endif()
     # Code that is run in the process of a suite only on such a host.
     if(file MATCHES "^compiler/backend/.*(darwin|macho|arm64)")
       need(sanitizers-macos "${file}")

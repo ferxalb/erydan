@@ -361,6 +361,8 @@ The heads of the lists and their lengths are in a page behind the arena, which i
 
 **The executable** is made by the linker that the configure found, with its SDK. The driver gives it no path of the user and nothing from the environment.
 
+The object is written by `tooling/erydan/macho_object.ery` in the driver and by native/macho.c in `stage`, with the same bytes ([ADR 031](../adr/031-erydan-in-erydan.md)).
+
 **The witness** has the bytes of each runtime with its adapters by a digest of their own, which also covers where each function of libSystem is called and which one it is. So no call can go to another function than the one that was reviewed. The object has one form, and any other bit is refused. In the executable these are required: the segments `__PAGEZERO`, `__TEXT`, `__DATA_CONST` and `__LINKEDIT` in this order without a gap, of which one can be run and it cannot be written; in the one that runs, the text of the object with its distances, one jump for each function and zeros elsewhere; a pointer for each jump, bound by name to `/usr/lib/libSystem.B.dylib` and to nothing else; the entry at `_main`; and no load command besides those listed in check/macho.c, so no second library, no search path, no initializer and no variables for the loader. Not compared, as nothing follows them to code, are symbols, the export table, the identity, the versions of the SDK, the tools and the library, and the indirect symbol numbers.
 
 **Not there:** a file without a linker, lines of the source for a debugger, and a signature, which this processor does not ask for.

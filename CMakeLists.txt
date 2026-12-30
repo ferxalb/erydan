@@ -10,11 +10,39 @@ set(ERYDAN_LANES 2 CACHE STRING "C compilers that one scalar or campaign suite r
 if(NOT ERYDAN_LANES MATCHES "^[1-9][0-9]*$")
   message(FATAL_ERROR "ERYDAN_LANES is a positive number")
 endif()
+# The sources and the settings that tooling/build shares are stated once, in
+# tooling/sources.txt.
+set(source_list ${PROJECT_SOURCE_DIR}/tooling/sources.txt)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source_list})
+file(STRINGS ${source_list} source_lines)
+set(driver_groups "cli,cli_unix,cli_posix")
+foreach(line IN LISTS source_lines)
+  if(line MATCHES "^source ([a-z_0-9]+) ([A-Za-z0-9_./-]+)$")
+    list(APPEND sources_${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
+  elseif(line MATCHES "^std ([a-z_0-9 ]+)$")
+    separate_arguments(standard_modules UNIX_COMMAND "${CMAKE_MATCH_1}")
+  elseif(line MATCHES "^cflags (.+)$")
+    separate_arguments(warning_flags UNIX_COMMAND "${CMAKE_MATCH_1}")
+  elseif(line MATCHES "^define ${driver_groups} (.+)$")
+    list(APPEND driver_defines "${CMAKE_MATCH_1}")
+  elseif(line MATCHES "^macos define ${driver_groups} (.+)$")
+    list(APPEND macos_defines "${CMAKE_MATCH_1}")
+  elseif(line MATCHES "^macos flags netx (.+)$")
+    list(APPEND macos_netx_flags "${CMAKE_MATCH_1}")
+  elseif(line MATCHES "^macos frameworks ([A-Za-z ]+)$")
+    separate_arguments(framework_names UNIX_COMMAND "${CMAKE_MATCH_1}")
+    foreach(framework IN LISTS framework_names)
+      list(APPEND macos_frameworks "-framework ${framework}")
+    endforeach()
+  elseif(NOT line MATCHES "^(#.*|part .*|source .*)?$")
+    message(FATAL_ERROR "tooling/sources.txt: a line that CMake does not read: ${line}")
+  endif()
+endforeach()
 if(MSVC)
   add_compile_options(/W4 /WX)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-  add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow)
+  add_compile_options(${warning_flags})
   # Keep the local checkout path out of debug info and __FILE__.
   include(CheckCCompilerFlag)
   check_c_compiler_flag("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=." HAS_PREFIX_MAP)
@@ -26,70 +54,15 @@ else()
     add_link_options(-fsanitize=address,undefined)
   endif()
 endif()
-# The compiler in C, but for the one part that is written twice.
-add_library(ery_core OBJECT compiler/compile.c compiler/ir/arena.c compiler/ir/graph.c
-  compiler/frontend/link.c compiler/frontend/scope.c compiler/frontend/generic.c
-  compiler/frontend/lexer.c compiler/frontend/lower.c
-  compiler/frontend/expr.c compiler/frontend/access.c compiler/frontend/call.c
-  compiler/frontend/apart.c
-  compiler/frontend/owner.c compiler/frontend/storage.c
-  compiler/frontend/types.c compiler/frontend/statement.c compiler/frontend/function.c
-  compiler/frontend/head.c compiler/frontend/edition.c compiler/frontend/method.c
-  compiler/frontend/template.c compiler/frontend/serve.c compiler/frontend/model.c compiler/frontend/model_list.c
-  compiler/frontend/parser.c
-  compiler/semantic/names.c compiler/semantic/infer.c compiler/ir/validate.c
-  compiler/ir/rules.c compiler/ir/flow.c compiler/ir/separate.c compiler/ir/layout.c compiler/ir/streams.c
-  interpreter/eval.c interpreter/owning.c interpreter/host.c interpreter/access.c
-  interpreter/network.c interpreter/netx.c
-  compiler/backend/c/emit.c compiler/backend/c/part.c
-  compiler/backend/c/scalar.c compiler/backend/c/storage.c compiler/backend/c/runtime.c
-  compiler/backend/c/access.c
-  compiler/backend/c/network.c compiler/backend/c/ready.c
-  compiler/backend/c/netx.c compiler/backend/c/netx_sup.c compiler/backend/c/netx_tls.c
-  compiler/backend/x64.c
-  compiler/backend/check/decode.c compiler/backend/check/reciprocal.c
-  compiler/backend/check/term.c
-  compiler/backend/check/machine.c compiler/backend/check/memory.c
-  compiler/backend/check/machine_arm64.c compiler/backend/check/decode_arm64.c
-  compiler/backend/check/storage.c compiler/backend/check/lifetime.c
-  compiler/backend/check/together.c compiler/backend/check/facts.c
-  compiler/backend/check/parts.c compiler/backend/check/digest.c compiler/backend/check/meaning.c
-  compiler/backend/check/witness.c compiler/backend/check/object.c
-  compiler/backend/check/library.c compiler/backend/check/library_arm64.c
-  compiler/backend/check/runtimes.c
-  compiler/backend/check/inline.c
-  compiler/backend/check/macho.c
-  compiler/backend/check/macho_netx.c
-  compiler/backend/native/target.c compiler/backend/native/profile.c
-  compiler/backend/native/reciprocal.c
-  compiler/backend/native/parts.c compiler/backend/native/orders.c
-  compiler/backend/native/facts.c compiler/backend/native/carry.c
-  compiler/backend/native/live.c compiler/backend/native/turn.c
-  compiler/backend/native/allocate.c
-  compiler/backend/native/x64/storage.c compiler/backend/native/x64/call.c
-  compiler/backend/native/x64/steady.c
-  compiler/backend/native/x64/memory.c
-  compiler/backend/native/x64/select.c compiler/backend/native/x64/encode.c
-  compiler/backend/native/arm64/encode.c compiler/backend/native/arm64/runtime.c
-  compiler/backend/native/arm64/kept.c compiler/backend/native/arm64/access.c
-  compiler/backend/native/arm64/network.c compiler/backend/native/arm64/export.c
-  compiler/backend/native/arm64/bulk.c
-  compiler/backend/native/x64/runtime.c compiler/backend/native/x64/host.c
-  compiler/backend/native/x64/access.c compiler/backend/native/x64/network.c
-  compiler/backend/native/x64/queue.c
-  compiler/backend/native/x64/library.c compiler/backend/native/library.c
-  compiler/backend/native/inline.c compiler/backend/native/macho.c
-  compiler/backend/native/x64/darwin.c
-  compiler/backend/native/x64/bulk.c
-  compiler/backend/check/bulk.c
-  compiler/backend/native/native.c)
+# The compiler in C, but for the parts that are written twice.
+add_library(ery_core OBJECT ${sources_core})
 target_include_directories(ery_core PUBLIC include PRIVATE compiler)
-# With the encoder and ELF64 writers in C this is the compiler everything starts from.
-add_library(ery STATIC $<TARGET_OBJECTS:ery_core> compiler/backend/native/x64/form.c
-  compiler/backend/native/image.c compiler/backend/native/elf.c)
+# With the encoder and the object writers in C this is the compiler everything
+# starts from.
+add_library(ery STATIC $<TARGET_OBJECTS:ery_core> ${sources_c_writers})
 target_include_directories(ery PUBLIC include PRIVATE compiler)
 # The standard library is Erydan text that the compiler holds as bytes.
-foreach(name io args fs text net http json netx web core console model site serve)
+foreach(name IN LISTS standard_modules)
   set(library_source ${PROJECT_SOURCE_DIR}/compiler/std/${name}.ery)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${library_source})
   file(READ ${library_source} ${name}_BYTES HEX)
@@ -100,40 +73,42 @@ target_sources(ery_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/library.c)
 include(cmake/parts.cmake)
 # The WebAssembly backend is written in Erydan, so it is a library of its own that
 # `stage` does not link.
-add_library(ery_wasm STATIC compiler/backend/wasm/lower.c
-  compiler/backend/wasm/emit.c compiler/backend/wasm/check.c)
+add_library(ery_wasm STATIC ${sources_wasm})
 target_include_directories(ery_wasm PRIVATE compiler)
 target_include_directories(ery_wasm PUBLIC include)
 target_link_libraries(ery_wasm PUBLIC ${wasm_module_object} ${wasm_check_object})
 add_dependencies(ery_wasm made)
-# The same compiler as `ery`, with the encoder and ELF64 writers in Erydan.
+# The same compiler as `ery`, with the encoder and the object writers in Erydan.
 # `stage`, which makes them, has `ery`, so nothing here depends on itself.
 # What links `ery_self` has no C fallback for those parts.
-add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core>
-  compiler/backend/native/x64/form_part.c
-  compiler/backend/native/image_part.c
-  compiler/backend/native/elf_part.c)
+add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core> ${sources_ery_writers})
 target_include_directories(ery_self PUBLIC include PRIVATE compiler)
 target_link_libraries(ery_self PUBLIC ${x64_form_object} ${elf_image_object}
-  ${elf_object_object})
+  ${elf_object_object} ${macho_object_object})
 add_dependencies(ery_self made)
-add_executable(erydan driver/main.c driver/act.c driver/command.c driver/inspect.c driver/sha256.c
-  driver/identity.c)
+add_executable(erydan ${sources_cli})
 add_dependencies(erydan made)
 target_link_libraries(erydan PRIVATE ery_wasm ery_self ${revision_object} ${inspect_object}
   ${command_object})
 include(cmake/identity.cmake)
+# The build of the product without CMake, tooling/build. Its planner is a part,
+# and the host it knows is macOS.
+if(APPLE AND parts_target)
+  add_executable(ery_build ${sources_builder} driver/sha256.c)
+  set_target_properties(ery_build PROPERTIES OUTPUT_NAME ery-build)
+  target_include_directories(ery_build PRIVATE compiler)
+  target_link_libraries(ery_build PRIVATE ${plan_object} ${revision_object})
+  add_dependencies(ery_build made)
+endif()
 if(UNIX)
-  add_library(ery_netx STATIC runtime/netx/netx_core.c runtime/netx/netx_dns.c
-    runtime/netx/netx_supervisor.c runtime/netx/netx_tls.c runtime/netx/netx_abi.c)
+  add_library(ery_netx STATIC ${sources_netx})
   target_include_directories(ery_netx PUBLIC include PRIVATE runtime/netx)
-  target_sources(erydan PRIVATE driver/modules.c driver/streams.c driver/files.c
-    driver/network.c driver/netx.c)
+  target_sources(erydan PRIVATE ${sources_cli_unix})
   target_link_libraries(erydan PRIVATE ery_netx)
   if(APPLE)
-    target_compile_options(ery_netx PRIVATE "-mmacosx-version-min=13.0")
-    target_link_libraries(ery_netx PUBLIC "-framework Security" "-framework CoreFoundation")
-    target_link_libraries(erydan PRIVATE "-framework Security" "-framework CoreFoundation")
+    target_compile_options(ery_netx PRIVATE ${macos_netx_flags})
+    target_link_libraries(ery_netx PUBLIC ${macos_frameworks})
+    target_link_libraries(erydan PRIVATE ${macos_frameworks})
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(OpenSSL QUIET)
     if(OpenSSL_FOUND)
@@ -144,7 +119,7 @@ if(UNIX)
       target_compile_definitions(erydan PRIVATE HOST_TLS_OPENSSL=1)
     endif()
   endif()
-  target_compile_definitions(erydan PRIVATE MODULE_HOST)
+  target_compile_definitions(erydan PRIVATE ${driver_defines})
   if(SANITIZE)
     # The driver has the instrumented runtime. A native program has nothing of a
     # sanitizer to link with, so the archive that programs get is made without.
@@ -161,9 +136,7 @@ if(UNIX)
   endif()
 endif()
 if(UNIX AND NOT CMAKE_CROSSCOMPILING)
-  target_sources(erydan PRIVATE driver/posix.c driver/archive.c driver/develop.c
-    driver/project.c driver/cache.c driver/start.c driver/human.c driver/format.c
-    driver/update.c driver/release.c driver/minisign.c driver/ed25519.c driver/digest64.c)
+  target_sources(erydan PRIVATE ${sources_cli_posix})
   target_link_libraries(erydan PRIVATE ${archive_object} ${manifest_object} ${format_object})
   target_compile_definitions(erydan PRIVATE HOST_CC="${CMAKE_C_COMPILER}")
   # The native backend needs only a linker, and only for the target that is here.
@@ -188,9 +161,9 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
       else()
         set(macos_target x86_64-macos)
       endif()
-      target_compile_definitions(erydan PRIVATE HOST_MACOS_TOOLCHAIN=1
-        HOST_ARCH="${CMAKE_SYSTEM_PROCESSOR}" HOST_TARGET="${macos_target}")
-      target_compile_definitions(erydan PRIVATE HOST_NETX=1)
+      string(REPLACE "@arch@" "${CMAKE_SYSTEM_PROCESSOR}" macos_defines "${macos_defines}")
+      string(REPLACE "@target@" "${macos_target}" macos_defines "${macos_defines}")
+      target_compile_definitions(erydan PRIVATE ${macos_defines})
     endif()
   endif()
   set(native ON)
@@ -318,6 +291,35 @@ if(BUILD_TESTING)
   target_link_libraries(elf_parts_test PRIVATE ery ${elf_image_object} ${elf_object_object})
   add_dependencies(elf_parts_test made)
   add_test(NAME elf_parts COMMAND elf_parts_test)
+  # Includes macho_part.c under an alternate name beside `ery`.
+  add_executable(macho_parts_test tests/conformance/macho_parts.c)
+  target_include_directories(macho_parts_test PRIVATE compiler ${made} tooling/erydan)
+  if(parts_target)
+    target_compile_definitions(macho_parts_test PRIVATE ERYDAN_NATIVE_PARTS)
+  endif()
+  target_link_libraries(macho_parts_test PRIVATE ery ${macho_object_object})
+  add_dependencies(macho_parts_test made)
+  add_test(NAME macho_parts COMMAND macho_parts_test)
+  if(native)
+    add_test(NAME macho_parts_driver COMMAND macho_parts_test $<TARGET_FILE:erydan> .
+      ${PROJECT_SOURCE_DIR}/examples/library/parts.ery)
+  endif()
+  if(TARGET ery_build)
+    add_executable(plan_test tests/conformance/plan.c)
+    target_include_directories(plan_test PRIVATE ${made})
+    target_link_libraries(plan_test PRIVATE ${plan_object})
+    add_dependencies(plan_test made)
+    add_test(NAME plan COMMAND plan_test)
+    add_test(NAME builder COMMAND ${CMAKE_COMMAND} -Dbuilder=$<TARGET_FILE:ery_build>
+      -Dstage=$<TARGET_FILE:stage> -P ${PROJECT_SOURCE_DIR}/tests/conformance/builder.cmake)
+    set_tests_properties(builder PROPERTIES TIMEOUT 120)
+    add_test(NAME bootstrap COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+      -Dtarget=${parts_target} -P ${PROJECT_SOURCE_DIR}/tests/conformance/bootstrap.cmake)
+    set_tests_properties(bootstrap PROPERTIES TIMEOUT 600)
+    add_test(NAME equivalence COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+      -Dbuilder=$<TARGET_FILE:ery_build> -Dcc=${CMAKE_C_COMPILER}
+      -P ${PROJECT_SOURCE_DIR}/tests/conformance/equivalence.cmake)
+  endif()
   add_executable(straight_test tests/conformance/straight.c)
   target_link_libraries(straight_test PRIVATE ery)
   target_include_directories(straight_test PRIVATE compiler)

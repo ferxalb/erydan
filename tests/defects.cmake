@@ -42,7 +42,7 @@ set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
-set(code bulk bulk_read form elf_parts straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(code bulk bulk_read form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served std_edges streams access network http network_programs streams_programs access_programs)
 set(netx netx)
@@ -56,7 +56,7 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test
+  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline) # they take a second or two
 list(APPEND targets macho_test darwin_test arm64_test inline_test)
@@ -67,6 +67,8 @@ else() # these need that system, and a defect that only they notice survives her
   list(REMOVE_ITEM targets oom_test mutant_test)
   list(PREPEND code macho_programs macho_netx)
   list(APPEND targets macho_netx_test)
+  list(PREPEND code plan builder)
+  list(APPEND targets plan_test ery_build)
 endif()
 prepare()
 
@@ -964,6 +966,7 @@ plant(${f} "put_le(out, at, 62, 2)" "put_le(out, at, 3, 2)")
 plant(${f} "0xfffffffffffffffc" "0")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_wasm.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_arm64.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/defects_build.cmake")
 # The file that the linker of macOS makes, which only that host has.
 set(needs Darwin)
 set(f compiler/backend/check/macho.c)

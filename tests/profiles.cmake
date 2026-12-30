@@ -7,7 +7,8 @@
 #
 # Profiles, as CTest labels. FULL is every suite, so it takes no label.
 #   local host-relevant suites for local development (Release, 1 suite at a time;
-#         excludes arm64, Linux-only, cross-target, campaigns and large generators)
+#         excludes arm64, Linux-only, cross-target, campaigns, large generators and
+#         the build of the product from nothing, `bootstrap`)
 #   fast  quick checks while working: ctest -L '^fast$'
 # A pull request runs FULL. `local` does not change what CI covers.
 # tooling/exhaustive.cmake goes beyond FULL.
@@ -52,6 +53,12 @@ set(suites
   bulk_read:fast:3:all
   form:fast:1:all
   elf_parts:fast:1:all
+  macho_parts:fast:1:all
+  macho_parts_driver:fast:1:native
+  plan:fast:1:builder
+  builder:fast:8:builder
+  bootstrap:full:80:builder
+  equivalence:fast:6:builder
   straight:fast:1:all
   arm64:fast:2:all
   image:fast:1:all
@@ -156,6 +163,10 @@ set(need_linux FALSE)
 set(need_direct FALSE)
 set(need_x64 FALSE)
 set(need_macos FALSE)
+set(need_builder FALSE)
+if(TARGET ery_build) # macOS with parts in machine code
+  set(need_builder TRUE)
+endif()
 set(need_engine FALSE)
 set(need_tls FALSE)
 if(tls_clients) # programs of the host that no build needs
@@ -194,7 +205,7 @@ set(local_suites
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
   guard infer context whole types modules flow driver native modules_native built_parts
   direct streams_programs access_programs network_programs ready
-  library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges)
+  library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

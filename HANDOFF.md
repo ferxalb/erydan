@@ -4,6 +4,32 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Build engine
+
+On macOS `ery-build` builds `erydan`, `libery_netx.a` and itself without CMake or make, and tooling/bootstrap.sh makes it from the C compiler alone ([ADR 035](docs/adr/035-build-engine.md)). The Mach-O object writer is in Erydan in the driver. This is Stage 1 of the ADR. Stage 2 is not reached and needs a compiler in Erydan.
+
+On `macOS 26 x86_64`, one compilation at a time, the product of `--target erydan`. The engine also makes `libery_netx.a` and itself:
+
+| Build | CMake, Unix Makefiles | ery-build |
+| --- | --- | --- |
+| from nothing, wall / CPU | 79 s / 78 s, after 5 s of configuring | 36 s / 35 s |
+| without changes, wall / CPU | 5.04 to 5.07 s / 5.0 s | 0.09 to 0.10 s / 0.09 s |
+| one empty line added to driver/human.c, wall / CPU | 6.2 s / 6.2 s | 0.57 s / 0.53 s, 5 processes |
+| without changes, processes started | at least 21 by make | 0, also with `fork` denied by the kernel |
+| largest resident set, without changes | 13.8 MB | 5.6 MB |
+| output directory | 10.7 MB, BUILD_TESTING off | 5.4 MB |
+
+The first build with tooling/bootstrap.sh took 77 s, since it compiles the compiler once for itself and again in the engine. Bytes written were not measured. That a build without changes writes no file was checked by times and contents.
+
+Left to do:
+
+- The engine runs one action at a time and knows macOS only. `macOS 26 arm64` and `macOS 15` have not run it.
+- On `macOS 26 x86_64` the two builds gave the same bytes for the generated parts, the objects of C and the members of `libery_netx.a`, the same imports and symbols for the driver, and the same output for all example programs. The drivers differ by the order of their objects, and so by a few bytes of padding.
+- The `erydan` of the engine passed the protocol suite (tests/differential/cli.cmake) and builds native programs. The other suites run against the one that CMake builds.
+- The `local` gates passed all 91 suites in Release on `macOS 26 x86_64`, with one job and one suite at a time, and `bootstrap`, which is not one of them, passed on its own. tooling/affected.cmake names six jobs of exhaustive.yml: planted defects, campaigns, and planted defects and sanitizers on both macOS architectures. None of them ran, so `macOS arm64` has never run the engine.
+- tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
+- ARM64 instruction forms are still C.
+
 ## Release closure
 
 **The project cache is gone**, not bounded. It could not refuse a planted program: the binary and its digest lay together in a directory that the project's writer controls, and a test with the earlier driver delivered and ran a planted one. A cache that authenticates needs a key outside the project, which is new work and is not done. `driver/cache.c` now builds into `build/staging` under a lock on `build/.erydan` and replaces an output only if its bytes differ. Persistent storage for a cache is 0 bytes, so there is no budget or eviction to configure.
@@ -49,14 +75,14 @@ Left as they are:
 - `bench_scale` native: 1,000 lines compile 0.56 ms / emit 2.16 ms (`object_ms` 0.02 ms, peak 3,924 KiB); 10,000 lines compile 7.68 ms / emit 21.16 ms (`object_ms` 0.06 ms, peak 13,432 KiB).
 - The allocator still gives a value one place for its life. The loops of these programs spill nothing, so splitting has no measurement in its favour. A version of SHA-256 that kept its state in variables across a whole block spilled and was a quarter slower. Writing it with copies in the loop settled that, and it is the case to begin with.
 - AVX2 is not used, for the reason in the [contract](docs/internals/native.md#read-only-bulk-byte-operations).
-- The x86-64 encoder (`tooling/erydan/x64_form.ery`) and ELF64 writers (`tooling/erydan/elf_image.ery` and `tooling/erydan/elf_object.ery`) are built in Erydan for `ery_self` with no C fallback, while `stage` links their C references in `ery` ([ADR 031](docs/adr/031-erydan-in-erydan.md)). `cmake/parts.cmake` holds the part rules to keep `CMakeLists.txt` under 1,000 lines. In C remain the frontend, the validator, the interpreter, selection, allocation, facts, jumps and links, the fixed sequences, everything for arm64, Mach-O writers, the witness and the C backend.
+- The x86-64 encoder (`tooling/erydan/x64_form.ery`) and ELF64 writers (`tooling/erydan/elf_image.ery` and `tooling/erydan/elf_object.ery`) are built in Erydan for `ery_self` with no C fallback, while `stage` links their C references in `ery` ([ADR 031](docs/adr/031-erydan-in-erydan.md)). `cmake/parts.cmake` holds the part rules to keep `CMakeLists.txt` under 1,000 lines, and tooling/sources.txt the lists of sources and parts. In C remain the frontend, the validator, the interpreter, selection, allocation, facts, jumps and links, the fixed sequences, everything for arm64, the witness and the C backend.
 - `aarch64-linux` remains refused with E503: it requires an AArch64 ELF64 object writer (`EM_AARCH64`, `R_AARCH64_CALL26`), a Linux AAPCS64 `svc #0` runtime (4 KiB pages, `x18` allocatable vs Darwin reserved), witness digest allowlist updates, and qualification on actual Linux arm64 hardware (not emulation).
 
 ## Verification
 
 The default source build leaves the suites and benchmark executables out of the build. The gates and CI enable the suites explicitly, and benchmark executables have named targets. The bootstrap publishes changed parts atomically and preserves identical declarations and objects, as described in [ADR 031](docs/adr/031-erydan-in-erydan.md). The strict Clang build also checks the unsigned capacity sum for generic callable bitsets.
 
-The source build still needs C17 and CMake, and the macOS distribution still needs the Apple linker and SDK for native builds. Qualification of the exact release commit and the corresponding CI evidence remain pending.
+The suites, gates, installation and releases still need CMake, and so does the source build on Linux, and the macOS distribution still needs the Apple linker and SDK for native builds. Qualification of the exact release commit and the corresponding CI evidence remain pending.
 
 On macOS 26 x86_64, a Release rebuild of `stage` preserved all 22 generated
 products and left `erydan` untouched. With the changes of [Release closure](#release-closure), the `local` gates passed all 86 suites in Release, with one job and one suite at a time. `tooling/affected.cmake` selects for this change the planted defects of `compiler/frontend/generic.c`, the mutation run, and sanitizers on `macOS x86_64`, `macOS arm64` and `Ubuntu arm64` for `driver/cache.c`. None of these ran here. No sanitizer build of the new driver code has run, and no comparison of performance.

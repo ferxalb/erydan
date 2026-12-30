@@ -1,11 +1,25 @@
 # Programs that own buffers, natively at both supported levels: the examples, a
 # trap with buffers held in every way, and generated programs. Inputs: cli, tool
-# (emits C), generator, root, native, cc, strict (GCC or Clang) and sanitize.
+# (emits C), generator, root, native, cc, strict (GCC or Clang), sanitize and
+# part: `random` for the first half of 10,000 generated programs with 12 native
+# cases, `random_1` for the second half with 12 native cases, and otherwise for
+# the handwritten examples, traps and budget edges.
 cmake_minimum_required(VERSION 4.5)
 include("${CMAKE_CURRENT_LIST_DIR}/hooked.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/resource-cases")
+set(half 5000)
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
+
+if(part STREQUAL "random")
+  generated_range(0 ${half} 2500 12)
+  no_leftovers()
+  return()
+elseif(part STREQUAL "random_1")
+  generated_range(${half} 10000 2500 12)
+  no_leftovers()
+  return()
+endif()
 
 # Results known without running them: primes below 10,000; the sum of the first
 # 100 squares and the capacity 128; sorted digits; 7 * (1 + 3 + 5 + 7 + 9) and 5
@@ -51,5 +65,4 @@ if(native)
   endif()
 endif()
 
-generated(10000 5000 24)
 no_leftovers()

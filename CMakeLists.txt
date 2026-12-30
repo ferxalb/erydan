@@ -622,7 +622,15 @@ if(BUILD_TESTING)
     -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
     -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
     -P ${PROJECT_SOURCE_DIR}/tests/differential/resource.cmake)
-  set_tests_properties(resource_native PROPERTIES TIMEOUT 170)
+  foreach(part random random_1)
+    add_test(NAME resource_${part} COMMAND ${CMAKE_COMMAND} -Dpart=${part}
+      -Dcli=$<TARGET_FILE:erydan>
+      -Dtool=$<TARGET_FILE:generated_tool> -Dgenerator=$<TARGET_FILE:resource_generated>
+      -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
+      -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/resource.cmake)
+  endforeach()
+  set_tests_properties(resource_native resource_random resource_random_1 PROPERTIES TIMEOUT 170)
   add_executable(compose_generated tests/differential/compose.c tests/differential/composed.c)
   target_link_libraries(compose_generated PRIVATE once ery)
   target_include_directories(compose_generated PRIVATE compiler)

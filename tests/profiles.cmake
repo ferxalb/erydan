@@ -118,7 +118,9 @@ set(suites
   native:fast:6:all
   modules_native:fast:1:all
   memory_native:full:8:all
-  resource_native:full:12:all
+  resource_native:full:5:all
+  resource_random:full:7:all
+  resource_random_1:full:7:all
   compose_native:full:8:all
   compose_random:full:8:all
   compose_random_1:full:4:all

@@ -35,7 +35,8 @@ list(GET pub_keys 0 first_key)
 # Build a minimal PATH directory that contains required POSIX tools but no minisign.
 set(no_ms "${work}/no-minisign")
 file(MAKE_DIRECTORY "${no_ms}")
-foreach(tool sh uname tr wc tail cat mktemp chmod rm cp mkdir tar mv ln dirname rmdir sync grep)
+# GNU tar runs gzip as a program of its own, so it has to be there.
+foreach(tool sh uname tr wc tail cat mktemp chmod rm cp mkdir tar gzip mv ln dirname rmdir sync grep)
   find_program(found_${tool} "${tool}" PATHS /bin /usr/bin NO_DEFAULT_PATH)
   if(NOT found_${tool})
     find_program(found_${tool} "${tool}")

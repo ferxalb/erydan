@@ -324,12 +324,6 @@ bool own_path(char out[4096]) {
   strcpy(out, real);
   return true;
 }
-#if !(defined(HOST_MACOS_TOOLCHAIN) && defined(HOST_NETX))
-bool netx_runtime(char out[4096]) {
-  out[0] = 0; /* nothing is linked: the C that is generated has it */
-  return false;
-}
-#endif
 #if defined(HOST_LD) || defined(HOST_MACOS_TOOLCHAIN)
 /* A regular file of at most `most` bytes, or NULL. */
 static unsigned char *load(const char *path, size_t most, size_t *n) {

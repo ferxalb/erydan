@@ -158,7 +158,7 @@ cmake -Dbuild=build-release -Dout=dist -Dtarget=x86_64-macos -P tooling/package.
 
 ## Troubleshooting
 
-- `ery doctor` reports resolved `cc`, `ld`, macOS SDK availability, and supported backends.
+- `ery doctor` builds a small program with each backend and says which of them work. Its `network runtime` is what programs with `std::netx` need: on macOS `libery_netx.a`, and on Linux the C compiler with the OpenSSL that this compiler was configured with. It says nothing of TLS if there was none.
 - On macOS, `xcrun --sdk macosx --show-sdk-path` must succeed to link native binaries.
 - On macOS versions before macOS 15, `app.listen_tls` fails closed because in-memory PKCS#12 import (`kSecImportToMemoryOnly`) is unavailable; login keychain persistence is never used.
 - For explicit `--backend native`, Erydan never falls back silently to C. Use `--backend c` when a target lacks native support for a feature (such as `std::netx` on `x86_64-linux`).

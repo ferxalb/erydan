@@ -5,6 +5,8 @@
 First public release. The compiler uses [EryIR 14](docs/internals/ir.md).
 
 - **Projects no longer keep builds for reuse.** `ery build`, `run` and `test` make the program again each time, so `ery build --json` reports `cache` as `miss`. The build cache of v0.0.1 had no size limit and could deliver a program that somebody else had put into `build/cache`. A build removes what it left. An output that already holds what was built is not rewritten. See [building again](docs/projects.md#building-again).
+- **`erydan build`, `run`, `check` and `inspect` find the edition of a file themselves**, as `ery check FILE` did. A file of the 2026 edition no longer needs `--edition 2026` there and is not refused with E101 or E102. Classic programs and commands that name an edition give what they gave. See [editions](docs/language/edition.md#which-edition-a-file-has).
+- `ery doctor` on Linux no longer reports the network runtime as `missing` where programs with `std::netx` can be built. It builds one to find out.
 - Classic and 2026 edition source, with type inference, modules, generics, checked integer arithmetic, owned buffers and exclusive loans.
 - Reference interpreter, C and native backends, and import-free WebAssembly modules. Native artifacts pass an independent witness. See [host and target support](docs/internals/targets.md).
 - Standard library for streams, files, TCP, HTTP and JSON. The web API includes typed JSON models, bounded streaming and supervised workers on supported backends.

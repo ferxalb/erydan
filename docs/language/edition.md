@@ -24,7 +24,7 @@ print("Total: {total}")
 | a project | `edition` in [ery.toml](../projects.md#erytoml), and `classic` under `[editions]` for modules of the other one |
 | a file by itself | `--edition 2026` or `--edition classic`, and without them how the file begins |
 
-A file is Classic if it is empty or begins with `import`, `fn`, `generic`, a `pub` before one of these, or a `struct` or `enum` with a brace. Anything else is of the 2026 edition. The commands for tools, those with `--json` or `--backend`, take a file as Classic unless `--edition 2026` or `--edition auto` is given, so what they answered before is unchanged. `ery run FILE` also needs `--edition classic` for a Classic file. No word of the new edition is reserved in Classic.
+A file is Classic if it is empty or begins with `import`, `fn`, `generic`, a `pub` before one of these, or a `struct` or `enum` with a brace. Anything else is of the 2026 edition. No Classic program begins otherwise, so each still means what it did. The [commands for tools](../cli.md), those with `--app`, `--json` or `--backend`, decide in the same way for the root and for each file that it imports. An edition that is named holds for all of them. Without one of these options, `ery run FILE` needs `--edition classic` for a Classic file. No word of the new edition is reserved in Classic.
 
 ## Grammar
 

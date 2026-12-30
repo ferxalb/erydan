@@ -594,11 +594,36 @@ static int targets(void) {
   }
   return 0;
 }
+/* Whether a program with std::netx can be made, by the way that `run` and
+   `build` take here without a backend named: macOS links an archive that
+   stands beside the compiler, and elsewhere the C compiler has to build it,
+   with the TLS library if this driver was configured with one. */
+static bool network_here(const char *program) {
+#ifdef HOST_MACOS_TOOLCHAIN
+  char runtime[4096];
+  (void)program;
+  return netx_runtime(runtime);
+#else
+  static const unsigned char trial[] = "import std::netx fn main() { 0 }";
+  Source s[1 + STANDARD_MODULES] = {{.text = trial, .bytes = sizeof trial - 1}};
+  for (unsigned k = 0; k < STANDARD_MODULES; k++)
+    s[1 + k] = *standard_source(k);
+  Error e;
+  Program *p = compile_modules(s, 1, &e);
+  const bool made =
+      p && make_program(p, &(Plan){.backend = BACKEND_C, .net = true}, NULL,
+                        program, NULL, &e);
+  if (made)
+    unlink(program);
+  release(p);
+  return made;
+#endif
+}
 static int doctor(void) {
-  char runtime[4096], out[] = P_tmpdir "/ery-XXXXXX", program[64];
+  char out[] = P_tmpdir "/ery-XXXXXX", program[64];
   static const unsigned char trial[] = "fn main() { 0 }";
   const bool cc = host_cc_available();
-  bool links = false, compiles = false;
+  bool links = false, compiles = false, network = false;
   Error e;
   Program *p = compile(trial, sizeof trial - 1, &e);
   if (p && mkdtemp(out)) {
@@ -612,6 +637,7 @@ static int doctor(void) {
         p, &(Plan){.backend = BACKEND_C, .profile = PROFILE_RELEASE}, NULL,
         program, NULL, &e);
     unlink(program);
+    network = network_here(program);
     rmdir(out);
   }
   release(p);
@@ -627,7 +653,7 @@ static int doctor(void) {
          compiles ? "works"
          : cc     ? "does not work"
                   : "missing, so --backend c cannot build",
-         !native_here() || netx_runtime(runtime) ? "found" : "missing");
+         network ? "found" : "missing");
   describe_updates();
   return links || compiles ? 0 : 1;
 }

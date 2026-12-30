@@ -13,7 +13,7 @@ erydan build FILE BACKEND (--library | --object | --dynamic) --out OUT --header 
 erydan build FILE --backend wasm --target wasm32-core --out OUT [--json]
 ```
 
-FILE is the root module. Its [imports](language/modules.md#files) are read from its directory. Options stand in the order shown, and anything else is E012. A source is read as Classic. `--edition 2026` reads the root and what it imports as the [2026 edition](language/edition.md), and `--edition auto` each file as what it [begins like](language/edition.md#which-edition-a-file-has). It may stand anywhere.
+FILE is the root module. Its [imports](language/modules.md#files) are read from its directory. Options stand in the order shown, and anything else is E012. Each file is read as the edition that it [begins like](language/edition.md#which-edition-a-file-has), in every command. `--edition 2026` or `--edition classic` reads the root and what it imports as that one, and `--edition auto` says what holds without it. It may stand anywhere after FILE.
 
 | Command | Does |
 | --- | --- |

@@ -18,10 +18,11 @@ Erydan is moving into Erydan, one part after another, and C is what it moves awa
 | tools of the repository, tooling/erydan | Erydan. The first is SHA-256, and a test compares it with the tools of others |
 | of the driver, SHA-256 (tooling/erydan/revision.ery), the archive of a library (archive.ery), the records of `inspect` (inspect.ery) and what a command line means (command.ery) | Erydan. The build makes verified machine code of them on x86_64 Linux and macOS, and C elsewhere ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the compiler, every byte of a WebAssembly module and its check (tooling/erydan/wasm_*.ery) | Erydan, made in the same way. The tables it reads and its memory are C ([WebAssembly](internals/wasm.md)) |
-| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
+| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery), the Mach-O object writer (macho_object.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c, native/macho.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
+| of the build of Erydan itself, what has to run, in which order and why (tooling/erydan/plan.ery) | Erydan. The files, processes and publication of tooling/build are C ([ADR 035](adr/035-build-engine.md)) |
 | the rest of the compiler and driver, and the interpreter | C17 |
 
-The build turns the library into bytes of the compiler, and a program compiles the modules that it imports like its own. So the library passes the same validator and witness as any program. A C17 compiler is still all that a fresh clone needs, and nothing depends on an Erydan that was built before: `stage` (tooling/stage.c), which is the compiler as a library, makes the parts of the driver while it is built: an object and a header, or C.
+The build turns the library into bytes of the compiler, and a program compiles the modules that it imports like its own. So the library passes the same validator and witness as any program. A C17 compiler and CMake, or on macOS the compiler alone, is all that a fresh clone needs, and nothing depends on an Erydan that was built before: `stage` (tooling/stage.c), which is the compiler as a library, makes the parts of the driver while it is built: an object and a header, or C.
 
 ## Subsystems
 
@@ -49,6 +50,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | a library for C | nothing. The state of a call lies in the frame of its entry, and exports and header are computed from EryIR | nobody | one call | `emit_library`, `emit_header` in include/erydan/ery.h |
 | runtime of a native program | the arena, records, counters and mappings | its own routines, which the entry and generated code call | from the first buffer to the end of the process | the [contracts](internals/native.md#contracts) |
 
+| the build of Erydan without CMake | the output directory of `ery-build`: its products, record and lock | tooling/build | until the directory is removed | build.h, tooling/build/product.txt |
 | project builds | the files under `build/`, marked by `build/.erydan`, whose lock admits one writer | driver/cache.c | until the next build of the same file, or `ery clean` | cache.h |
 | an installation | the files under a prefix, named by `share/erydan/.installed-manifest` | tooling/install.sh, which `ery update` runs | until `--uninstall` | the manifest |
 
@@ -56,6 +58,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 
 | Fact | Kept in | Everyone else |
 | --- | --- | --- |
+| which sources and parts the product has, and the settings both builds share | tooling/sources.txt | CMakeLists.txt, tooling/build and tooling/bootstrap.sh read it |
 | spelling and position | the source bytes of each module | EryIR holds spans |
 | the edition of a module | `Dialect`, given by the caller of `compile_as` for each source | the parser asks for it. EryIR does not have it |
 | that text is UTF-8 | the frontend's bindings and the checks that it places | EryIR has bytes. No stage relies on more |
@@ -104,7 +107,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |
 | ir/flow.c, separate.c | what depends on paths, what one call may reach twice |
 | interpreter/eval.c, owning.c, host.c, access.c, network.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock |
-| backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
+| backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c, macho_part.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
 | backend/native/parts.c | what values registers and slots are, and what each instruction reads, writes and copies |
 | backend/native/live.c, allocate.c | what needs a place and for how long, which place |
 | backend/native/inline.c | the program without calls of short functions, for the generator |

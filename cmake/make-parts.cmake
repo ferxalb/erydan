@@ -1,8 +1,23 @@
-# Check each part against the exact stage and inputs that last completed it.
+# Check each part against the exact stage and inputs that last completed it, and
+# its products against what that completion left.
 cmake_minimum_required(VERSION 4.5)
 list(GET stage_command -1 stage)
 file(SHA256 "${stage}" compiler)
 file(SHA256 "${CMAKE_CURRENT_LIST_FILE}" rule)
+
+# The inputs and what was made of them: a product that was changed since, or is
+# gone, does not match. This shows a change and authenticates nothing.
+function(recorded key outputs result)
+  foreach(output IN LISTS outputs)
+    set(digest absent)
+    if(EXISTS "${output}")
+      file(SHA256 "${output}" digest)
+    endif()
+    string(APPEND key ";${digest}")
+  endforeach()
+  string(SHA256 key "${key}")
+  set(${result} "${key}" PARENT_SCOPE)
+endfunction()
 
 function(make_part root sources outputs)
   set(key "${compiler};${rule};${stage_command};${target};${sources}")
@@ -16,12 +31,8 @@ function(make_part root sources outputs)
   if(EXISTS "${record}")
     file(READ "${record}" old LIMIT 65)
   endif()
-  foreach(output IN LISTS outputs)
-    if(NOT EXISTS "${output}")
-      set(old "")
-    endif()
-  endforeach()
-  if(key STREQUAL old)
+  recorded("${key}" "${outputs}" now)
+  if(now STREQUAL old)
     return()
   endif()
 
@@ -61,7 +72,8 @@ function(make_part root sources outputs)
     endif()
   endforeach()
   file(REMOVE ${temporary})
-  file(WRITE "${record}.new" "${key}")
+  recorded("${key}" "${outputs}" now)
+  file(WRITE "${record}.new" "${now}")
   file(RENAME "${record}.new" "${record}")
 endfunction()
 

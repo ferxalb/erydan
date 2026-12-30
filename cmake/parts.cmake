@@ -55,24 +55,16 @@ function(erydan_part file root)
     INCLUDE_DIRECTORIES "${made};${PROJECT_SOURCE_DIR}/tooling/erydan")
   set(parts ${parts} ${out} PARENT_SCOPE)
 endfunction()
-erydan_part(driver/sha256.c revision sha256)
-erydan_part(driver/archive.c archive)
-erydan_part(driver/inspect.c inspect)
-erydan_part(driver/command.c command)
-erydan_part(driver/project.c manifest)
-erydan_part(driver/format.c format)
-erydan_part(compiler/backend/native/x64/form_part.c x64_form)
-erydan_part(compiler/backend/native/image_part.c elf_image)
-erydan_part(compiler/backend/native/elf_part.c elf_object)
-erydan_part(compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes)
-erydan_part(compiler/backend/wasm/check.c wasm_check wasm_body wasm_read)
+set(wrappers)
+foreach(line IN LISTS source_lines)
+  if(line MATCHES "^part ([A-Za-z0-9_./-]+) ([a-z_0-9 ]+)$")
+    list(APPEND wrappers ${CMAKE_MATCH_1})
+    separate_arguments(part_names UNIX_COMMAND "${CMAKE_MATCH_2}")
+    erydan_part(${CMAKE_MATCH_1} ${part_names})
+  endif()
+endforeach()
 if(parts_target)
-  set_property(SOURCE driver/sha256.c driver/archive.c driver/inspect.c driver/command.c
-    driver/project.c driver/format.c
-    compiler/backend/native/x64/form_part.c
-    compiler/backend/native/image_part.c
-    compiler/backend/native/elf_part.c
-    compiler/backend/wasm/emit.c compiler/backend/wasm/check.c APPEND PROPERTY
+  set_property(SOURCE ${wrappers} APPEND PROPERTY
     COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
 endif()
 set(part_manifest "${CMAKE_CURRENT_BINARY_DIR}/parts-$<CONFIG>.cmake")

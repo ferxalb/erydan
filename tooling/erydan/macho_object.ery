@@ -1,0 +1,158 @@
+fn macho_commands() { 280 }
+fn macho_top() { 312 }
+
+fn aligned(n: u64) { (n + 15) / 16 * 16 }
+
+fn put_le(out: mut u8[], at: u64, value: u64, bytes: u64) {
+    let mut rest = value
+    let mut k = 0
+    while k < bytes {
+        out[at + k] = cast(u8, rest & 255)
+        rest = rest >> 8
+        k = k + 1
+    }
+    at + bytes
+}
+
+fn put_name(out: mut u8[], at: u64, name: u8[]) {
+    let mut k = 0
+    while k < len(name) {
+        out[at + k] = name[k]
+        k = k + 1
+    }
+    at + 16
+}
+
+pub fn macho_layout(text: u64, relocations: u64, symbols: u64, strings: u64,
+                    out: mut u64[]) -> u64 {
+    if len(out) < 5 || text >= 1u64 << 28 || relocations > 1u64 << 24 { return 0 }
+    if symbols >= 1u64 << 24 || strings >= 1u64 << 31 { return 0 }
+    let text_at = aligned(macho_top())
+    let links_at = aligned(text_at + text)
+    let symbols_at = links_at + relocations * 8
+    let strings_at = symbols_at + symbols * 16
+    let whole = strings_at + strings
+    if whole >= 1u64 << 32 { return 0 }
+    out[0] = text_at
+    out[1] = links_at
+    out[2] = symbols_at
+    out[3] = strings_at
+    out[4] = whole
+    5
+}
+
+pub fn macho_header(arm64: bool, text: u64, counts: u64[], at: u64[], out: mut u8[]) -> u64 {
+    if len(out) < macho_top() { return len(out) + 1 }
+    if len(counts) != 5 || len(at) != 5 { return len(out) + 2 }
+    let relocations = counts[0]
+    let locals = counts[1]
+    let defined = counts[2]
+    let undefined = counts[3]
+    let text_at = at[0]
+    let mut p = put_le(out, 0, 0xfeedfacf, 4)
+    let mut cpu = 0x01000007
+    let mut sub = 3
+    if arm64 {
+        cpu = 0x0100000c
+        sub = 0
+    }
+    p = put_le(out, p, cpu, 4)
+    p = put_le(out, p, sub, 4)
+    p = put_le(out, p, 1, 4)
+    p = put_le(out, p, 4, 4)
+    p = put_le(out, p, macho_commands(), 4)
+    p = put_le(out, p, 0, 8)
+    p = put_le(out, p, 0x19, 4)
+    p = put_le(out, p, 152, 4)
+    p = p + 16
+    p = put_le(out, p, 0, 8)
+    p = put_le(out, p, text, 8)
+    p = put_le(out, p, text_at, 8)
+    p = put_le(out, p, text, 8)
+    p = put_le(out, p, 7, 4)
+    p = put_le(out, p, 7, 4)
+    p = put_le(out, p, 1, 4)
+    p = put_le(out, p, 0, 4)
+    p = put_name(out, p, b"__text")
+    p = put_name(out, p, b"__TEXT")
+    p = put_le(out, p, 0, 8)
+    p = put_le(out, p, text, 8)
+    p = put_le(out, p, text_at, 4)
+    p = put_le(out, p, 4, 4)
+    let mut links_at = 0
+    if relocations > 0 { links_at = at[1] }
+    p = put_le(out, p, links_at, 4)
+    p = put_le(out, p, relocations, 4)
+    p = put_le(out, p, 0x80000400, 4)
+    p = put_le(out, p, 0, 8)
+    p = put_le(out, p, 0, 4)
+    p = put_le(out, p, 0x32, 4)
+    p = put_le(out, p, 24, 4)
+    p = put_le(out, p, 1, 4)
+    p = put_le(out, p, 13 << 16, 4)
+    p = put_le(out, p, 13 << 16, 4)
+    p = put_le(out, p, 0, 4)
+    p = put_le(out, p, 2, 4)
+    p = put_le(out, p, 24, 4)
+    p = put_le(out, p, at[2], 4)
+    p = put_le(out, p, locals + defined + undefined, 4)
+    p = put_le(out, p, at[3], 4)
+    p = put_le(out, p, counts[4], 4)
+    p = put_le(out, p, 0xb, 4)
+    p = put_le(out, p, 80, 4)
+    p = put_le(out, p, 0, 4)
+    p = put_le(out, p, locals, 4)
+    p = put_le(out, p, locals, 4)
+    p = put_le(out, p, defined, 4)
+    p = put_le(out, p, locals + defined, 4)
+    p = put_le(out, p, undefined, 4)
+    macho_top()
+}
+
+pub fn macho_relocations(rows: u64[], text: u64, symbols: u64, out: mut u8[]) -> u64 {
+    if len(rows) % 2 != 0 || symbols > 1u64 << 24 { return len(out) + 2 }
+    let mut k = 0
+    let mut at = 0
+    while k < len(rows) {
+        let place = rows[k]
+        let symbol = rows[k + 1]
+        if text < 4 || place > text - 4 || symbol >= symbols { return len(out) + 2 }
+        if len(out) - at < 8 { return len(out) + 1 }
+        at = put_le(out, at, place, 4)
+        at = put_le(out, at, 0x2d000000 | symbol, 4)
+        k = k + 2
+    }
+    at
+}
+
+pub fn macho_symbols(rows: u64[], strings: u64, out: mut u8[]) -> u64 {
+    if len(rows) % 4 != 0 { return len(out) + 2 }
+    let mut k = 0
+    let mut at = 0
+    while k < len(rows) {
+        if rows[k] >= strings || rows[k + 1] > 255 || rows[k + 2] > 255 || rows[k + 3] >= 1u64 << 32 {
+            return len(out) + 2
+        }
+        if len(out) - at < 16 { return len(out) + 1 }
+        at = put_le(out, at, rows[k], 4)
+        at = put_le(out, at, rows[k + 1], 1)
+        at = put_le(out, at, rows[k + 2], 1)
+        at = put_le(out, at, 0, 2)
+        at = put_le(out, at, rows[k + 3], 8)
+        k = k + 4
+    }
+    at
+}
+
+pub fn macho_call(arm64: bool, place: u64, to: u64, text: u64, out: mut u8[]) -> u64 {
+    if len(out) < 4 { return len(out) + 1 }
+    if text < 4 || place > text - 4 || to >= text { return len(out) + 2 }
+    if arm64 {
+        let distance = wrapping_sub(to, place)
+        if distance % 4 != 0 { return len(out) + 2 }
+        return put_le(out, 0, 0x94000000 | (distance >> 2) & 0x3ffffff, 4)
+    }
+    put_le(out, 0, wrapping_sub(wrapping_sub(to, place), 4), 4)
+}
+
+fn main() { 0 }

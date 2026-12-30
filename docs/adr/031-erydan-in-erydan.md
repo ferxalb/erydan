@@ -1,6 +1,6 @@
 # ADR 031 · Accepted
 
-Parts of Erydan are written in Erydan, beginning with two of the driver: SHA-256 and the archive of a library. What is written in which language: [architecture](../architecture.md#what-is-written-in-erydan). Extends [ADR 011](011-foundation.md), whose requirement stays: a build starts from a C17 compiler and CMake, and from nothing else.
+Parts of Erydan are written in Erydan, beginning with two of the driver: SHA-256 and the archive of a library. What is written in which language: [architecture](../architecture.md#what-is-written-in-erydan). Extends [ADR 011](011-foundation.md), whose requirement stays: a build starts from a C17 compiler and CMake, and from nothing else. On macOS [ADR 035](035-build-engine.md) no longer needs CMake.
 
 ## Context
 
@@ -39,7 +39,7 @@ Rules:
 * The library `ery` has the C references, and `stage` links it. `stage` builds the Erydan parts, and the library `ery_self`, which only the driver links, links those parts in place of the C references. All other sources are shared object files, so the graph has no cycle and starts from a C compiler.
 * Which implementation a program links is decided at link time. Nothing chooses at run time, and there is no fallback to C if an Erydan part refuses: the build fails.
 * The C files remain as references. `form` compares `x64_form.ery` with `form.c` for every operation, register and addressing form, and has the decoder of the witness read them back. `elf_parts` compares `elf_image.ery` and `elf_object.ery` byte-for-byte with `image.c` and `elf.c`, including page boundaries, multi-batch relocations/symbols, exported symbols and text larger than `HEAP_CELLS`. It checks separately that the Erydan writers refuse a buffer that is too small. The witness checks what either wrote, as before.
-* Jumps, links and the fixed sequences of many instructions stay in C, in `native/x64/encode.c`. Mach-O and ARM64 writers stay in C.
+* Jumps, links and the fixed sequences of many instructions stay in C, in `native/x64/encode.c`. ARM64 encoding stays in C.
 
 The bootstrap checks each part against the bytes of the selected `stage` and
 its declared sources, the command and the target. A changed input or a missing
@@ -48,6 +48,14 @@ paths and atomically replaced only when their bytes differ. The record of a
 successful generation is published after all products, and consumers wait for
 that step. The record belongs to the build tree and assumes that tree is
 controlled by the builder.
+
+## Extension: Mach-O objects and the source manifest
+
+The Mach-O relocatable object writer is the fourth part of the native backend that exists twice: `native/macho.c`, and `tooling/erydan/macho_object.ery` behind `native/macho_part.c`. The part has the sizes and offsets, the header and load commands, the relocations, the symbol records and the calls within the text, and refuses what no file can hold. The order of the symbols and the bytes of their names are C. `macho_parts` compares both byte for byte, on texts and on the object of a library that the driver writes. The witness is unchanged and has no knowledge of either writer.
+
+The sources and parts are listed in tooling/sources.txt, which CMakeLists.txt reads and which the [build engine](035-build-engine.md) reads too.
+
+The record of a part now covers its products as well as its inputs, so a product that was changed where it lies is made again. This shows a change and authenticates nothing.
 
 ## Consequences
 

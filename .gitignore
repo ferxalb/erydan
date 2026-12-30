@@ -10,6 +10,7 @@
 .idea/
 .vscode/
 .DS_Store
+.cache
 
 # Secrets, logs and dumps
 .env

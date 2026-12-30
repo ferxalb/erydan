@@ -2,6 +2,22 @@
 
 Use CMake 4.5+ and a hosted C17 compiler with exact 16/64-bit unsigned types and at least 32-bit unsigned int. Use the README commands for a single build. Locally on macOS Intel x86_64, run the host-relevant `local` profile (`cmake -Dprofile=local -Djobs=2 -P tooling/gates.cmake`) with an incremental Release build, at most 2 compilation jobs, 1 test suite at a time, and no overlapping builds, tests or benchmarks. These gates come [before every push](#validation). Do not run `full` gates locally there. On other hosts, `cmake -P tooling/gates.cmake` runs the publication check, then builds Release and Debug with ASan + UBSan in separate trees and runs every suite of each. It stops at the first build whose suites fail, after all of them ran. Use fresh directories for qualification. Format C and headers with clang-format (LLVM style). No package installation step in CMake.
 
+## Building without CMake
+
+On macOS a C compiler and the SDK are enough to build `erydan`, `libery_netx.a` and the build engine itself ([ADR 035](docs/adr/035-build-engine.md)):
+
+```sh
+sh tooling/bootstrap.sh build-native             # once
+build-native/ery-build --out build-native        # afterwards
+build-native/ery-build --out build-native --plan # what would run, and runs nothing
+```
+
+Run them from the root of the clone, or give `--root`. `--explain` names each action that runs and why: 1 it never ran, 2 its command changed, 3 an input, 4 a product. Goals are `erydan`, `libery_netx.a` and `ery-build`. The sources are listed in tooling/sources.txt, which CMake reads too, so a new file is added there once. The warnings, the macros of the driver, the macOS deployment target of the runtime and the frameworks are in that file too and are stated once; tooling/build/product.txt has only what CMake says in its own terms. The suite `equivalence` fails when the two would compile or link differently. The suites, the gates, installing and releasing still need CMake.
+
+The `local` profile has the engine's suites `plan`, `builder` and `equivalence`, which build nothing of the product. `bootstrap` builds all of it from nothing and is in the full set only. Run it after a change to tooling/bootstrap.sh: `ctest --test-dir build-release -R '^bootstrap$'`.
+
+An output directory holds its own products and nothing else. One that an `ery-build` without the mark in its lock file made is refused; remove it.
+
 ## Validation
 
 Validation is local first. CI confirms what a host cannot show by itself and is not where a change is tried out.
@@ -30,7 +46,7 @@ tooling/affected.cmake compares the change with `origin/main` and selects from t
 | compiler/ir, the C and native backends, the witness, interpreter | `campaigns` |
 | compiler/ir, compiler/frontend, compiler/semantic | `mutation` |
 | driver, runtime, interpreter | `sanitizers-macos` on arm64 and x86_64, `sanitizers-linux-arm64` |
-| the Mach-O, Darwin and ARM64 parts of the backends | `sanitizers-macos` |
+| the Mach-O, Darwin and ARM64 parts of the backends, tooling/build | `sanitizers-macos` |
 
 ```sh
 gh workflow run exhaustive.yml --ref BRANCH                      # what the change needs
@@ -176,7 +192,7 @@ targets only rebuild when their own inputs change. See [ADR 031](docs/adr/031-er
 
 | Profile | Holds | Command |
 | --- | --- | --- |
-| local | host-relevant suites for local development (Release, 1 suite at a time; excludes arm64, Linux-only, cross-target, campaigns and large generated workloads) | `ctest --test-dir build-release --parallel 1 -L '^local$' --no-tests=error` |
+| local | host-relevant suites for local development (Release, 1 suite at a time; excludes arm64, Linux-only, cross-target, campaigns, large generated workloads and the build of the product from nothing) | `ctest --test-dir build-release --parallel 1 -L '^local$' --no-tests=error` |
 | fast | short suites, for use while working, Release | `ctest --test-dir build --parallel 2 -L '^fast$' --no-tests=error` |
 | full | every suite, as in CI | `ctest --test-dir build --parallel 2 --no-tests=error` |
 | exhaustive | what [a change to a critical part](#checks-by-change) needs (CI only) | `cmake -Dpart=PART -Dwork=DIR -P tooling/exhaustive.cmake` |
@@ -205,7 +221,7 @@ cmake -Dname=memory -Dtool=$PWD/memory_generated -Dcli=$PWD/erydan -Dcc=/usr/bin
   -Dhosted=40 -Dleast=26000 -P ../tests/differential/campaign.cmake
 ```
 
-`name` is `memory`, `resource`, `compose` or `typed`. The registered seeds and counts are in CMakeLists.txt, and another `first` gives programs that nobody has run.
+`name` is `memory`, `resource`, `compose` or `typed`. The registered seeds and counts are in CMakeLists.txt, the sources in tooling/sources.txt, and another `first` gives programs that nobody has run.
 
 When the witness refuses a program that it should take, `REASONS=1 witness_test` lists the reasons that it can give and how often its suite saw each.
 

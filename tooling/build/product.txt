@@ -1,0 +1,38 @@
+# How ery-build puts Erydan together on macOS. The sources and every setting
+# that CMake shares are in tooling/sources.txt. Here is only what CMake states
+# in its own terms: the optimization of its Release build, the compiler that the
+# driver calls, the include directories and the targets. The suite `equivalence`
+# holds the two to the same commands. A line is one of
+#   include FILE                    another file of such lines
+#   version FILE                    the file with the project() line of CMake
+#   keys FILE                       the public keys of releases
+#   cflags FLAG...                  for every C source
+#   template GROUP OUT INPUT        the C of the standard library
+#   flags GROUPS FLAG               for the sources of these groups or paths
+#   define GROUPS NAME=VALUE        a macro for them; the value is the rest
+#   maker PROGRAM                   the program that makes the parts
+#   program NAME MEMBER...          a group, a source, a template group or an
+#                                   archive as @/NAME, of which the link takes
+#                                   what it needs, as with CMake's libraries
+#   frameworks NAME...              linked into a program that has netx
+#   archive NAME MEMBER...
+#   goal NAME...                    what is built if nothing is named
+# Values: @arch@, @target@, @version@, @keys@.
+include tooling/sources.txt
+version CMakeLists.txt
+keys tooling/release.pub
+cflags -std=c17 -O3 -DNDEBUG
+template library library.c compiler/std/library.c.in
+flags netx -Iruntime/netx
+define driver/identity.c ERYDAN_VERSION="@version@"
+define driver/identity.c RELEASE_KEYS="@keys@"
+# CMake names the compiler that it was configured with.
+define cli,cli_unix,cli_posix HOST_CC="/usr/bin/cc"
+maker stage
+program stage tooling/stage.c core c_writers library
+archive made/libwasm.a wasm
+archive made/libself.a core ery_writers library
+program erydan cli cli_unix cli_posix @/made/libwasm.a @/made/libself.a @/libery_netx.a
+program ery-build builder driver/sha256.c
+archive libery_netx.a netx
+goal erydan libery_netx.a ery-build

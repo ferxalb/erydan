@@ -227,11 +227,20 @@ endif()
 # other. The maker is slow enough that they meet.
 write_maker(slow "sleep 1\n")
 file(REMOVE_RECURSE "${out}")
-set(both "${builder}" --root "${root}" --out "${out}" --recipe recipe.txt --maker "${work}/slow")
-execute_process(COMMAND ${both} COMMAND ${both} TIMEOUT 60 RESULTS_VARIABLE statuses
-  OUTPUT_VARIABLE said ERROR_VARIABLE errors)
-if(NOT statuses STREQUAL "0;0" OR NOT said MATCHES "0 built, 4 up to date, 0 processes")
-  message(FATAL_ERROR "two builds at once: ${statuses}\n${said}${errors}")
+execute_process(COMMAND /bin/sh -c
+  "\"$1\" --root \"$2\" --out \"$3\" --recipe recipe.txt --maker \"$4\" > \"$5/a.out\" 2> \"$5/a.err\" & p1=$!; \"$1\" --root \"$2\" --out \"$3\" --recipe recipe.txt --maker \"$4\" > \"$5/b.out\" 2> \"$5/b.err\" & p2=$!; wait \"$p1\"; s1=$?; wait \"$p2\"; s2=$?; echo \"$s1;$s2\""
+  sh "${builder}" "${root}" "${out}" "${work}/slow" "${work}"
+  TIMEOUT 60 OUTPUT_VARIABLE statuses OUTPUT_STRIP_TRAILING_WHITESPACE)
+file(READ "${work}/a.out" out_a)
+file(READ "${work}/b.out" out_b)
+file(READ "${work}/a.err" err_a)
+file(READ "${work}/b.err" err_b)
+set(combined "${out_a}${out_b}")
+if(NOT statuses STREQUAL "0;0"
+   OR NOT err_a STREQUAL "" OR NOT err_b STREQUAL ""
+   OR NOT combined MATCHES "4 built, 0 up to date"
+   OR NOT combined MATCHES "0 built, 4 up to date, 0 processes")
+  message(FATAL_ERROR "two builds at once: ${statuses}\nA: ${out_a}${err_a}\nB: ${out_b}${err_b}")
 endif()
 gives(40)
 

@@ -322,7 +322,9 @@ static void speculative_names_oom(void) {
       Program *p = compile_as(&source, 1, &modern, &e);
       REQUIRE(!p && !outstanding && k < 512);
       if (countdown) { /* nothing failed: the name is unknown */
-        REQUIRE(e.code != 4);
+        const unsigned at = (unsigned)(strstr(s, "absent") - s);
+        REQUIRE(e.code == 204 && !e.source && e.at.start == at &&
+                e.at.end == at + 6);
         break;
       }
       REQUIRE(e.code == 4);

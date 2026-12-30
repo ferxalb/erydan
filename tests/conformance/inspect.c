@@ -239,13 +239,14 @@ static void longest(void) {
 }
 /* Names that no record has room for: the program is refused before anything of
    it is printed, and version 1, which has no names, still answers. */
-static void too_long(void) {
+static void too_long(unsigned length, const char *function) {
   enum { HALF = 200000, TYPES_ = 8 };
   static char file[TYPES_][BYTES + 1], root[BYTES + 1], half[HALF];
   static char module[TYPES_][3];
   Source s[1 + TYPES_ + STANDARD_MODULES] = {{.text = TEXT(root)}};
   size_t n = 0;
-  memset(half, 'n', HALF - 1);
+  memset(half, 'n', length);
+  half[length] = 0;
   for (unsigned k = 0; k < TYPES_; k++) {
     snprintf(module[k], sizeof module[k], "m%u", k);
     s[k + 1] = (Source){.name = module[k], .text = TEXT(file[k])};
@@ -255,8 +256,9 @@ static void too_long(void) {
                              half, k, half, k, half, k) < sizeof file[k]);
   }
   snprintf(root + n, sizeof root - n,
-           "generic fn g(a,b,c,d,e,f,g,h){a} fn main(){let z=g(m0::f(),m1::f(),"
-           "m2::f(),m3::f(),m4::f(),m5::f(),m6::f(),m7::f()) 0}");
+           "generic fn %s(a,b,c,d,e,f,g,h){a} fn main(){let z=%s(m0::f(),m1::f(),"
+           "m2::f(),m3::f(),m4::f(),m5::f(),m6::f(),m7::f()) 0}",
+           function, function);
   Program *p = made(s, 1 + TYPES_);
   for (unsigned version = 2; version <= 8; version++)
     if (version >= 5) {
@@ -272,6 +274,8 @@ static void too_long(void) {
               strstr(got, "\"signature is too long to inspect\""));
     }
   REQUIRE(!inspect(p, s, 1));
+  REQUIRE(!fflush(stdout));
+  seen = (size_t)ftell(stdout); /* what follows is read from here */
   release(p);
 }
 int main(void) {
@@ -281,7 +285,12 @@ int main(void) {
   several();
   effects();
   longest();
-  too_long();
+  /* The names alone are more than the text of a record. */
+  too_long(199999, "g");
+  /* The names fit, but the record that writes some of them twice does not. */
+  static char function[40001];
+  memset(function, 'g', sizeof function - 1);
+  too_long(110000, function);
   REQUIRE(!fclose(stdout));
   remove(path);
   return 0;

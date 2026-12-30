@@ -121,4 +121,6 @@ Per file: 1,048,576 bytes and 65,535 distinct names. A file has no limit of its 
 
 Types per program: 64 declarations, 256 struct fields and 256 enum variants. A struct has 1 to 32 fields, at most 256 bytes and at most 8 levels of structs, counting itself. A buffer in it takes 16 bytes, so it has at most 16 of them. The scalar members and buffers of every struct-valued instruction and slot in the program sum to at most 16,384.
 
+A program also has at most 1,024 generic functions and 1,024 instances, see [modules](modules.md#limits). A generic declaration is not one of the 8,192 functions until a call makes an instance of it.
+
 Exceeding a limit rejects the file.

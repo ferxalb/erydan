@@ -438,6 +438,18 @@ static void many(void) {
     snprintf(want, sizeof want, "%u\n", counts[k] - 1);
     Object o = made(text);
     put(&o, want);
+    /* Every one of them is exported, by the names that this test knows. */
+    static char called[300][8];
+    static WasmExport all[301];
+    static const uint32_t type[] = {0, 8};
+    for (unsigned f = 0; f < counts[k]; f++) {
+      const int length = snprintf(called[f], sizeof called[f], "f%u", f);
+      all[f] = (WasmExport){(const unsigned char *)called[f], (uint32_t)length,
+                            type};
+    }
+    all[counts[k]] = (WasmExport){(const unsigned char *)"main", 4, type};
+    REQUIRE(check_wasm(o.bytes, o.size, all, counts[k] + 1, exchange(&o),
+                       WASM_EXCHANGE));
     free_object(&o);
   }
 }

@@ -92,6 +92,7 @@ static bool symbol(Symbols *s, uint32_t name, unsigned type, unsigned section,
 }
 bool write_macho(const Text *t, unsigned char **out, size_t *size) {
   const bool arm64 = t->isa == ISA_AARCH64;
+  const uint8_t machine = arm64 ? 1 : 0; /* a part takes no bool */
   uint32_t rank[EXTERNALS] = {0}, relocations = 0, undefined = 0;
   bool used[EXTERNALS] = {false};
   for (uint32_t k = 0; k < t->nlinks; k++) {
@@ -130,7 +131,7 @@ bool write_macho(const Text *t, unsigned char **out, size_t *size) {
     return false;
   const uint64_t counts[5] = {relocations, locals, defined, undefined, strings};
   made = 0;
-  ASK(made, macho_header, arm64, t->size, counts, 5, at, 5, bytes, TOP);
+  ASK(made, macho_header, machine, t->size, counts, 5, at, 5, bytes, TOP);
   if (made != TOP)
     goto refused;
   unsigned char *code = bytes + at[0];
@@ -153,7 +154,7 @@ bool write_macho(const Text *t, unsigned char **out, size_t *size) {
       if (l->at > t->size || t->size - l->at < 4)
         goto refused;
       made = 0;
-      ASK(made, macho_call, arm64, l->at, to, t->size, code + l->at, 4);
+      ASK(made, macho_call, machine, l->at, to, t->size, code + l->at, 4);
       if (made != 4)
         goto refused;
     }

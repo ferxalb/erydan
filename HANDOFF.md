@@ -30,6 +30,57 @@ Left to do:
 - tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 
+## Hosts and editions
+
+The protocol now sees the edition of a file as `ery check FILE` does ([ADR 033](docs/adr/033-second-edition.md)), and `ery doctor` finds the network runtime of Linux by building a program with it. On macOS its answer still comes from the archive, by code that did not change but has not run there since.
+
+`tests/differential/cli.cmake` and `tests/differential/project.cmake` have the regressions, and both fail with the driver before. All tracked `.ery` files that the old driver accepted by `check` and `inspect` get the same answers. `ery doctor` takes about 0.43 s on `Ubuntu 24 x86_64`, where it took 0.06 s, for the C compiler that it now starts twice. `check`, `run` and native `build` take the same time as before within the variation of identical binaries, and the native file is the same bytes.
+
+| Check of these changes | Host | Result |
+| --- | --- | --- |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 86 suites passed |
+| Every suite with GCC ASan and UBSan, Release, as in ci.yml | `Ubuntu 24 x86_64` | 129 suites passed |
+| Planted defects of driver/posix.c that need no macOS | `Ubuntu 24 x86_64` | 8 planted, all noticed |
+
+Run 52844974742 of exhaustive.yml on ac37023 passed the planted defects and the sanitizers on `macOS 15 x86_64`. It could not be built on `Ubuntu 24 arm64`, and the job for `macOS 15 arm64` found no runner: see the next section.
+
+### Parts by way of C
+
+A host without native libraries makes its parts by way of C, which takes unsigned integers and slices of them alone. `macho_header` and `macho_call` of tooling/erydan/macho_object.ery had a `bool`, so no build on Linux arm64 passed since bca347d. Run 52844974742 on ac37023 showed it. The machine is now a `u8` that is 0 or 1, any other value is refused, and the contract of `emit_c_part` is the same. `built_parts` makes every part by way of C on every host, and fails with the part before.
+
+The Mach-O objects are the same bytes as before and as those of native/macho.c, for `x86_64-macos` and `aarch64-macos`: 86 programs and 18 libraries of the tracked sources for each, from the driver before, the driver now and a build with `-DERYDAN_C_PARTS=ON`, all on `Ubuntu 24 x86_64`.
+
+GitHub had no `macOS 15 arm64` runner for run 52844974742. `sanitizers-macos-26` of exhaustive.yml stands in for that job when this happens ([checks by change](DEVELOPMENT.md#checks-by-change)).
+
+| Check with this correction | Host | Result |
+| --- | --- | --- |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 86 suites passed |
+| `local` suites, Release with `-DERYDAN_C_PARTS=ON` | `Ubuntu 24 x86_64` | 86 suites passed |
+
+Not completed on this correction: the suites with sanitizers on `Ubuntu 24 x86_64`, which were stopped before their end, and every check that `tooling/affected.cmake` names (`defects`, `campaigns`, `sanitizers-macos`, `sanitizers-linux-arm64`). They are required on the last commit before the merge.
+
+### `std::netx` in native code on `x86_64-linux`
+
+Nothing of this is implemented. The target refuses the nine operations with E504, and automatic selection takes C. The generator (`netx_op` in native/x64/storage.c) and the meaning that the witness gives each call (`netx_checked` in check/storage.c) follow System V AMD64 already and are shared with `x86_64-macos`. What is missing is around them:
+
+| Where | What |
+| --- | --- |
+| native/native.c, native/profile.c | the operations are in the profile for macOS alone. `--no-linker` has to go on refusing them |
+| native/elf.c, native/elf_part.c | undefined symbols for the nine functions. Both index `rank` with the number of the target, which is past its end for one of them. elf_object.ery takes rows and needs no change |
+| check/object.c, check/runtimes.c | the object may have no undefined symbol, and no call of anything outside on Linux |
+| a new file beside check/macho_netx.c | the linked file has more code than the object and writable data, which `witness_image` refuses |
+| driver/posix.c, driver/cache.c, driver/develop.c, CMakeLists.txt, cmake/install.cmake | the archive to link and where it is, automatic selection, the name of the runtime, `doctor`, installation |
+
+**Risks of the runtime.** `_start` is that of Erydan, so no C library is initialized. `libery_netx.a` as it is built now needs one: `errno` and the stack protector are in thread storage, and it uses `malloc`, `atexit`, `snprintf`, `getaddrinfo` and OpenSSL. Linked statically with both it is a file of 6.5 MB whose `getaddrinfo` loads shared libraries when it runs. Linked dynamically it needs a loader, writable tables of addresses and the libraries of the host, which the [security model](docs/security-model.md#native-code) excludes for Linux.
+
+**The least that would do**, without either: an archive of its own from runtime/netx, compiled without a C library, stack protector or thread storage, over one new file with the calls of the kernel, memory by `mmap` and a handler of signals with its restorer. It has no names of hosts and no TLS.
+
+- A program whose `main` reaches `NETX_CONNECT`, `NETX_RESOLVE` or `NETX_TLS_CONFIG` stays refused with E504 and goes to C, since a name is known only as it runs. `NETX_BIND` takes names as well, so it needs a rule: refuse a host that is not a constant address, or give the operation one answer in every engine. This has to be decided first.
+- `open` and `open_tls` of compiler/std/serve.ery share `opened`, so a server without TLS reaches `NETX_TLS_CONFIG` as well. They have to be parted for `app.listen` to gain anything.
+- The witness has to require: the exact nine names and no other undefined symbol; calls of them from functions and never from the runtime of Erydan, whose digests stay as they are; one segment that runs and is not writable, with the text of the object unchanged at its start; at most one writable segment, which does not run; no loader, dynamic table, thread storage or relocation left; and each call at the address that the symbol table gives for its name. The code of the archive is trusted, as on macOS.
+- The evidence: a suite like `macho_netx` that changes each of these in a linked file, planted defects for each rule, `serve`, `serve_conc` and `stream_web` with `--backend native`, a differential run against the interpreter and C, workers and signals included, and the network benchmarks against the C backend.
+- It is a change of a trust boundary, so it needs an ADR and the security model in the same change.
+
 ## Release closure
 
 **The project cache is gone**, not bounded. It could not refuse a planted program: the binary and its digest lay together in a directory that the project's writer controls, and a test with the earlier driver delivered and ran a planted one. A cache that authenticates needs a key outside the project, which is new work and is not done. `driver/cache.c` now builds into `build/staging` under a lock on `build/.erydan` and replaces an output only if its bytes differ. Persistent storage for a cache is 0 bytes, so there is no budget or eviction to configure.

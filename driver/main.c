@@ -14,7 +14,8 @@
 #endif
 /* Takes `--edition NAME` out of a command line, before the words of the
    application. 0 is Classic, 1 the 2026 edition and 2 what the source looks
-   like. False if the name is no edition. */
+   like, which is also what holds if none is named. False if the name is no
+   edition. */
 static bool take_edition(int *argc, char **argv, unsigned *how) {
   static const char *const names[] = {"classic", "2026", "auto"};
   for (int k = 3; k < *argc && strcmp(argv[k], "--") != 0; k++) {
@@ -43,7 +44,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   Request how;
-  unsigned edition = 0;
+  unsigned edition = 2;
 #ifdef HOST_CC
   int status_;
   if (develop(argc, argv, &status_))

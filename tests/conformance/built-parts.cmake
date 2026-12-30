@@ -77,3 +77,23 @@ foreach(output IN LISTS outputs)
     message(FATAL_ERROR "kept a changed product: ${output}")
   endif()
 endforeach()
+
+# Every part can be made by way of C on every host. A host with native libraries
+# builds none of them so, and one that only C cannot make would show elsewhere.
+file(STRINGS "${root}/tooling/sources.txt" lines REGEX "^part ")
+if(NOT lines)
+  message(FATAL_ERROR "tooling/sources.txt names no part")
+endif()
+foreach(line IN LISTS lines)
+  separate_arguments(line UNIX_COMMAND "${line}")
+  list(POP_FRONT line ignored wrapper)
+  list(GET line 0 name)
+  list(TRANSFORM line PREPEND "${root}/tooling/erydan/")
+  list(TRANSFORM line APPEND ".ery")
+  execute_process(COMMAND "${maker}" "${work}/${name}_by_c.c" ${line}
+    TIMEOUT 20 RESULT_VARIABLE status ERROR_VARIABLE log)
+  if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "cannot be made by way of C: ${name}: ${status}\n${log}")
+  endif()
+  file(REMOVE "${work}/${name}_by_c.c")
+endforeach()

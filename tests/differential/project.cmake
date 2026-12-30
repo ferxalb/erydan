@@ -406,6 +406,8 @@ ery(fmt --check)
 expect(0 "the web project is laid out")
 ery(build)
 expect(0 "build")
+# This server uses std::netx and was just built, so its runtime is here.
 ery(doctor)
 expect(0 doctor)
+says("network runtime  found\n")
 file(REMOVE_RECURSE ${work})

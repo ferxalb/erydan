@@ -9,7 +9,7 @@ on:
       check:
         description: What to run. affected is what the change since main needs
         type: choice
-        options: [affected, defects, defects-macos, campaigns, mutation, sanitizers-macos, sanitizers-linux-arm64]
+        options: [affected, defects, defects-macos, campaigns, mutation, sanitizers-macos, sanitizers-linux-arm64, sanitizers-macos-26]
         default: affected
       only:
         description: Numbers of planted defects, separated by semicolons, for defects

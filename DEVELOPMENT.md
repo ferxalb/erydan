@@ -48,6 +48,8 @@ tooling/affected.cmake compares the change with `origin/main` and selects from t
 | driver, runtime, interpreter | `sanitizers-macos` on arm64 and x86_64, `sanitizers-linux-arm64` |
 | the Mach-O, Darwin and ARM64 parts of the backends, tooling/build | `sanitizers-macos` |
 
+`sanitizers-macos-26` runs the suites of the `macos-15` job of `sanitizers-macos` on `macOS 26 arm64`. No change selects it. It stands in for that job when no runner takes it, on the same commit, and the report names both runs. It does not stand in for a job that ran and failed.
+
 ```sh
 gh workflow run exhaustive.yml --ref BRANCH                      # what the change needs
 gh workflow run exhaustive.yml --ref BRANCH -f check=mutation    # one check, whole

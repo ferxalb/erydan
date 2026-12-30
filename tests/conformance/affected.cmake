@@ -139,6 +139,7 @@ endif()
 # By name, whatever changed.
 expect("every defect" "defects 0;defects 1" -Dcheck=defects)
 expect("sanitizers by name" "${mac}" -Dcheck=sanitizers-macos)
+expect("the stand-in for macos-15" "sanitizers macos-26" -Dcheck=sanitizers-macos-26)
 expect("some defects" "defects 0" -Dcheck=defects "-Donly=0\\;62")
 if(NOT only_of_0 STREQUAL "0 62")
   message(FATAL_ERROR "the numbers got lost: ${only_of_0}")

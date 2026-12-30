@@ -480,7 +480,8 @@ if(BUILD_TESTING)
   if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME built_parts COMMAND "${CMAKE_COMMAND}"
       "-Dmaker=$<TARGET_FILE:stage>"
-      "-Dtarget=${parts_target}" -P "${PROJECT_SOURCE_DIR}/tests/conformance/built-parts.cmake")
+      "-Droot=${PROJECT_SOURCE_DIR}" "-Dtarget=${parts_target}"
+      -P "${PROJECT_SOURCE_DIR}/tests/conformance/built-parts.cmake")
     set_tests_properties(built_parts PROPERTIES TIMEOUT 30)
   endif()
   add_test(NAME inspect COMMAND inspect_test)

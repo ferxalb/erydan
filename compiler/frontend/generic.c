@@ -61,19 +61,24 @@ static bool skip(Parser *p, unsigned *arity, unsigned *open,
 /* The earlier functions of this module that a body of this generic may call.
    Deciding it here makes the answer independent of where the calls of the
    generic stand. */
-static uint64_t callable(Parser *p) {
-  uint64_t set = 0;
+static void fill_callable(Parser *p, uint64_t *out, unsigned words) {
+  for (unsigned w = 0; w < words; w++)
+    out[w] = 0;
   for (unsigned k = 0; k < p->ordinal; k++) {
+    unsigned w = k >> 6, b = k & 63;
+    if (p->decided_bits[w] >> b & 1) {
+      out[w] |= UINT64_C(1) << b;
+      continue;
+    }
     Span open;
-    if (decide_signature(&p->types, p->ir, p->functions[k], k, &open))
-      set |= UINT64_C(1) << k;
+    if (decide_signature(&p->types, p->ir, p->functions[k], k, &open)) {
+      p->decided_bits[w] |= UINT64_C(1) << b;
+      out[w] |= UINT64_C(1) << b;
+    }
   }
-  return set;
 }
 bool generic_declaration(Parser *p, bool shared) {
   Frontend *f = p->front;
-  if (p->declared == FUNCS)
-    return fail(p, 2, p->tok, "function limit");
   if (!need(p, p->modern ? TK_DEF : TK_FN))
     return false;
   Span at = p->tok;
@@ -93,6 +98,13 @@ bool generic_declaration(Parser *p, bool shared) {
   if (!ir_grow((void **)&f->generic, &f->cgeneric, f->ngeneric + 1,
                sizeof *f->generic))
     return fail(p, 4, at, "allocation failed");
+  const unsigned words = (p->ordinal + 63) / 64;
+  if (words && !ir_grow((void **)&f->callable_bits, &f->ccallable_words,
+                        (size_t)f->ncallable_words + words,
+                        sizeof *f->callable_bits))
+    return fail(p, 4, at, "allocation failed");
+  if (words)
+    fill_callable(p, f->callable_bits + f->ncallable_words, words);
   f->generic[f->ngeneric] = (Generic){.module = p->module,
                                       .item = f->scope[p->module].count,
                                       .name = at,
@@ -100,7 +112,9 @@ bool generic_declaration(Parser *p, bool shared) {
                                       .open = open,
                                       .windows = open | windows,
                                       .shared = shared,
-                                      .callable = callable(p)};
+                                      .callable_off = f->ncallable_words,
+                                      .callable_words = words};
+  f->ncallable_words += words;
   p->declared++;
   Item item = {.at = at,
                .index = f->ngeneric++,
@@ -156,7 +170,7 @@ bool specialize(Frontend *f, const Instance *want, Span at, unsigned source) {
     ok = preload(p, &g) && instance_body(p, &g) && !f->err->code;
     again = !ok && read_again(p);
     numbers = TERMS;
-    free(p);
+    free_parser(p);
   } while (again);
   f->nest--;
   if (!ok)

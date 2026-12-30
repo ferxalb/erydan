@@ -65,11 +65,17 @@ int main(int argc, char **argv) {
   FILE *in = fopen(argv[2], "rb");
   if (!in)
     return report(e, NULL);
-  unsigned char buf[BYTES + 1];
-  size_t n = fread(buf, 1, sizeof buf, in);
+  unsigned char *buf = malloc(BYTES + 1);
+  if (!buf) {
+    fclose(in);
+    return report((Error){4, {0, 0}, "allocation failed", 0}, NULL);
+  }
+  size_t n = fread(buf, 1, BYTES + 1, in);
   int bad = ferror(in);
-  if (fclose(in) || bad)
+  if (fclose(in) || bad) {
+    free(buf);
     return report(e, NULL);
+  }
   /* A file that imports nothing is compiled as it is. One whose head cannot be
      read is too, and the compiler reports why. */
   Source one[1 + STANDARD_MODULES] = {{.text = buf, .bytes = n}};
@@ -81,21 +87,27 @@ int main(int argc, char **argv) {
       edition == 2 ? detect_edition(buf, n) : (Edition)edition);
   if (!imports_as((Edition)written, buf, n, at, &count, &head) || !count) {
     Program *p = compile_as(one, 1, &(Dialect){&written, 0}, &e);
-    if (!p)
-      return report(e, one);
+    if (!p) {
+      int status = report(e, one);
+      free(buf);
+      return status;
+    }
     int status = execute(p, argv[1], &how, one);
     release(p);
+    free(buf);
     return status;
   }
 #ifdef MODULE_HOST
   Loaded *l = calloc(1, sizeof *l);
   unsigned char *root = malloc(n);
   if (!l || !root) {
+    free(buf);
     free(l);
     free(root);
     return report((Error){4, {0, 0}, "allocation failed", 0}, NULL);
   }
   memcpy(root, buf, n);
+  free(buf);
   l->source[0] = (Source){.text = root, .bytes = n};
   l->count = 1;
   l->choose = edition == 0 ? ALL_CLASSIC : edition == 1 ? ALL_2026 : BY_CONTENT;
@@ -114,7 +126,9 @@ int main(int argc, char **argv) {
   free(l);
   return status;
 #else
-  return report(
+  int status = report(
       (Error){14, at[0], "module loading unsupported on this host", 0}, one);
+  free(buf);
+  return status;
 #endif
 }

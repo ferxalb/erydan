@@ -10,10 +10,14 @@ static bool condition(Parser *p, Value *v) {
     return false;
   return is(p, v, BOOL) || fail(p, 208, v->at, "type mismatch");
 }
-void declare(Parser *p, unsigned id, Bind b) {
+bool declare(Parser *p, unsigned id, Bind b) {
+  if (!parser_grow((void **)&p->scope, &p->scope_cap, p->nscope + 1,
+                   sizeof *p->scope, p->init_scope, false))
+    return fail(p, 4, p->tok, "allocation failed");
   p->bind[id] = b;
   p->naming = 0;
-  p->scope[p->nscope++] = (uint16_t)id;
+  p->scope[p->nscope++] = (uint32_t)id;
+  return true;
 }
 
 /* From the '{' over the '}', or in the 2026 edition the lines up to the word
@@ -52,8 +56,7 @@ bool adopt(Parser *p, unsigned id, bool mut, const Value *v) {
   if (!take_owner(p, v, &b.index))
     return false;
   b.root = enroll(p, b.index);
-  declare(p, id, b);
-  return true;
+  return declare(p, id, b);
 }
 static bool let(Parser *p) {
   advance(p);
@@ -124,8 +127,7 @@ bool initial(Parser *p, unsigned id, Span at, bool mut,
       initialize(p, b.index);
     }
   }
-  declare(p, id, b);
-  return true;
+  return declare(p, id, b);
 }
 /* The name is consumed and '=' is the current token. */
 bool assignment(Parser *p, unsigned id, Span at, unsigned op) {
@@ -408,21 +410,22 @@ static bool each_named(Parser *p, const Each *e) {
     if (!element(p, &a, e->at, &v))
       return false;
   }
-  declare(p, e->id, (Bind){.type = v.type, .index = v.reg});
-  return true;
+  return declare(p, e->id, (Bind){.type = v.type, .index = v.reg});
 }
 static bool each_next(Parser *p, const Each *e) {
   Value v = {.at = e->at}, one = {.type = U64, .at = e->at};
   Inst i = {.op = CONSTANT, .type = U64, .at = e->at, .value = 1};
-  uint16_t t = settle(&p->types, e->type);
+  uint32_t t = settle(&p->types, e->type);
   if (!load_slot(p, e->slot, e->type, e->at, &v))
     return false;
   if (t < OPEN) {
     one.type = t;
     i.type = (unsigned char)t;
   } else {
-    if (!numeral_variable(&p->types, p->ir->count, false, &one.type))
-      return fail(p, 2, e->at, "too many terms");
+    bool oom = false;
+    if (!numeral_variable(&p->types, p->ir->count, false, &one.type, &oom))
+      return fail(p, oom ? 4 : 2, e->at,
+                  oom ? "allocation failed" : "too many terms");
     i.type = 0;
   }
   return push(p, i, &one.reg) && combine(p, ADD, e->at, &v, &one) &&

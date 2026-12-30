@@ -4,6 +4,25 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Function limits
+
+A file has no limit of its own on functions, and a source can have 1,048,576 bytes. The program limit of 8,192 functions is unchanged. To hold the larger sources, the trap field of the runtimes has 21 bits in place of 20.
+
+Measured on `Ubuntu 24 x86_64`, Release, with generated sources of one file in both editions: 63 to 8,192 functions are checked, run and built natively with equal results, and 8,193 are refused with E002. At 2,000 functions the native build, its witness included, takes about 16 ms and 8 MiB at its peak. At 8,192 it takes about 54 ms and 21 MiB.
+
+| Check of these changes | Host | Commit |
+| --- | --- | --- |
+| 123 suites, Release, and 123 with ASan and UBSan | `Ubuntu 24 x86_64` | 331a7a4 |
+| Planted defects of the changed sources, all noticed | `Ubuntu 24 x86_64` | 52b0cda, whose compiler sources are those of 331a7a4 |
+
+Not run: the planted defects that need macOS, and the checks of exhaustive.yml that `tooling/affected.cmake` names. They are required on the last commit before the merge.
+
+Left as they are:
+
+- **Compile time of some programs.** `core_bench`, against c9acd66, over 41 samples: `literal/compile` 1.18, `loans/compile` 1.15, `owners/compile` 1.14 and `deep/compile` 1.13, where the same build on both sides gives 0.99 to 1.02. `names/compile` and `open/compile` are about 1.08, some `validate` stages 1.04 to 1.09 and `calls/eval` 1.06. `small/compile` is 0.98, and several `parse` stages are faster. The cause is not known.
+- **Exports of a WebAssembly module.** The witness compares each export name with all before it. A build with 1,000, 2,000, 4,000 and 8,191 public functions takes 0.03, 0.08, 0.3 and 1.4 s, and with private ones under 0.01 s. Peak memory stays under 8 MiB.
+- **File sizes.** `tests/conformance/modules.c` grew from 740 to 902 lines. Its `scalability` cases have rules of their own and are the part to move out before it grows further. `compiler/frontend/lexer.c` grew from 796 to 854, by the growth of the name tables, which it already owned. `expr.c`, `statement.c`, `macho.c` and `driver/develop.c` are over 700 lines and grew by 4 at most.
+
 ## Native performance
 
 - `bytes` and `stencil` are the kernels where C is clearly ahead. In `bytes` it is the branches of the loop and where the code lies: the same instructions differ by a quarter between placements. Aligning functions needs a change of the object format and of the witness.
@@ -20,7 +39,7 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Verification
 
-The qualification checks of v0.0.1 passed on the commits below. The last commit that changes code, a test or a build file is 3c4b6e7. The commits after it change documents only, so each of these checks is about the same code. The job of the pull request runs again on every commit, and its result is with the pull request, not here.
+The qualification checks of v0.0.1 passed on the commits below, which are before the changes of [Function limits](#function-limits). The last commit that changes code, a test or a build file is 3c4b6e7. The commits after it change documents only, so each of these checks is about the same code. The job of the pull request runs again on every commit, and its result is with the pull request, not here.
 
 | Check | Host and target | Commit |
 | --- | --- | --- |

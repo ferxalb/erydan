@@ -35,11 +35,14 @@ enum {
   WORDS = HEAD + TYPE + ARGS * PARAMETER,
   /* A function has at most 10 names out of files and 10 of modules. Its record
      has each once, but its own and that of its module twice. */
-  ROOM = 1 << 20
+  ROOM = 1 << 20,
+  /* A record with at most this many bytes of names fits `out` for certain. */
+  SURE = ROOM / 8
 };
 static uint32_t words[WORDS];
 static unsigned char text[ROOM], out[ROOM];
 static size_t used;
+static bool overlong; /* the names of the record at hand did not fit */
 static void print(uint64_t n) {
   if (n > sizeof out) /* what was appended last had no room */
     abort();
@@ -51,8 +54,10 @@ static const char *module_name(const Program *p, const Source *sources,
   return k ? sources[k].name : "root";
 }
 static void name(uint32_t *to, const void *bytes, size_t n) {
-  if (n > sizeof text - used)
-    abort();
+  if (n > sizeof text - used) {
+    overlong = true;
+    n = 0;
+  }
   memcpy(text + used, bytes, n);
   to[0] = (uint32_t)used;
   used += n;
@@ -82,6 +87,7 @@ static size_t describe(const Program *p, const Source *sources, unsigned k,
                        const Signature *f) {
   const Source *s = &sources[module_source(p, f->module)];
   used = 0;
+  overlong = false;
   words[0] = k;
   words[1] = f->module;
   words[2] = (f->public ? IS_PUBLIC : 0u) |
@@ -144,15 +150,27 @@ static int representable(const Program *p, const Source *sources,
   const unsigned whole = least_version(p, sources);
   if (whole > version)
     return report((Error){13, entry(p), message[whole - 3], 0}, sources);
-  for (unsigned k = 0; version > 1 && version < 5 && k < functions(p); k++) {
+  /* Every record first, so that nothing is printed for a program of which one
+     cannot be. Names have no limit of their own, and a source can hold ones
+     that no record has room for. */
+  for (unsigned k = 0; version > 1 && k < functions(p); k++) {
     const Signature f = signature(p, k);
     const size_t n = describe(p, sources, k, &f);
-    uint64_t least = 0;
-    ASK(least, function_version, words, n, text, used, modules(p));
-    if (least > version)
-      return report((Error){13, f.name, message[least - 3],
+    uint64_t written = 0;
+    if (!overlong && used > SURE)
+      ASK(written, function, words, n, text, used, version, out, sizeof out);
+    if (overlong || written > sizeof out)
+      return report((Error){2, f.name, "signature is too long to inspect",
                             module_source(p, f.module)},
                     sources);
+    if (version < 5) {
+      uint64_t least = 0;
+      ASK(least, function_version, words, n, text, used, modules(p));
+      if (least > version)
+        return report((Error){13, f.name, message[least - 3],
+                              module_source(p, f.module)},
+                      sources);
+    }
   }
   return 0;
 }

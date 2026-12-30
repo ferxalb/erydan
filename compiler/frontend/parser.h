@@ -46,8 +46,6 @@ enum {
   TK_NOT,
   TK_BAD,
   TK_SET = 512, /* plus an operator: `+=` and the others */
-  SYMS = 2048,
-  INDEXED = 2 * SYMS, /* a power of two, so the index is at most half full */
   /* Owned buffers visible at once. Every one but a parameter costs an atom. */
   OWNERS = TERMS + ARGS
 };
@@ -55,7 +53,7 @@ enum {
    elem. index is a register, or a slot. nominal is the declared type this name
    spells, which no value may reuse. */
 typedef struct {
-  uint16_t type, elem;
+  uint32_t type, elem;
   uint32_t index; /* register or slot */
   uint32_t root;  /* for a slice, the origin it reads. For an owner, its
                      position among the owners */
@@ -76,7 +74,7 @@ typedef struct {
 } Init;
 typedef struct {
   uint32_t reg;
-  uint16_t type, elem;
+  uint32_t type, elem;
   uint32_t root;    /* meaningful for a slice */
   bool lend, fresh; /* for a slice: of writable storage, made here. For an
                        owner: no binding held it */
@@ -116,7 +114,10 @@ typedef struct {
   unsigned limit; /* items of the module in reach */
   unsigned declared; /* functions and generics of the module so far */
   unsigned ordinal;  /* of the current function, which numbers its variables */
-  uint32_t functions[FUNCS];          /* by ordinal */
+  uint32_t *functions;     /* by ordinal, dynamically grown */
+  uint64_t *decided_bits;  /* ordinals whose signatures were already decided */
+  unsigned cfunctions, cdecided;
+  uint64_t *test_seen;     /* bitset of test symbols when tests exist */
   unsigned terms_base, operands_base; /* where the current function began */
   const Instance *as;                 /* the instance being read, or NULL */
   unsigned preset; /* parameters whose types it gives, by bit */
@@ -159,8 +160,8 @@ typedef struct {
   unsigned nowners;
   Kept kept;
   enum { NOTHING_YET, NO_VALUE, A_VALUE } result; /* what returns carry */
-  uint16_t returns; /* result of the current function, which may be open */
-  uint16_t returns_elem;
+  uint32_t returns; /* result of the current function, which may be open */
+  uint32_t returns_elem;
   unsigned nopen;
   /* The 2026 edition. */
   bool modern;       /* the source has it */
@@ -184,26 +185,33 @@ typedef struct {
   Handler hook[HOOKS];
   /* Functions that this source registers as handlers, by symbol: 1 takes a
      request and 2 a response. */
-  unsigned char handler[SYMS];
-  /* Large arrays last: parse clears only what precedes them. names and bind
-     are written when a name is first seen, before any read, and a layout when
-     its type is declared. */
-  Span names[SYMS];
-  Bind bind[SYMS];
-  uint16_t scope[SYMS];    /* names in declaration order */
-  uint16_t global[SYMS];   /* each name's identity in the program */
-  Types types;             /* cells are written when a variable opens */
-  uint16_t index[INDEXED]; /* by name hash: symbol plus one, 0 empty */
+  unsigned char *handler;
+  Span *names;
+  Bind *bind;
+  uint16_t *global; /* each name's identity in the program */
+  unsigned sym_cap;
+  uint32_t *scope;  /* names in declaration order */
+  unsigned scope_cap;
+  uint32_t *index;  /* by name hash: symbol plus one, 0 empty */
+  unsigned index_slots;
+  uint64_t init_decided[1];
+  unsigned char init_handler[64];
+  Bind init_bind[64];
+  uint16_t init_global[64];
+  uint32_t init_index[128];
+  Types types;      /* cells grow dynamically as functions/numerals open */
+  uint32_t init_functions[64];
+  Span init_names[64];
+  uint32_t init_scope[64];
   Layout layout;
   uint32_t owner[OWNERS]; /* the register of each visible owner */
-  uint16_t moved[OWNERS]; /* where the last "move" of it starts */
-  uint32_t cells[];       /* of `types`: see new_parser */
+  uint32_t moved[OWNERS]; /* where the last "move" of it starts */
 } Parser;
 /* name[index] or name[low..high], with the name already consumed. */
 typedef struct {
   uint32_t base, index, high;
   bool slice, lend; /* lend: the storage is writable */
-  uint16_t elem;
+  uint32_t elem;
   uint16_t part; /* which buffer of an owning struct, otherwise 0 */
   bool text;     /* the storage is Text */
   uint32_t root; /* the origin */
@@ -280,11 +288,11 @@ bool new_slot(Parser *, unsigned char type, Span, uint32_t *);
 bool store(Parser *, uint32_t slot, uint32_t value, Span);
 /* The type of a term as an instruction holds it: 0 while it is open, which
    elaborate fills in later. */
-static inline unsigned char fixed(Parser *p, uint16_t term) {
+static inline unsigned char fixed(Parser *p, uint32_t term) {
   return term < OPEN ? (unsigned char)term : decided(&p->types, term);
 }
 /* Adds the constraint that a value has this type. */
-static inline bool is(Parser *p, const Value *v, uint16_t term) {
+static inline bool is(Parser *p, const Value *v, uint32_t term) {
   return v->type == term || unify(&p->types, v->type, term);
 }
 /* Adds the constraint that a value has one type of a set. */
@@ -329,7 +337,7 @@ void forget_owners(Parser *, unsigned from);
 bool drop_except(Parser *, const Kept *, Span);
 bool transfer(Parser *, Span at, Value *);
 bool moved_away(Parser *, const Bind *, Span);
-bool element_type(Parser *, uint16_t *);
+bool element_type(Parser *, uint32_t *);
 bool unit_call(Parser *, unsigned id, Span);
 void written(Parser *, unsigned origin);
 bool viewed(Parser *, unsigned origin);
@@ -338,7 +346,7 @@ bool viewed_parts(Parser *, unsigned reg, unsigned first, unsigned n);
 /* Adds the constraint that a value becomes a member of this type. */
 bool receives(Parser *, const Value *, unsigned member_type);
 /* Two element types agree where the type of their owner, or slice, has any. */
-bool same_elements(Parser *, uint16_t type, uint16_t, uint16_t);
+bool same_elements(Parser *, uint32_t type, uint32_t, uint32_t);
 /* apart.c: which slices made for one call end before which others begin, by
    bit, and whether two of them then never share an element. */
 void order_slices(Parser *, const Value *args, unsigned n,
@@ -346,10 +354,10 @@ void order_slices(Parser *, const Value *args, unsigned n,
 bool apart(const unsigned char next[ARGS], unsigned a, unsigned b);
 bool expression(Parser *, Value *, unsigned depth);
 static inline bool require(Parser *p, const Value *v, unsigned t, Span at) {
-  return is(p, v, (uint16_t)t) || fail(p, 208, at, "type mismatch");
+  return is(p, v, (uint32_t)t) || fail(p, 208, at, "type mismatch");
 }
 /* A new register's value: nothing lent, nothing it was made from. */
-static inline void made(Value *out, uint16_t type, unsigned char elem) {
+static inline void made(Value *out, uint32_t type, unsigned char elem) {
   *out = (Value){.type = type, .elem = elem, .at = out->at};
 }
 static inline bool emit(Parser *p, Inst i, Value *out) {
@@ -357,12 +365,12 @@ static inline bool emit(Parser *p, Inst i, Value *out) {
   return push(p, i, &out->reg);
 }
 /* A result of a type that may still be open. */
-static inline bool emit_open(Parser *p, Inst i, uint16_t term, Value *out) {
+static inline bool emit_open(Parser *p, Inst i, uint32_t term, Value *out) {
   i.type = fixed(p, term);
   made(out, term, 0);
   return push(p, i, &out->reg);
 }
-static inline bool load_slot(Parser *p, uint32_t slot, uint16_t term, Span at,
+static inline bool load_slot(Parser *p, uint32_t slot, uint32_t term, Span at,
                              Value *out) {
   return emit_open(p, (Inst){.op = LOAD, .at = at, .target = slot}, term, out);
 }
@@ -387,7 +395,7 @@ int member(const Parser *, const Type *, unsigned id);
 bool length_of(Parser *, Value *, unsigned depth);
 bool reads(Parser *, Value *);
 /* call.c */
-bool new_owner(Parser *, Inst, uint16_t type, uint16_t elem, Value *);
+bool new_owner(Parser *, Inst, uint32_t type, uint32_t elem, Value *);
 /* A call of a function or generic function, with '(' consumed. */
 bool call_function(Parser *, const Item *callee, unsigned module, Span, Value *,
                    unsigned depth);
@@ -424,7 +432,7 @@ bool literal_alone(Parser *);
 bool copies_bytes(Parser *);
 bool copy_bytes(Parser *, Value *, unsigned depth);
 /* statement.c */
-void declare(Parser *, unsigned id, Bind);
+bool declare(Parser *, unsigned id, Bind);
 bool body(Parser *);
 bool block(Parser *, unsigned depth);
 bool statement(Parser *, unsigned depth);
@@ -447,10 +455,11 @@ typedef struct {
   unsigned id; /* the name */
   Span at;     /* where it is */
   uint32_t slot, high;
-  uint16_t type;
+  uint32_t type;
   bool items;
   uint32_t base;
-  uint16_t elem, part;
+  uint32_t elem;
+  uint16_t part;
 } Each;
 /* `while`, or `for` with its control. */
 bool loop(Parser *, unsigned depth, const Each *);
@@ -544,6 +553,10 @@ bool specialize(Frontend *, const Instance *, Span at, unsigned source);
 /* `numbers` is how many numbers without a suffix a contextual reading may meet,
    and 0 for a first reading. */
 Parser *new_parser(Frontend *, unsigned module, unsigned numbers);
+void free_parser(Parser *);
+bool parser_grow(void **table, unsigned *cap, unsigned need, size_t size,
+                 void *inline_buf, bool zero);
+bool parser_need_ordinal(Parser *, unsigned ordinal);
 /* Whether the reading that has just failed is to be followed by a contextual
    one. Clears the error if so. */
 bool read_again(const Parser *);

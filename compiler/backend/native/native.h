@@ -264,7 +264,7 @@ bool arm64_library_runtime(Code *, uint32_t *entry, uint32_t routine[ROUTINES]);
 bool inline_calls(const IR *, IR **);
 /* library.c. The functions of the root module that a library exports, in order
    or a diagnostic. */
-bool exports_of(const Program *, const Source *root, uint32_t list[FUNCS],
+bool exports_of(const Program *, const Source *root, uint32_t *list, uint32_t cap,
                 uint32_t *count, Error *);
 /* x64/library.c. The entry of a function for C, and the runtime of a library
    behind all of them. */

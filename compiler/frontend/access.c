@@ -13,11 +13,11 @@ int member(const Parser *p, const Type *d, unsigned id) {
 /* '.' is the current token, after a value of this type. Reads the name of a
    field and finds it. Reading a field of an open type decides that type if just
    one struct declared so far has such a field. */
-static bool chosen(Parser *p, uint16_t term, unsigned *type_, unsigned *index,
+static bool chosen(Parser *p, uint32_t term, unsigned *type_, unsigned *index,
                    Span *field_at) {
   const IR *r = p->ir;
   Span dot = p->tok;
-  uint16_t t = settle(&p->types, term);
+  uint32_t t = settle(&p->types, term);
   if (t < OPEN ? !is_struct(r, t) : !possible(&p->types, t, RECORD | OWNING))
     return fail(p, 208, dot, "type mismatch");
   advance(p);
@@ -36,9 +36,9 @@ static bool chosen(Parser *p, uint16_t term, unsigned *type_, unsigned *index,
       }
     if (!found)
       return fail(p, 219, where, "unknown field or variant");
-    if (!unify(&p->types, t, (uint16_t)found))
+    if (!unify(&p->types, t, found))
       return fail(p, 208, dot, "type mismatch");
-    t = (uint16_t)found;
+    t = found;
   }
   int k = member(p, &r->types[t - TYPE_FIRST], id);
   if (k < 0)
@@ -160,7 +160,7 @@ bool path(Parser *p, unsigned id, Span at, Path *path_) {
   if (moved_away(p, &b, at))
     return false;
   path_->n = 0;
-  uint16_t next = b.type;
+  uint32_t next = b.type;
   while (p->kind == '.' && !(p->modern && path_ends(p, path_, next))) {
     unsigned t, k;
     Span where;
@@ -278,9 +278,9 @@ bool length_of(Parser *p, Value *out, unsigned depth) {
   uint32_t base = p->bind[id].index;
   unsigned leaf, part = 0;
   Path path_ = {0};
-  const Bind *b = &p->bind[id];
-  if (p->kind == '.' && b->type != HEAP &&
-      (b->owner || (p->owning && b->type >= OPEN))) {
+  const Bind b = p->bind[id];
+  if (p->kind == '.' && b.type != HEAP &&
+      (b.owner || (p->owning && b.type >= OPEN))) {
     if (!path(p, id, where, &path_))
       return false;
     if (path_.type[path_.n] < BUFFER)
@@ -320,7 +320,7 @@ bool reads(Parser *p, Value *out) {
       return false;
     /* A member cannot leave an owner that nothing keeps. A parameter that is
        shown here to be an owner has its function read again. */
-    if (p->owning && owns(&p->types, (uint16_t)t))
+    if (p->owning && owns(&p->types, t))
       return fail(p, 208, dot, "type mismatch");
     if (!counted(p, where) ||
         !field(p, out->reg, k,

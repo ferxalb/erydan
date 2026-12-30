@@ -6,11 +6,8 @@ const Item *here(const Parser *p, unsigned id, unsigned kinds) {
 }
 bool declare_item(Parser *p, Item item, unsigned id) {
   Scope *s = &p->front->scope[p->module];
-  if (s->count == ITEMS)
-    return fail(p, 2, item.at, "module item limit");
   item.name = p->global[id];
-  s->item[s->count++] = item;
-  return true;
+  return scope_add(s, item) || fail(p, 4, item.at, "allocation failed");
 }
 const Item *qualified(Parser *p, const Item *import, unsigned kinds,
                       unsigned missing, Span *at) {

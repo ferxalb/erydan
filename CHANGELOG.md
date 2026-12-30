@@ -10,6 +10,7 @@ First public release. The compiler uses [EryIR 14](docs/internals/ir.md).
 - Fast searches and counts over bytes, with `text::count_words` and `text::find_pair` among them. See [text](docs/language/text.md).
 - Self-hosted ELF64 relocatable object and static executable writers (`elf_object.ery`, `elf_image.ery`) alongside the self-hosted x86-64 encoder (`x64_form.ery`) in `ery_self`, verified byte-for-byte against their C references. See [ADR 031](docs/adr/031-erydan-in-erydan.md).
 - C backend dead-variable/helper elimination (preserving all checks and first-trap order, with no variable that is only set), multi-predecessor fact-carry fix in the native backend, and strict `-Wconversion` / `-Wunused-but-set-variable` warning fixes.
+- A source file may have 1,048,576 bytes, and the 64 functions and 2,048 names of one file are no longer limits of their own. See [limits](docs/language/grammar.md#limits).
 - Benchmarks report peak memory in KiB and say `unmeasured` where the host gives no value, never 0.
 - Project creation, formatting, tests, versioned JSON output and VS Code support. See [projects](docs/projects.md) and the [CLI reference](docs/cli.md).
 - Relocatable release archives and signature-checked updates. See [installation](docs/installation.md) and the [security model](docs/security-model.md).

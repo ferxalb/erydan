@@ -421,12 +421,45 @@ static void half(void) {
   REQUIRE(!check_wasm(o.bytes, o.size, &want, 1, at, WASM_EXCHANGE));
   free_object(&o);
 }
+/* As many public functions as a module can have beside its own five exports,
+   on both sides of what one byte of a count takes. */
+static void many(void) {
+  static const unsigned counts[] = {122, 123, 124, 300};
+  static char text[1 << 14];
+  for (unsigned k = 0; k < sizeof counts / sizeof *counts; k++) {
+    size_t n = 0;
+    for (unsigned f = 0; f < counts[k]; f++)
+      n += (size_t)snprintf(text + n, sizeof text - n, "pub fn f%u()->u64{%u}", f,
+                            f);
+    n += (size_t)snprintf(text + n, sizeof text - n, "fn main(){f%u()}",
+                          counts[k] - 1);
+    REQUIRE(n < sizeof text);
+    char want[32];
+    snprintf(want, sizeof want, "%u\n", counts[k] - 1);
+    Object o = made(text);
+    put(&o, want);
+    /* Every one of them is exported, by the names that this test knows. */
+    static char called[300][8];
+    static WasmExport all[301];
+    static const uint32_t type[] = {0, 8};
+    for (unsigned f = 0; f < counts[k]; f++) {
+      const int length = snprintf(called[f], sizeof called[f], "f%u", f);
+      all[f] = (WasmExport){(const unsigned char *)called[f], (uint32_t)length,
+                            type};
+    }
+    all[counts[k]] = (WasmExport){(const unsigned char *)"main", 4, type};
+    REQUIRE(check_wasm(o.bytes, o.size, all, counts[k] + 1, exchange(&o),
+                       WASM_EXCHANGE));
+    free_object(&o);
+  }
+}
 int main(int argc, char **argv) {
   if (argc > 1)
     REQUIRE((out = fopen(argv[1], "wb")));
   refusals();
   results();
   large();
+  many();
   twice();
   half();
   changes();

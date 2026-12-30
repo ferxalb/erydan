@@ -61,7 +61,7 @@ static bool loans(Parser *p, const Function *g, const Inst *call,
   }
   return true;
 }
-bool same_elements(Parser *p, uint16_t type_, uint16_t a, uint16_t b) {
+bool same_elements(Parser *p, uint32_t type_, uint32_t a, uint32_t b) {
   return a == b || !possible(&p->types, type_, WINDOW | BUFFERED) ||
          unify(&p->types, a, b);
 }
@@ -71,7 +71,7 @@ bool same_elements(Parser *p, uint16_t type_, uint16_t a, uint16_t b) {
 static bool fits(Parser *p, const Value *arg, unsigned k, unsigned ordinal,
                  unsigned x) {
   const Inst *param = &p->ir->ins[p->ir->f[k].first + x];
-  uint16_t want = param->type == LOAN ? VIEW
+  uint32_t want = param->type == LOAN ? VIEW
                   : param->type       ? param->type
                                       : term_of(ordinal, x);
   if (!is(p, arg, want))
@@ -82,7 +82,7 @@ static bool fits(Parser *p, const Value *arg, unsigned k, unsigned ordinal,
                        param->elem ? param->elem : term_of(ordinal, ELEMENT + x));
 }
 /* A new buffer or owning struct that no binding holds yet. */
-bool new_owner(Parser *p, Inst i, uint16_t type_, uint16_t elem, Value *out) {
+bool new_owner(Parser *p, Inst i, uint32_t type_, uint32_t elem, Value *out) {
   i.type = fixed(p, type_);
   i.elem = i.type == HEAP ? fixed(p, elem) : 0;
   *out = (Value){
@@ -245,7 +245,7 @@ bool finish_call(Parser *p, const Item *callee, unsigned module, Inst *call,
     if (!instance_of(p, k, &i, args, &k))
       return false;
   } else if (p->as && module == p->module &&
-             !(p->front->generic[p->as->generic].callable >> item.ordinal & 1))
+             !generic_callable(p->front, p->as->generic, item.ordinal))
     return fail(p, 232, at, "type of a function called here is not decided");
   i.target = k;
   const Function *g = &p->ir->f[k];
@@ -269,10 +269,10 @@ bool finish_call(Parser *p, const Item *callee, unsigned module, Inst *call,
     return false;
   p->nheld = outer;
   const bool text = g->text >> RESULT & 1;
-  uint16_t returns = g->returns ? g->returns : term_of(item.ordinal, RESULT);
+  uint32_t returns = g->returns ? g->returns : term_of(item.ordinal, RESULT);
   if (g->returns != HEAP && !(p->owning && owns(&p->types, returns)))
     return emit_open(p, i, returns, out);
-  uint16_t elem = g->elem                    ? g->elem
+  uint32_t elem = g->elem                    ? g->elem
                   : g->returns >= TYPE_FIRST ? 0
                                              : term_of(item.ordinal,
                                                        RESULT_ELEMENT);

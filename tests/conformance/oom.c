@@ -277,12 +277,69 @@ static void direct(void) {
   release(p);
   REQUIRE(!outstanding);
 }
+static void scalability_oom(void) {
+  static char s[16384];
+  size_t n = 0;
+  for (unsigned k = 0; k < 72; k++)
+    n += (size_t)snprintf(s + n, sizeof s - n, "fn f%u(a:u64)->u64{a+%u} ", k,
+                          k & 7);
+  n += (size_t)snprintf(s + n, sizeof s - n,
+                        "generic fn g(x){f70(cast(u64,x)&15)} "
+                        "fn main()->u64{let v:u8=3 g(v)}");
+  REQUIRE(n < sizeof s);
+  Error e;
+  Program *p = NULL;
+  for (unsigned k = 1; !p; k++) {
+    countdown = k;
+    made = 0;
+    p = compile((const unsigned char *)s, n, &e);
+    if (!p)
+      REQUIRE(made >= k && e.code == 4 && !outstanding);
+    REQUIRE(k < 512);
+  }
+  countdown = 0;
+  uint64_t value = 0;
+  REQUIRE(evaluate(p, &value, &e) && value == 9);
+  release(p);
+  REQUIRE(!outstanding);
+}
+/* A name that is first met where the parser only looks ahead, when the tables of
+   names are full. A failed growth of one of them must leave all of them with the
+   room that the parser counts on. */
+static void speculative_names_oom(void) {
+  static char s[16384];
+  const Dialect modern = {.edition = (const unsigned char[]){EDITION_2026}};
+  for (unsigned names = 248; names <= 260; names++) {
+    size_t n = (size_t)snprintf(s, sizeof s, "def main()\n");
+    for (unsigned k = 0; k < names; k++)
+      n += (size_t)snprintf(s + n, sizeof s - n, "v%u = 1\n", k);
+    n += (size_t)snprintf(s + n, sizeof s - n, "x = copy(absent)\n0\nend\n");
+    REQUIRE(n < sizeof s);
+    const Source source = {NULL, (const unsigned char *)s, n};
+    for (unsigned k = 1;; k++) {
+      Error e;
+      countdown = k;
+      Program *p = compile_as(&source, 1, &modern, &e);
+      REQUIRE(!p && !outstanding && k < 512);
+      if (countdown) { /* nothing failed: the name is unknown */
+        const unsigned at = (unsigned)(strstr(s, "absent") - s);
+        REQUIRE(e.code == 204 && !e.source && e.at.start == at &&
+                e.at.end == at + 6);
+        break;
+      }
+      REQUIRE(e.code == 4);
+    }
+    countdown = 0;
+  }
+}
 int main(void) {
   typed();
   owned();
   composed();
   direct();
   contextual();
+  scalability_oom();
+  speculative_names_oom();
   const char *s = "fn f(x:u64[])->u64{x[0]} fn w(x,n){x[0]=n f(x)}"
                   "fn main()->u64{let a=[3] let mut n=0 while n<2{region{"
                   "let mut b=alloc(4) b[n]=a[0] n=n+w(b[n..],3)-2}} n}";

@@ -662,17 +662,21 @@ static bool sensible(const char *c, const Options *o) {
 /* A file that shows by itself that it is Classic. The protocol has its own way
    to run one, and answers any other with E012. */
 static bool shows_classic(const char *path) {
-  static unsigned char s[BYTES];
+  unsigned char *s = malloc(BYTES);
+  if (!s)
+    return false;
   const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   struct stat st;
   size_t n = 0;
   ssize_t got = -1;
   if (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode))
-    while (n < sizeof s && (got = read(fd, s + n, sizeof s - n)) > 0)
+    while (n < BYTES && (got = read(fd, s + n, BYTES - n)) > 0)
       n += (size_t)got;
   if (fd >= 0)
     close(fd);
-  return got >= 0 && detect_edition(s, n) == EDITION_CLASSIC;
+  const bool classic = got >= 0 && detect_edition(s, n) == EDITION_CLASSIC;
+  free(s);
+  return classic;
 }
 bool develop(int argc, char **argv, int *status) {
   static const char *const commands[] = {

@@ -110,7 +110,7 @@ static void terms_(const char *dir) {
 /* Many functions with many distinct names, each calling its predecessor. */
 static void names(const char *dir) {
   (void)dir;
-  for (unsigned f = 0; f < FUNCS - 1; f++) {
+  for (unsigned f = 0; f < 64 - 1; f++) {
     say("fn function_number_%u(parameter_of_%u: u64) -> u64 {\n", f, f);
     for (unsigned v = 0; v < 13; v++)
       say(" let local_value_%u_in_function_%u = %u\n", v, f, v);
@@ -119,7 +119,7 @@ static void names(const char *dir) {
     else
       say(" parameter_of_0\n}\n");
   }
-  say("fn main() -> u64 { function_number_%u(1) }\n", FUNCS - 2);
+  say("fn main() -> u64 { function_number_%u(1) }\n", 64 - 2);
 }
 static void deep(const char *dir) {
   (void)dir;
@@ -198,7 +198,7 @@ static void literals(const char *dir) {
    until the call in main decides the whole chain. */
 static void open_(const char *dir) {
   (void)dir;
-  for (unsigned f = 0; f < FUNCS - 1; f++) {
+  for (unsigned f = 0; f < 64 - 1; f++) {
     say("fn function_number_%u(parameter_of_%u) {\n", f, f);
     for (unsigned v = 0; v < 13; v++)
       say(" let local_value_%u_in_function_%u = %u\n", v, f, v);
@@ -207,7 +207,7 @@ static void open_(const char *dir) {
     else
       say(" parameter_of_0\n}\n");
   }
-  say("fn main() { function_number_%u(1) }\n", FUNCS - 2);
+  say("fn main() { function_number_%u(1) }\n", 64 - 2);
 }
 /* As many exclusive loans as the atom limit allows, under named slices of
    other storage that each overlap test has to pass. */

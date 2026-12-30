@@ -227,11 +227,11 @@ static uint64_t get(const unsigned char *at, unsigned bytes) {
 }
 /* The text and links of a library as its file has them, for functions that are
    nf and exports that are nx. */
-enum { LINKS = 4096, STARTS = 2 * FUNCS };
+enum { LINKS = 4096, STARTS = 128 };
 typedef struct {
   Text t;
   Link link[LINKS];
-  uint32_t start[STARTS], end[STARTS], exported[FUNCS];
+  uint32_t start[STARTS], end[STARTS], exported[64];
   size_t symbols, links, strings;
   uint64_t nsymbols;
 } Read;

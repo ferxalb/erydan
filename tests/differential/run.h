@@ -24,7 +24,7 @@ typedef struct {
 typedef struct {
   unsigned char *text;
   size_t size, room;
-  uint32_t entry[64]; /* of the first functions */
+  uint32_t entry[PROGRAM_FUNCS]; /* of the functions */
   uint32_t runtime;   /* its entry */
   uint32_t main;      /* where the runtime calls */
   bool stateful;      /* it has the memory of regions and owners */
@@ -36,10 +36,10 @@ static Outcome run_outcome;
 #define RUN_ALIGNED __attribute__((force_align_arg_pointer))
 RUN_ALIGNED static void run_trap(uint32_t a, uint32_t b) {
   run_outcome.trapped = true;
-  run_outcome.start = a & 0xfffff;
-  run_outcome.code = a >> 20;
-  run_outcome.end = b & 0xfffff;
-  run_outcome.module = b >> 20;
+  run_outcome.start = a & 0x1fffff;
+  run_outcome.code = a >> 21;
+  run_outcome.end = b & 0x1fffff;
+  run_outcome.module = b >> 21;
   longjmp(run_out, 1);
 }
 /* The state of the runtime, which r15 points to while a program that allocates

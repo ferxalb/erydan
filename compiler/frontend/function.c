@@ -2,6 +2,7 @@
    either because its body shows that a parameter without a type is an owner or
    because it calls an instance of a generic that does not exist yet. */
 #include "frontend/parser.h"
+#include <stdlib.h>
 /* A parameter whose type the instance gives. It is read like one without a type
    whose type is known from the start. */
 static void preset(Parser *p, unsigned x, Inst *i, Bind *b) {
@@ -87,8 +88,7 @@ static bool parameter(Parser *p) {
     return false;
   b.root = b.owner ? enroll(p, b.index) : b.index;
   p->takes |= (unsigned)b.owner << position;
-  declare(p, id, b);
-  return true;
+  return declare(p, id, b);
 }
 /* The body has shown which parameters are written or lent on. */
 static void access_modes(Parser *p) {
@@ -173,7 +173,7 @@ static bool found_owners(Parser *p, bool complete) {
     return false;
   for (unsigned x = 0; x < p->fn->arity; x++)
     if ((p->fn->inferred & ~p->owned & ~p->preset) >> x & 1) {
-      uint16_t term = term_of(p->ordinal, x);
+      uint32_t term = term_of(p->ordinal, x);
       if (owns(&p->types, term))
         p->owned |= 1u << x;
       else if (complete)
@@ -252,13 +252,13 @@ static bool add(Parser *p, const Function *proto, bool main_name) {
 }
 bool function(Parser *p, bool shared) {
   IR *r = p->ir;
-  if (p->declared == FUNCS)
-    return fail(p, 2, p->tok, "function limit");
   Span start = p->tok;
   if (!need(p, p->modern ? TK_DEF : TK_FN))
     return false;
   if (p->declared && !p->kind)
     return fail(p, 102, start, "incomplete declaration");
+  if (r->nf >= PROGRAM_FUNCS)
+    return fail(p, 2, start, "program function limit");
   Function f = {.name = p->tok,
                 .module = (uint16_t)p->module,
                 .shared = shared};
@@ -273,7 +273,7 @@ bool function(Parser *p, bool shared) {
   if (main_name && !root && !p->modern)
     return fail(p, 230, f.name, "main belongs to the root module");
   f.symbol = p->global[id];
-  if (!add(p, &f, main_name))
+  if (!parser_need_ordinal(p, p->ordinal) || !add(p, &f, main_name))
     return false;
   unsigned k = r->nf - 1;
   if (main_name && root)
@@ -281,7 +281,7 @@ bool function(Parser *p, bool shared) {
   Item item = {.at = f.name,
                .index = k,
                .kind = ITEM_FUNCTION,
-               .ordinal = (unsigned char)p->ordinal,
+               .ordinal = p->ordinal,
                .shared = shared};
   p->functions[p->ordinal++] = k;
   p->declared++;
@@ -293,8 +293,8 @@ bool nameless(Parser *p, Span at, bool test) {
   IR *r = p->ir;
   Function f = {.name = at, .module = (uint16_t)p->module};
   unsigned id;
-  if (p->declared == FUNCS)
-    return fail(p, 2, at, "function limit");
+  if (r->nf >= PROGRAM_FUNCS)
+    return fail(p, 2, at, "program function limit");
   /* A test is called by its literal, which no name can be. */
   bool full;
   if (test ? !intern(&p->front->names, p->src + at.start, at.end - at.start,
@@ -303,13 +303,22 @@ bool nameless(Parser *p, Span at, bool test) {
                        full ? "symbol limit" : "allocation failed")
            : !known_name(p, "main", &id))
     return false;
-  for (unsigned k = p->ordinal; test && k-- > 0;)
-    if (r->f[p->functions[k]].symbol == id)
+  if (test) {
+    if (!p->test_seen) {
+      p->test_seen =
+          calloc(((size_t)NAMES + 63) / 64, sizeof *p->test_seen);
+      if (!p->test_seen)
+        return fail(p, 4, at, "allocation failed");
+    }
+    if (p->test_seen[id >> 6] >> (id & 63) & 1)
       return fail(p, 207, at, "duplicate test");
+  }
   if (!test && find_item(&p->front->scope[p->module], p->limit, id,
                          1u << ITEM_FUNCTION | 1u << ITEM_GENERIC))
     return fail(p, 207, at, "duplicate function");
   f.symbol = id;
+  if (!parser_need_ordinal(p, p->ordinal))
+    return false;
   p->script = !test;
   p->testing = test;
   const bool ok = add(p, &f, true);
@@ -320,19 +329,19 @@ bool nameless(Parser *p, Span at, bool test) {
   p->functions[p->ordinal++] = k;
   p->declared++;
   if (test) {
+    p->test_seen[id >> 6] |= UINT64_C(1) << (id & 63);
     if (++p->front->tests == p->front->test)
       r->main_id = k;
     return true;
   }
   r->main_id = k;
   Scope *s = &p->front->scope[p->module];
-  if (s->count == ITEMS)
-    return fail(p, 2, at, "module item limit");
-  s->item[s->count++] = (Item){.at = at,
-                               .index = k,
-                               .name = (uint16_t)id,
-                               .kind = ITEM_FUNCTION,
-                               .ordinal = (unsigned char)(p->ordinal - 1)};
+  if (!scope_add(s, (Item){.at = at,
+                            .index = k,
+                            .name = (uint16_t)id,
+                            .kind = ITEM_FUNCTION,
+                            .ordinal = p->ordinal - 1}))
+    return fail(p, 4, at, "allocation failed");
   return true;
 }
 /* The one function that an instance adds, after any it needs in turn. */

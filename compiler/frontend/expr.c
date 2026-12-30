@@ -73,8 +73,8 @@ bool make_struct(Parser *p, unsigned t, Span at, const uint32_t *value,
     return fail(p, 4, at, "allocation failed");
   memcpy(r->operands + r->noperands, value, d->count * sizeof *value);
   p->ir->noperands += d->count;
-  return p->owning && owns(&p->types, (uint16_t)t)
-             ? new_owner(p, i, (uint16_t)t, 0, out)
+  return p->owning && owns(&p->types, t)
+             ? new_owner(p, i, t, 0, out)
              : emit(p, i, out);
 }
 /* Name::Variant */
@@ -352,7 +352,7 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
   if (op == MOVE)
     return transfer(p, at, out);
   if (op == NEW) {
-    uint16_t elem;
+    uint32_t elem;
     Value n;
     if (!element_type(p, &elem) || !expression(p, &n, depth + 1) ||
         !require(p, &n, U64, n.at))
@@ -501,9 +501,11 @@ bool named(Parser *p, unsigned id, Span at, Value *out, unsigned depth) {
 }
 /* A number whose type its uses decide. */
 static bool contextual_number(Parser *p, Inst i, bool negated, Value *out) {
-  uint16_t term;
-  if (!numeral_variable(&p->types, p->ir->count, negated, &term))
-    return fail(p, 2, i.at, "too many terms");
+  uint32_t term;
+  bool oom = false;
+  if (!numeral_variable(&p->types, p->ir->count, negated, &term, &oom))
+    return fail(p, oom ? 4 : 2, i.at,
+                oom ? "allocation failed" : "too many terms");
   return emit_open(p, i, term, out);
 }
 /* A literal token, negated when it follows a unary minus. */
@@ -732,7 +734,7 @@ bool combine(Parser *p, unsigned op, Span at, Value *left, Value *right) {
 }
 /* Whether two values are compared as sequences of bytes. */
 static bool sequences(Parser *p, unsigned op, const Value *left) {
-  const uint16_t t = settle(&p->types, left->type);
+  const uint32_t t = settle(&p->types, left->type);
   return p->modern && (op == EQ || op == NE) &&
          (t == VIEW || t == OWN || t == HEAP);
 }

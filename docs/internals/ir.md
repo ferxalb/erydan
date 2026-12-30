@@ -153,7 +153,7 @@ A PARAM may be `VIEW`, `LOAN` or an owner. CALL passes a `VIEW` to the first, or
 `validate` is the only gate to execution and emission. It treats every count, identity and index as hostile and rejects unless:
 
 * header counts are within the program limits and within the room of their tables, `main` is nullary, returns `u64` and, with several modules, is in the last one, and every span is nonempty and inside the source of its module;
-* there are at most 128 modules, each at most 65,536 bytes, and each imports only modules with lower numbers;
+* there are at most 128 modules, each at most 1,048,576 bytes, and each imports only modules with lower numbers;
 * every function and type names a module that exists;
 * a name of a module is one type, one function or several instances, which agree on whether they are public and differ from one another in the type or element type of some parameter, where a shared and an exclusive slice count as one;
 * each function has at most 3,072 instructions, 1,024 blocks, 4,096 slots and 1,024 struct construction operands;

@@ -7,7 +7,7 @@ static const struct {
   unsigned code;
   const char *why, *try;
 } notes[] = {
-    {1, "A source file has at most 65536 bytes.", "Split it into modules."},
+    {1, "A source file has at most 1048576 bytes.", "Split it into modules."},
     {2, "The program needs more than the compiler allows for one part.",
      "Split the function or the module."},
     {10, "The file is missing, or is no ordinary file.", "Check the path."},

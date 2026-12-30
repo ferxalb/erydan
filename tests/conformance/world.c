@@ -433,14 +433,14 @@ static void ends(World *w, End end, const char *text, unsigned status) {
 void traps(World *w, uint32_t at, unsigned code, uint32_t first,
            uint32_t last) {
   char text[TEXT];
-  if (last >> 20)
-    snprintf(text, sizeof text, "E%u %u %u m%u\n", code, first, last & 0xfffff,
-             (last >> 20) - 1);
+  if (last >> 21)
+    snprintf(text, sizeof text, "E%u %u %u m%u\n", code, first, last & 0x1fffff,
+             (last >> 21) - 1);
   else
     snprintf(text, sizeof text, "E%u %u %u\n", code, first, last);
   End end =
       call(w, routine[at],
-           (Arguments){first | (uint64_t)code << 20, last, any(w), any(w)});
+           (Arguments){first | (uint64_t)code << 21, last, any(w), any(w)});
   ends(w, end, text, w->application ? 121 : 1);
 }
 void returns(World *w, uint64_t value) {
@@ -501,9 +501,9 @@ void drops(World *w, unsigned k) {
    mappings that this asks for, from 1. */
 bool makes(World *w, bool owned, uint64_t n, unsigned width, unsigned refuse) {
   Buffer b = {.n = n, .width = width, .region = owned ? 0 : w->regions};
-  uint32_t first = pick(w, 1u << 20), last = pick(w, 1u << 20);
+  uint32_t first = pick(w, 1u << 21), last = pick(w, 1u << 21);
   if (pick(w, 2))
-    last |= (1 + pick(w, 4095)) << 20;
+    last |= (1 + pick(w, 2047)) << 21;
   bool over = n > LIVE - w->live || w->buffers == ALLOCS;
   bool large = !over && n << width > BLOCK;
   unsigned asks = over ? 0 : (w->arena ? 0u : 1u) + (large ? 1u : 0u),
@@ -516,9 +516,9 @@ bool makes(World *w, bool owned, uint64_t n, unsigned width, unsigned refuse) {
   if (over || (refuse && refuse <= asks)) {
     char text[TEXT];
     unsigned code = over ? 405 : 406;
-    if (last >> 20)
+    if (last >> 21)
       snprintf(text, sizeof text, "E%u %u %u m%u\n", code, first,
-               last & 0xfffff, (last >> 20) - 1);
+               last & 0x1fffff, (last >> 21) - 1);
     else
       snprintf(text, sizeof text, "E%u %u %u\n", code, first, last);
     ends(w, end, text, w->application ? 121 : 1);

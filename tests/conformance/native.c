@@ -95,7 +95,7 @@ static const Form forms[] = {{W_ADD, "a", "+", "b", ""},
                              {W_GT, "a", ">", "b", ""},
                              {W_GE, "a", ">=", "b", ""}};
 enum { FORMS = sizeof forms / sizeof *forms };
-static Span spans[FUNCS];
+static Span spans[64];
 /* An operand is the parameter or a constant. */
 static void operand(const char *part, const char *name, const Kind *k,
                     const uint64_t *constant) {

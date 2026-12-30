@@ -134,7 +134,7 @@ static void make(bool owned, uint64_t n, unsigned width, unsigned fail) {
               .width = width,
               .region = owned ? 0 : regions,
               .mark = (unsigned char)(1 + pick(255))};
-  uint32_t start = pick(1u << 20), end = pick(1u << 20) | pick(4096) << 20;
+  uint32_t start = pick(1u << 21), end = pick(1u << 21) | pick(2048) << 21;
   const uint64_t arguments[8] = {n, width, start, end};
   bool over = n > LIVE_MOST - live || buffers == ALLOCS;
   unsigned asks = (arena ? 0u : 1u) + (large(&b) ? 1u : 0u), before = run_made;
@@ -146,8 +146,8 @@ static void make(bool owned, uint64_t n, unsigned width, unsigned fail) {
   REQUIRE(made == !(over || failed));
   if (!made) {
     REQUIRE(run_outcome.code == (over ? 405u : 406u) &&
-            run_outcome.start == start && run_outcome.end == (end & 0xfffff) &&
-            run_outcome.module == end >> 20);
+            run_outcome.start == start && run_outcome.end == (end & 0x1fffff) &&
+            run_outcome.module == end >> 21);
     refusals += over;
     failures += failed;
     /* The arena may be there from now on, and nothing else has changed. */

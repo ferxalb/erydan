@@ -50,7 +50,7 @@ static bool choose(Unit *u) {
     if (!offered(p, k))
       continue;
     const Function *f = &p->f[k];
-    ok = named(u->root, f->name) && u->exported <= FUNCS &&
+    ok = named(u->root, f->name) && u->exported < PROGRAM_FUNCS &&
          (f->returns == UNIT || is_primitive(f->returns));
     for (unsigned x = 0; ok && x < f->arity; x++) {
       const Inst *i = &p->ins[f->first + x];
@@ -145,7 +145,7 @@ static bool functions_of(Unit *u) {
    how many parameters, the result and their types. An export is the position of
    its function and where its name begins and ends. */
 static size_t facts_of(Unit *u, unsigned char *names, size_t *named,
-                       WasmExport offers[FUNCS + 1]) {
+                       WasmExport *offers) {
   const IR *p = u->p;
   uint32_t *facts = u->facts;
   const uint32_t base =
@@ -192,34 +192,47 @@ static size_t facts_of(Unit *u, unsigned char *names, size_t *named,
   return at;
 }
 static bool assemble(Unit *u, unsigned char *names, Object *o) {
-  WasmExport offers[FUNCS + 1];
   size_t named;
   if (!functions_of(u))
     return false;
+  WasmExport *offers = calloc(u->exported ? u->exported : 1, sizeof *offers);
+  if (!offers)
+    return refuse(u, 4, NULL, (Span){0, 0}, "allocation failed");
   const size_t size = facts_of(u, names, &named, offers);
-  if (size > WASM_BYTES)
+  if (size > WASM_BYTES) {
+    free(offers);
     return large(u);
+  }
   uint64_t n = 0, tail = 0;
   for (uint64_t k = 0; k < u->exported; k++) {
     ASK(n, entry, u->facts, size, k, u->body, sizeof u->body);
-    if (!append(u, n))
+    if (!append(u, n)) {
+      free(offers);
       return false;
+    }
   }
   ASK(n, head, u->facts, size, names, named, u->coded, u->head, sizeof u->head);
   const uint64_t literals = u->marks + 16 * (uint64_t)u->p->nr + u->arrays;
   ASK(tail, data, literals, u->pooled, u->body, sizeof u->body);
   const uint64_t whole = n + u->coded + tail + u->pooled;
-  if (n > sizeof u->head || whole > WASM_BYTES)
+  if (n > sizeof u->head || whole > WASM_BYTES) {
+    free(offers);
     return large(u);
+  }
   unsigned char *bytes = malloc((size_t)whole);
-  if (!bytes)
+  if (!bytes) {
+    free(offers);
     return refuse(u, 4, NULL, (Span){0, 0}, "allocation failed");
+  }
   memcpy(bytes, u->head, (size_t)n);
   memcpy(bytes + n, u->code, u->coded);
   memcpy(bytes + n + u->coded, u->body, (size_t)tail);
   memcpy(bytes + n + u->coded + tail, u->pool, u->pooled);
-  if (!check_wasm(bytes, (size_t)whole, offers, u->exported, u->facts[3],
-                  u->facts[4])) {
+  const bool verified =
+      check_wasm(bytes, (size_t)whole, offers, u->exported, u->facts[3],
+                 u->facts[4]);
+  free(offers);
+  if (!verified) {
     free(bytes);
     return refuse(u, 510, NULL, (Span){0, 0},
                   "WebAssembly module failed its independent check");

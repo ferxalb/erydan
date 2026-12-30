@@ -45,21 +45,21 @@ static const uint32_t alone[] = {
     0xaa1303f5, /* 58: mov x21, x19 */
     0x52800141, /* 5c: mov w1, #0xa */
     0x381ffea1, /* 60: strb w1, [x21, #-1]! */
-    0x53147ee8, /* 64: lsr w8, w23, #20 */
+    0x53157ee8, /* 64: lsr w8, w23, #21 */
     0x340000a8, /* 68: cbz w8, 7c */
     0x51000508, /* 6c: sub w8, w8, #0x1 */
     0x94000023, /* 70: bl fc */
     0x528da401, /* 74: mov w1, #0x6d20 */
     0x781feea1, /* 78: strh w1, [x21, #-2]! */
-    0x92404ee8, /* 7c: and x8, x23, #0xfffff */
+    0x924052e8, /* 7c: and x8, x23, #0x1fffff */
     0x9400001f, /* 80: bl fc */
     0x52800401, /* 84: mov w1, #0x20 */
     0x381ffea1, /* 88: strb w1, [x21, #-1]! */
-    0x92404ec8, /* 8c: and x8, x22, #0xfffff */
+    0x924052c8, /* 8c: and x8, x22, #0x1fffff */
     0x9400001b, /* 90: bl fc */
     0x52800401, /* 94: mov w1, #0x20 */
     0x381ffea1, /* 98: strb w1, [x21, #-1]! */
-    0x53147ec8, /* 9c: lsr w8, w22, #20 */
+    0x53157ec8, /* 9c: lsr w8, w22, #21 */
     0x94000017, /* a0: bl fc */
     0x528008a1, /* a4: mov w1, #0x45 */
     0x381ffea1, /* a8: strb w1, [x21, #-1]! */
@@ -143,21 +143,21 @@ static const uint32_t memory[] = {
     0xaa1303f5, /* 94: mov x21, x19 */
     0x52800141, /* 98: mov w1, #0xa */
     0x381ffea1, /* 9c: strb w1, [x21, #-1]! */
-    0x53147ee8, /* a0: lsr w8, w23, #20 */
+    0x53157ee8, /* a0: lsr w8, w23, #21 */
     0x340000a8, /* a4: cbz w8, b8 */
     0x51000508, /* a8: sub w8, w8, #0x1 */
     0x94000023, /* ac: bl 138 */
     0x528da401, /* b0: mov w1, #0x6d20 */
     0x781feea1, /* b4: strh w1, [x21, #-2]! */
-    0x92404ee8, /* b8: and x8, x23, #0xfffff */
+    0x924052e8, /* b8: and x8, x23, #0x1fffff */
     0x9400001f, /* bc: bl 138 */
     0x52800401, /* c0: mov w1, #0x20 */
     0x381ffea1, /* c4: strb w1, [x21, #-1]! */
-    0x92404ec8, /* c8: and x8, x22, #0xfffff */
+    0x924052c8, /* c8: and x8, x22, #0x1fffff */
     0x9400001b, /* cc: bl 138 */
     0x52800401, /* d0: mov w1, #0x20 */
     0x381ffea1, /* d4: strb w1, [x21, #-1]! */
-    0x53147ec8, /* d8: lsr w8, w22, #20 */
+    0x53157ec8, /* d8: lsr w8, w22, #21 */
     0x94000017, /* dc: bl 138 */
     0x528008a1, /* e0: mov w1, #0x45 */
     0x381ffea1, /* e4: strb w1, [x21, #-1]! */
@@ -316,12 +316,12 @@ static const uint32_t memory[] = {
     0xa8c47bfd, /* 348: ldp x29, x30, [sp], #64 */
     0xd65f03c0, /* 34c: ret */
     /* over */
-    0x52a32a04, /* 350: mov w4, #0x19500000 */
+    0x52a65404, /* 350: mov w4, #0x32a00000 */
     0x2a040040, /* 354: orr w0, w2, w4 */
     0x2a0303e1, /* 358: mov w1, w3 */
     0x17ffff49, /* 35c: b 80 */
     /* none */
-    0x52a32c04, /* 360: mov w4, #0x19600000 */
+    0x52a65804, /* 360: mov w4, #0x32c00000 */
     0x2a0402a0, /* 364: orr w0, w21, w4 */
     0x2a1603e1, /* 368: mov w1, w22 */
     0x17ffff45, /* 36c: b 80 */
@@ -464,16 +464,16 @@ static const uint32_t ends[] = {
     0xd2800000, /* 18: mov x0, #0x0 */
     0xd2800001, /* 1c: mov x1, #0x0 */
     0x14000022, /* 20: b a8 */
-    /* trap: w0 = start | code << 20, w1 = end | (module + 1) << 20 */
+    /* trap: w0 = start | code << 21, w1 = end | (module + 1) << 21 */
     [0x80 / 4] = 0x2a0003f6, /* 80: mov w22, w0 */
     0x2a0103f7,              /* 84: mov w23, w1 */
     0x9100031f,              /* 88: mov sp, x24 */
     0x940000df,              /* 8c: bl 408 */
-    0x12004ec0,              /* 90: and w0, w22, #0xfffff */
-    0x53147ec2,              /* 94: lsr w2, w22, #20 */
+    0x120052c0,              /* 90: and w0, w22, #0x1fffff */
+    0x53157ec2,              /* 94: lsr w2, w22, #21 */
     0xaa008040,              /* 98: orr x0, x2, x0, lsl #32 */
-    0x12004ee1,              /* 9c: and w1, w23, #0xfffff */
-    0x53147ee2,              /* a0: lsr w2, w23, #20 */
+    0x120052e1,              /* 9c: and w1, w23, #0x1fffff */
+    0x53157ee2,              /* a0: lsr w2, w23, #21 */
     0xaa028021,              /* a4: orr x1, x1, x2, lsl #32 */
     /* out */
     0x910503ff, /* a8: add sp, sp, #0x140 */

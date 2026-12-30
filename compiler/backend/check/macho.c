@@ -186,7 +186,7 @@ static bool open_object(Relocatable *o, const unsigned char *bytes,
   o->defined = (uint32_t)get(f, dysymtab + 20, 4);
   o->undefined = (uint32_t)get(f, dysymtab + 28, 4);
   if (o->nlinks > o->size || o->local > PROGRAM_FUNCS + ROUTINES ||
-      o->defined > FUNCS || !o->defined || o->undefined > EXTERNALS)
+      o->defined > PROGRAM_FUNCS || !o->defined || o->undefined > EXTERNALS)
     return false;
   /* Where everything is follows from how much there is. */
   const uint64_t count = (uint64_t)o->local + o->defined + o->undefined,
@@ -712,15 +712,19 @@ static bool uleb(const File *f, uint64_t *at, uint64_t end, uint64_t *v) {
 /* A walk of the trie in [from, end). With a name it looks for that one and
    gives its address, and without it counts the names there are. The linker may
    put a child before its parent, so what ends every walk, a circle too, is
-   that it takes no more nodes than `left`. */
+   that it takes no more nodes than `left`. `DEPTH` bounds the stack that a
+   walk takes, which `left` alone does not for a circle. Every edge has a
+   letter or more, so only names that each extend another go this deep. */
+enum { DEPTH = 1024 };
 typedef struct {
   const File *f;
   uint64_t from, end;
   uint32_t left, names;
 } Trie;
-static bool walk(Trie *t, uint64_t node, const char *name, uint64_t *address) {
+static bool walk(Trie *t, uint64_t node, const char *name, uint64_t *address,
+                 unsigned depth) {
   uint64_t at = t->from + node, terminal, flags, value, child;
-  if (!t->left-- || node >= t->end - t->from ||
+  if (depth == DEPTH || !t->left-- || node >= t->end - t->from ||
       !uleb(t->f, &at, t->end, &terminal) || terminal > t->end - at)
     return false;
   if (terminal) {
@@ -746,8 +750,8 @@ static bool walk(Trie *t, uint64_t node, const char *name, uint64_t *address) {
     at = past;
     if (!uleb(t->f, &at, t->end, &child))
       return false;
-    if (name ? follows && walk(t, child, name + n, address)
-             : !walk(t, child, NULL, NULL))
+    if (name ? follows && walk(t, child, name + n, address, depth + 1)
+             : !walk(t, child, NULL, NULL, depth + 1))
       return name != NULL;
     if (name && follows)
       return false;
@@ -755,13 +759,13 @@ static bool walk(Trie *t, uint64_t node, const char *name, uint64_t *address) {
   return !name;
 }
 static bool offers(const Executable *x, const Relocatable *o, uint64_t text) {
-  enum { NODES = 4 * FUNCS };
+  enum { NODES = 4 * PROGRAM_FUNCS };
   const uint64_t c = x->command[EXPORTS], from = get(&x->f, c + 8, 4),
                  n = get(&x->f, c + 12, 4);
   if (x->length[EXPORTS] != 16 || !linking(x, from, n) || !n)
     return false;
   Trie all = {&x->f, from, from + n, NODES, 0};
-  if (!walk(&all, 0, NULL, NULL) || all.names != o->defined)
+  if (!walk(&all, 0, NULL, NULL, 0) || all.names != o->defined)
     return false;
   for (uint32_t k = 0; k < o->defined; k++) {
     const uint64_t s = o->symbols + (uint64_t)(o->local + k) * SYMBOL;
@@ -769,7 +773,7 @@ static bool offers(const Executable *x, const Relocatable *o, uint64_t text) {
         (const char *)o->f.at + o->strings + get(&o->f, s, 4);
     uint64_t address = UINT64_MAX;
     Trie one = {&x->f, from, from + n, NODES, 0};
-    if (strncmp(name, "_ery_", 5) || !walk(&one, 0, name, &address) ||
+    if (strncmp(name, "_ery_", 5) || !walk(&one, 0, name, &address, 0) ||
         address != text + get(&o->f, s + 8, 8))
       return false;
   }

@@ -1,12 +1,67 @@
 /* Monomorphic inference by unification over a fixed set of variables. A
    constraint costs one or two finds, and elaborate one pass over the IR. */
 #include "semantic/infer.h"
+#include <stdlib.h>
+#include <string.h>
 #define CANDIDATES UINT32_C(0x80000000)
 /* Beside the candidates: a number without a suffix is among the values that
    have this type, so it is u64 unless a constraint says otherwise. */
 #define PREFERS UINT32_C(0x40000000)
-uint16_t term_of(unsigned function, unsigned position) {
-  return (uint16_t)(OPEN + function * POSITIONS + position);
+static inline uint32_t *cell_of(Types *t, uint32_t term) {
+  return term >= NUMERAL ? &t->num_cell[term - NUMERAL] : &t->cell[term - OPEN];
+}
+static inline uint32_t cell_val(const Types *t, uint32_t term) {
+  return term >= NUMERAL ? t->num_cell[term - NUMERAL] : t->cell[term - OPEN];
+}
+bool reserve_types(Types *t, unsigned functions) {
+  if (functions > UINT32_MAX / POSITIONS)
+    return false;
+  unsigned need = functions * POSITIONS;
+  unsigned init_cap = sizeof t->init_cell / sizeof *t->init_cell;
+  if (!t->cell) {
+    t->cell = t->init_cell;
+    t->ccell = 0;
+  }
+  if (t->cell == t->init_cell && need <= init_cap) {
+    if (need > t->ccell) {
+      memset(t->cell + t->ccell, 0, (need - t->ccell) * sizeof *t->cell);
+      t->ccell = need;
+    }
+    return true;
+  }
+  if (need <= t->ccell)
+    return true;
+  unsigned next = t->ccell ? t->ccell : init_cap;
+  while (next < need)
+    next = next > UINT32_MAX / 2 ? need : next * 2;
+#if UINT32_MAX > SIZE_MAX / 4
+  if (next > SIZE_MAX / sizeof *t->cell)
+    return false;
+#endif
+  uint32_t *grown = calloc(next, sizeof *grown);
+  if (!grown)
+    return false;
+  if (t->ccell)
+    memcpy(grown, t->cell, t->ccell * sizeof *grown);
+  if (t->cell != t->init_cell)
+    free(t->cell);
+  t->cell = grown;
+  t->ccell = next;
+  return true;
+}
+void forget_types(Types *t) {
+  if (t->cell != t->init_cell)
+    free(t->cell);
+  if (t->num_cell != t->init_num_cell)
+    free(t->num_cell);
+  if (t->numeral != t->init_numeral)
+    free(t->numeral);
+  t->cell = NULL;
+  t->num_cell = NULL;
+  t->numeral = NULL;
+}
+uint32_t term_of(unsigned function, unsigned position) {
+  return (uint32_t)(OPEN + function * POSITIONS + position);
 }
 unsigned backed_by(unsigned type) {
   return type == U64   ? ENUM_U64
@@ -36,74 +91,115 @@ static uint32_t narrowed(unsigned set) {
         return t;
   return set == BUFFERED ? HEAP : CANDIDATES | set;
 }
-uint16_t variable(Types *t, unsigned function, unsigned position,
+uint32_t variable(Types *t, unsigned function, unsigned position,
                   unsigned candidates) {
-  uint16_t term = term_of(function, position);
-  t->cell[term - OPEN] = CANDIDATES | candidates;
+  uint32_t term = term_of(function, position);
+  unsigned idx = term - OPEN;
+  if (idx + 1 > t->nvar_cells)
+    t->nvar_cells = idx + 1;
+  t->cell[idx] = CANDIDATES | candidates;
   t->used = true;
   return term;
 }
-uint16_t settle(Types *t, uint16_t term) {
+uint32_t settle(Types *t, uint32_t term) {
   while (term >= OPEN) {
-    uint32_t *cell = &t->cell[term - OPEN];
+    uint32_t *cell = cell_of(t, term);
     if (*cell & CANDIDATES)
       break;
-    if (*cell >= OPEN && !(t->cell[*cell - OPEN] & CANDIDATES))
-      *cell = t->cell[*cell - OPEN];
-    term = (uint16_t)*cell;
+    if (*cell >= OPEN && !(cell_val(t, *cell) & CANDIDATES))
+      *cell = cell_val(t, *cell);
+    term = *cell;
   }
   return term;
 }
-unsigned char decided(Types *t, uint16_t term) {
+unsigned char decided(Types *t, uint32_t term) {
   term = settle(t, term);
   return term < OPEN ? (unsigned char)term : 0;
 }
-static unsigned candidates_of(const Types *t, uint16_t settled) {
+static unsigned candidates_of(const Types *t, uint32_t settled) {
   return settled < OPEN ? set_of(t, settled)
-                        : t->cell[settled - OPEN] & ~(CANDIDATES | PREFERS);
+                        : cell_val(t, settled) & ~(CANDIDATES | PREFERS);
 }
 /* Leaves these candidates to a representative that had `was`. */
 static void narrow(uint32_t *cell, unsigned set, uint32_t was) {
   uint32_t next = narrowed(set);
   *cell = next & CANDIDATES ? next | (was & PREFERS) : next;
 }
-bool possible(Types *t, uint16_t term, unsigned candidates) {
+bool possible(Types *t, uint32_t term, unsigned candidates) {
   return candidates_of(t, settle(t, term)) & candidates;
 }
-bool owns(Types *t, uint16_t term) {
+bool owns(Types *t, uint32_t term) {
   unsigned set = candidates_of(t, settle(t, term));
   return set && !(set & ~(unsigned)OWNED);
 }
-bool constrain(Types *t, uint16_t term, unsigned candidates) {
+bool constrain(Types *t, uint32_t term, unsigned candidates) {
   term = settle(t, term);
   unsigned left = candidates_of(t, term) & candidates;
-  if (left && term >= OPEN)
-    narrow(&t->cell[term - OPEN], left, t->cell[term - OPEN]);
+  if (left && term >= OPEN) {
+    uint32_t *cell = cell_of(t, term);
+    narrow(cell, left, *cell);
+  }
   return left;
 }
-bool unify(Types *t, uint16_t a, uint16_t b) {
+bool unify(Types *t, uint32_t a, uint32_t b) {
   a = settle(t, a);
   b = settle(t, b);
   if (a == b)
     return true;
   /* The earlier declaration represents both, and a type represents any. */
-  uint16_t first = a < b ? a : b, second = a < b ? b : a;
+  uint32_t first = a < b ? a : b, second = a < b ? b : a;
   unsigned left = candidates_of(t, a) & candidates_of(t, b);
   if (!left || second < OPEN)
     return false;
   if (first >= OPEN)
-    narrow(&t->cell[first - OPEN], left,
-           t->cell[first - OPEN] | t->cell[second - OPEN]);
-  t->cell[second - OPEN] = first;
+    narrow(cell_of(t, first), left,
+           cell_val(t, first) | cell_val(t, second));
+  *cell_of(t, second) = first;
   return true;
 }
-bool numeral_variable(Types *t, unsigned at, bool negative, uint16_t *term) {
+bool numeral_variable(Types *t, unsigned at, bool negative, uint32_t *term,
+                      bool *oom) {
+  *oom = false;
   if (t->numerals == t->room)
     return false;
+  if (!t->num_cell) {
+    t->num_cell = t->init_num_cell;
+    t->numeral = t->init_numeral;
+    t->cnum = sizeof t->init_num_cell / sizeof *t->init_num_cell;
+  }
+  if (t->numerals == t->cnum) {
+    unsigned next = t->cnum <= t->room / 2 ? 2 * t->cnum : t->room;
+#if UINT32_MAX > SIZE_MAX / 4
+    if (next > SIZE_MAX / sizeof *t->num_cell) {
+      *oom = true;
+      return false;
+    }
+#endif
+    uint32_t *nc = malloc(next * sizeof *nc);
+    if (!nc) {
+      *oom = true;
+      return false;
+    }
+    memcpy(nc, t->num_cell, t->cnum * sizeof *nc);
+    uint32_t *nu = malloc(next * sizeof *nu);
+    if (!nu) {
+      free(nc);
+      *oom = true;
+      return false;
+    }
+    memcpy(nu, t->numeral, t->cnum * sizeof *nu);
+    if (t->num_cell != t->init_num_cell)
+      free(t->num_cell);
+    if (t->numeral != t->init_numeral)
+      free(t->numeral);
+    t->num_cell = nc;
+    t->numeral = nu;
+    t->cnum = next;
+  }
   unsigned k = t->numerals++;
   t->numeral[k] = at << 1 | negative;
-  *term = (uint16_t)(OPEN + VARIABLES + k);
-  t->cell[VARIABLES + k] =
+  *term = NUMERAL | k;
+  t->num_cell[k] =
       CANDIDATES | (negative ? (uint32_t)SIGNED : PREFERS | INTEGER) |
       (t->minus_is_i64 ? PREFERS : 0);
   t->used = true;
@@ -113,11 +209,11 @@ void numerals_moved(Types *t, unsigned from) {
   for (unsigned k = t->numerals; k-- > 0 && t->numeral[k] >> 1 > from;)
     t->numeral[k] -= 1u << 1;
 }
-unsigned char preferred(Types *t, uint16_t term) {
+unsigned char preferred(Types *t, uint32_t term) {
   term = settle(t, term);
   if (term < OPEN)
     return (unsigned char)term;
-  uint32_t *cell = &t->cell[term - OPEN];
+  uint32_t *cell = cell_of(t, term);
   if (t->minus_is_i64 && *cell & PREFERS && !(*cell & 1u << U64) &&
       *cell & 1u << I64) {
     *cell = I64;
@@ -129,7 +225,7 @@ unsigned char preferred(Types *t, uint16_t term) {
   return U64;
 }
 void prefer_integers(Types *t) {
-  for (unsigned k = 0; k < VARIABLES; k++) {
+  for (unsigned k = 0; k < t->nvar_cells; k++) {
     uint32_t *cell = &t->cell[k];
     if (*cell & CANDIDATES && *cell & 1u << U64 &&
         !(*cell & ~(CANDIDATES | PREFERS | INTEGER | ENUMS)))
@@ -139,14 +235,14 @@ void prefer_integers(Types *t) {
 bool settle_numerals(Types *t, IR *p, unsigned *code, Span *at) {
   /* Every preference first, so that no answer depends on the order. */
   for (unsigned k = 0; k < t->numerals; k++)
-    preferred(t, (uint16_t)(OPEN + VARIABLES + k));
+    preferred(t, NUMERAL | k);
   for (unsigned k = 0; k < t->numerals; k++) {
     Inst *i = &p->ins[t->numeral[k] >> 1];
-    uint16_t term = settle(t, (uint16_t)(OPEN + VARIABLES + k));
+    uint32_t term = settle(t, NUMERAL | k);
     *at = i->at;
     if (term >= OPEN) {
       /* A position of a signature represents it, and is reported itself. */
-      if (term < OPEN + VARIABLES)
+      if (term < NUMERAL)
         continue;
       *code = 224;
       return false;

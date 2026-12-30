@@ -48,7 +48,7 @@ function(run what lookups status done says)
   file(WRITE ${work}/lookups "${lines}")
   file(REMOVE ${work}/log ${work}/summary)
   execute_process(COMMAND ${CMAKE_COMMAND} -E env "PATH=${work}/bin:/usr/bin:/bin"
-    TAG=v1.2.3 VERSION=1.2.3 COMMIT_SHA=A DRAFT=false EXISTS=no ASSETS=15 STATE=true
+    TAG=v1.2.3 VERSION=1.2.3 COMMIT_SHA=A DRAFT=false EXISTS=no ASSETS=17 STATE=true
     WITHDRAW=yes GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=server GITHUB_RUN_ID=1
     RUNNER_TEMP=${work} GITHUB_STEP_SUMMARY=${work}/summary ${ARGN}
     ${bash} ${root}/tooling/publish.sh
@@ -91,7 +91,7 @@ run("no answer about the annotated tag" "tag broken" 1 "" "")
 run("a release that exists" "" 1 "" "already exists" EXISTS=yes)
 
 # A draft is left and not published.
-run("too few files" "none" 1 "create target" "has 14 assets, expected 15" ASSETS=14)
+run("too few files" "none" 1 "create target" "has 16 assets, expected 17" ASSETS=16)
 run("a tag moved during the upload" "commit A,commit B" 1 "create" "${elsewhere}")
 run("a tag made during the upload" "none,commit B" 1 "create target" "${elsewhere}")
 run("no answer after the upload" "none,fail" 1 "create target" "")

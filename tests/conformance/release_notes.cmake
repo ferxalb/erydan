@@ -109,6 +109,21 @@ accepted("no checksums" -Dwrite_sums=OFF)
 if(EXISTS ${dist}/SHA256SUMS)
   message(FATAL_ERROR "wrote SHA256SUMS although it was turned off")
 endif()
+has("get.sh | sh")
+
+# Bootstrap installer and its signature are included in SHA256SUMS when present.
+fresh()
+file(WRITE ${dist}/get.sh "#!/bin/sh\n")
+refused("missing get.sh.minisig")
+file(WRITE ${dist}/get.sh.minisig "signature\n")
+accepted("release with get.sh")
+file(READ ${dist}/SHA256SUMS sums_with_get)
+foreach(entry "  get.sh\n" "  get.sh.minisig\n")
+  string(FIND "${sums_with_get}" "${entry}" at)
+  if(at EQUAL -1)
+    message(FATAL_ERROR "SHA256SUMS missing ${entry}:\n${sums_with_get}")
+  endif()
+endforeach()
 
 # Where a section begins and ends.
 fresh()

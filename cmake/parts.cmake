@@ -36,15 +36,19 @@ function(erydan_part file root)
   set(sources ${PROJECT_SOURCE_DIR}/tooling/erydan/${root}.ery ${ARGN})
   if(parts_target)
     set(out ${made}/${root}_part.o ${made}/${root}_part.h)
+    set(included ${made}/${root}_part.h)
     set(how --native ${parts_target} ${out})
     set(${root}_object ${made}/${root}_part.o PARENT_SCOPE)
   else()
     set(out ${made}/${root}_part.c)
+    set(included ${out})
     set(how ${out})
   endif()
   add_custom_command(OUTPUT ${out}
     COMMAND ${maker} ${how} ${sources} DEPENDS ${maker} ${sources} VERBATIM)
-  set_source_files_properties(${file} PROPERTIES OBJECT_DEPENDS "${out}"
+  # The wrapper compiles against the declaration. The native object is a
+  # separate link input, so changing it alone does not recompile the wrapper.
+  set_source_files_properties(${file} PROPERTIES OBJECT_DEPENDS "${included}"
     INCLUDE_DIRECTORIES "${made};${PROJECT_SOURCE_DIR}/tooling/erydan")
   set(parts ${parts} ${out} PARENT_SCOPE)
 endfunction()

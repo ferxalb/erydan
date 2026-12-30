@@ -16,6 +16,10 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME publish COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
     -P ${PROJECT_SOURCE_DIR}/tests/conformance/publish.cmake)
   set_tests_properties(publish PROPERTIES TIMEOUT 60)
+  # The POSIX bootstrap installer, offline with synthetic archives.
+  add_test(NAME get COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
+    -P ${PROJECT_SOURCE_DIR}/tests/conformance/get.cmake)
+  set_tests_properties(get PROPERTIES TIMEOUT 60)
   # Which checks a change needs beyond those of a pull request.
   add_test(NAME affected COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
     -P ${PROJECT_SOURCE_DIR}/tests/conformance/affected.cmake)

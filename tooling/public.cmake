@@ -17,11 +17,18 @@ set(rules
   "MacBoo[k]|iMa[c]|Mac[ ]?min[i]|ThinkPa[d]"
   "[Ee]t a[l]\\.|[Aa]rXi[v]|[Dd]oi\\.or[g]|PLD[I]|POP[L]|OOPSL[A]|[Ii]nspired b[y]"
   "https?://[^ )\"'>]+")
-# Identifiers that are part of a standard, not links to projects.
-set(allowed "https://json-schema.org/draft/2020-12/schema")
+# Identifiers that are part of a standard and Erydan's own release installer URLs.
+set(allowed
+  "https://json-schema.org/draft/2020-12/schema"
+  "https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh"
+  "https://github.com/ferxalb/erydan/releases/latest/download/get.sh"
+  "https://github.com/ferxalb/erydan/releases/latest/download"
+  "https://github.com/ferxalb/erydan/releases/download")
 
 function(scan text out)
-  string(REPLACE "${allowed}" "" text "${text}")
+  foreach(prefix IN LISTS allowed)
+    string(REPLACE "${prefix}" "" text "${text}")
+  endforeach()
   set(found "")
   foreach(rule IN LISTS rules)
     if(text MATCHES "${rule}")
@@ -36,7 +43,9 @@ endfunction()
 foreach(sample "/Us@ers/someone/x" "C:\\Us@ers\\someone" "/tm@p/tool/bin" "a.person@@example.org"
     "BEGIN RSA PRIVATE@ KEY" "ghp@_abcd1234" "AKIA@ABCD1234" "Darwin @1.2.3" "https:@//example.org/x"
     "macOS @26.1" "16 G@B RAM" "Ry@zen 7" "Apple @M2" "Mac@Book"
-    "et @al." "ar@Xiv" "PL@DI" "inspired @by")
+    "et @al." "ar@Xiv" "PL@DI" "inspired @by"
+    "https:@//github.com/other/erydan/releases/latest/download/get.sh"
+    "https:@//raw.githubusercontent.com/other/erydan/main/tooling/get.sh")
   string(REPLACE "@_" "_" bad "${sample}")
   string(REPLACE "@@" "%AT%" bad "${bad}")
   string(REPLACE "@" "" bad "${bad}")
@@ -46,7 +55,7 @@ foreach(sample "/Us@ers/someone/x" "C:\\Us@ers\\someone" "/tm@p/tool/bin" "a.per
     message(FATAL_ERROR "publication rules missed: ${bad}")
   endif()
 endforeach()
-foreach(good "PATH=/usr/bin:/bin" "cmake -S . -B build" "CMake 4.5+" "${allowed}" "urn:erydan:run:1" "macOS 26 x86_64" "Ubuntu 24 arm64"
+foreach(good "PATH=/usr/bin:/bin" "cmake -S . -B build" "CMake 4.5+" ${allowed} "urn:erydan:run:1" "macOS 26 x86_64" "Ubuntu 24 arm64"
     "256 MiB memory")
   scan("${good}" hit)
   if(NOT hit STREQUAL "")

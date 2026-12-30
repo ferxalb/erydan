@@ -47,7 +47,7 @@ jobs:
           set -euo pipefail
           { echo '```'; cmake -Dbase=HEAD^1 -P tooling/affected.cmake; echo '```'; } 2>&1 |
             tee -a "$GITHUB_STEP_SUMMARY"
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSANITIZE=${{ matrix.sanitize }}
+      - run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DSANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build --config Release --parallel 4
       # As many places as the host has processors: tests/profiles.cmake weighs them.
       - name: Test

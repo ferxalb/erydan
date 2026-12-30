@@ -39,6 +39,10 @@ Left as they are:
 
 ## Verification
 
+The default source build now leaves the suites and benchmark executables out of the build. The gates and CI enable the suites explicitly, and benchmark executables have named targets. Native wrappers depend on the generated declaration for compilation and on the generated object for linking. A build with a relinked `stage` still regenerates its parts. Content-stable publication of those parts and a bounded, authenticated project cache remain open.
+
+Qualification for these build changes is pending. On macOS 26 x86_64 the existing Release tree reconfigured and rebuilt the runtime during the bounded baseline attempt. The attempt timed out before a no-change measurement. The publication check passed. The local gates and a new native package smoke test are still needed.
+
 The qualification checks of v0.0.1 passed on the commits below, which are before the changes of [Function limits](#function-limits). The last commit that changes code, a test or a build file is 3c4b6e7. The commits after it change documents only, so each of these checks is about the same code. The job of the pull request runs again on every commit, and its result is with the pull request, not here.
 
 | Check | Host and target | Commit |
@@ -75,6 +79,6 @@ Not done:
 
 ## Release work
 
-- Release archives embed the maintainer’s minisign public key from `tooling/release.pub`. `release-package.yml` now automates validation (`prepare`), multi-target packaging (`package`), minisign signing plus `SHA256SUMS` and `RELEASE_NOTES.md` generation (`sign`, via `tooling/release_notes.cmake`), and isolated draft-then-publish GitHub Release creation (`publish`, outside the `release` environment with no signing secrets).
-- The GitHub environment `release` now exists with custom deployment policies allowing `main` and tags `v[0-9]*.[0-9]*.[0-9]*`. `ERYDAN_MINISIGN_KEY` must still be moved from repository secrets into the `release` environment (and removed from repository secrets), and `ERYDAN_MINISIGN_PASSWORD` must be added to the `release` environment. Who may create and move tags `v*` must also be limited by a tag ruleset, or a reviewer required for the environment. The `sign` and `publish` jobs have not run yet, and no release or tag has been published.
+- `v0.0.1` is published (`c9acd66`) with `x86_64-macos`, `aarch64-macos` and `x86_64-linux` archives signed by key ID `3ABAAE4776B55D48` (`tooling/release.pub`). Confirm that who may create or move tags `v*` is restricted by a tag ruleset or a required reviewer on the `release` environment.
+- Added `tooling/get.sh` as a one-command POSIX bootstrap installer (HTTPS-only `curl -q`, strict `erydan-release.txt` validation, minisign verification when available with warning + SHA-256 fallback or `--require-minisign`, archive path check, delegation to `install.sh`). `release-package.yml`, `tooling/release.cmake`, `tooling/release_notes.cmake` and `tooling/publish.sh` now check key sync, sign, verify and publish `get.sh` and `get.sh.minisig` (17 release assets) for releases after `v0.0.1`. `tooling/public.cmake` explicitly allowlists Erydan's own release and `get.sh` URLs. Added `tests/conformance/get.cmake` (`get` suite in `tests/updates.cmake` and `tests/profiles.cmake`) and updated `tests/conformance/publish.cmake` and `tests/conformance/release_notes.cmake`.
 - Fixed the stack-use-after-return in synthesized `Opt<T>`/`List<T>` names (`compiler/frontend/types.c`, `format` and `json_models` under ASan) and Linux `std::netx` backend selection in `tests/differential/serve_conc.c` and `tests/differential/stream_web.c`. Qualify the exact release commit in CI before running the [release procedure](DEVELOPMENT.md#publishing-a-release).

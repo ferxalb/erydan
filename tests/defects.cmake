@@ -40,7 +40,7 @@ foreach(entry CMakeLists.txt LICENSE README.md cmake tooling compiler interprete
 endforeach()
 set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
-step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DCMAKE_BUILD_TYPE=Release)
+step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
 set(code bulk bulk_read form elf_parts straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)

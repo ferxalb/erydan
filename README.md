@@ -23,21 +23,25 @@ Erydan already [builds parts of its own toolchain](docs/architecture.md#what-is-
 
 ## Get started
 
-You need CMake 4.5+ and a C17 compiler, on macOS or Linux. From a clone of this repository:
+Install the latest release on macOS or Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh | sh
+```
+
+Add `$HOME/.local/bin` to your `PATH` if prompted, then make a project:
+
+```sh
+ery new hello
+(cd hello && ery run && ery test)
+```
+
+See [installation](docs/installation.md) for custom prefixes, verification and manual downloads. To build from source, you need CMake 4.5+ and a C17 compiler:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 2
 build/erydan --version
-```
-
-Install it to have the short name `ery`, then make a project:
-
-```sh
-cmake --install build --prefix "$HOME/.local"
-export PATH="$HOME/.local/bin:$PATH"
-ery new hello
-(cd hello && ery run && ery test)
 ```
 
 A file by itself needs no project. Save this as `total.ery` and use `ery run total.ery`:

@@ -235,6 +235,13 @@ if(archive_count EQUAL 0)
   message(FATAL_ERROR "${index_name} lists no archives")
 endif()
 
+if(EXISTS "${dir}/get.sh")
+  if(NOT EXISTS "${dir}/get.sh.minisig")
+    message(FATAL_ERROR "missing get.sh.minisig in ${dir}")
+  endif()
+  list(APPEND sum_files "get.sh" "get.sh.minisig")
+endif()
+
 # Write consolidated SHA256SUMS deterministically.
 if(write_sums)
   list(SORT sum_files)
@@ -301,7 +308,11 @@ string(CONCAT md
   "```\n\n"
   "> macOS archives are not notarized by Apple. Downloads fetched with a browser receive the quarantine attribute; after verifying the signature, remove it before extracting with `xattr -d com.apple.quarantine erydan-${version}-TARGET.tar.gz`.\n\n"
   "## Install and update\n\n"
-  "First install from an extracted archive:\n\n"
+  "Quick install on macOS or Linux (verifies `minisign` when installed, and always checks size and SHA-256 against `erydan-release.txt`):\n\n"
+  "```sh\n"
+  "curl -fsSL https://github.com/ferxalb/erydan/releases/latest/download/get.sh | sh\n"
+  "```\n\n"
+  "First install manually from an extracted archive:\n\n"
   "```sh\n"
   "tar -xzf erydan-${version}-TARGET.tar.gz\n"
   "cd erydan-${version}-TARGET\n"

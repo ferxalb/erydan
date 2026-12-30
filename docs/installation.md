@@ -9,6 +9,40 @@ Release archives are relocatable and contain:
 
 Users of packaged Erydan do not need CMake for ordinary projects.
 
+## Quick install
+
+On macOS or Linux (`x86_64-macos`, `aarch64-macos` or `x86_64-linux`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh | sh
+```
+
+To inspect the script before running it, download it first:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh
+sh get.sh
+```
+
+`get.sh` detects the host target, downloads `erydan-release.txt`, `erydan-release.txt.minisig` and the matching release archive over HTTPS into a private temporary directory, verifies the index signature against the embedded public key from `tooling/release.pub` when `minisign` is installed, checks exact archive size, SHA-256 and archive entry paths, and then runs the archive's `install.sh` (keeping `share/erydan/.installed-manifest` for rollback, uninstall and `ery update`). If `minisign` is not installed, `get.sh` prints a warning and still verifies the exact size and SHA-256 recorded in `erydan-release.txt` over HTTPS; pass `--require-minisign` to fail closed instead.
+
+Pass options via `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh | sh -s -- --prefix "/opt/Erydan Preview"
+```
+
+| Option | Does |
+| --- | --- |
+| `--prefix DIR` | install under `DIR` (default: `$HOME/.local`) |
+| `--version V` | install release `V` (`X.Y.Z` or `vX.Y.Z`; default: latest) |
+| `--target T` | override detected target (`x86_64-macos`, `aarch64-macos`, `x86_64-linux`) |
+| `--from DIR` | read `erydan-release.txt`, its signature and the archive from `DIR` |
+| `--require-minisign` | fail if `minisign` is not installed |
+| `--verify-only` | verify the release without installing |
+
+Releases published after `v0.0.1` also attach `get.sh` and `get.sh.minisig` directly (`https://github.com/ferxalb/erydan/releases/latest/download/get.sh`). `get.sh` never edits shell profiles; add `PREFIX/bin` to your `PATH` manually if prompted.
+
 ## Install with `install.sh`
 
 Verify an extracted archive before installing:
@@ -70,7 +104,7 @@ Until step 4 nothing of the installation has changed, and an interruption with C
 
 ## The first install
 
-No compiler is there yet to check the first archive. Each one has a signature of its own for that, `ARCHIVE.minisig`, and the public key is in tooling/release.pub of the repository:
+When installing manually without `get.sh`, each archive has a signature of its own, `ARCHIVE.minisig`, and the public key is in tooling/release.pub of the repository:
 
 ```sh
 minisign -V -p release.pub -m erydan-VERSION-TARGET.tar.gz
@@ -101,6 +135,9 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release --parallel 2
 cmake --install build-release --prefix /path/to/prefix
 ```
+
+The default source build produces the compiler and its runtime. See [development](../DEVELOPMENT.md#profiles) for test and benchmark builds. The precompiled archive contains the compiler and runtime, so installing it skips the C17 and CMake bootstrap. The destination tools below still apply.
+
 
 A compiler that was built and not installed by `install.sh` does not update itself. Package a relocatable release archive from a built tree, whose version is that of its compiler:
 

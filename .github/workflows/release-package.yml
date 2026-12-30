@@ -323,6 +323,7 @@ jobs:
             test -f "dist/erydan-$VERSION-$target.tar.gz.sha256"
             test -f "dist/erydan-$VERSION-$target.manifest.json"
           done
+          install -m 0755 tooling/get.sh dist/get.sh
       # Nothing that was built runs while the key is here.
       - name: Sign
         shell: bash
@@ -420,6 +421,9 @@ jobs:
           }
 
           verify_sig "erydan-release.txt"
+          test -f "dist/get.sh"
+          test -f "dist/get.sh.minisig"
+          verify_sig "get.sh"
           for target in x86_64-macos aarch64-macos x86_64-linux; do
             archive="erydan-$VERSION-$target.tar.gz"
             grep -Eqx "archive $target [0-9]+ [0-9a-f]{64}" dist/erydan-release.txt

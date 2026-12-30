@@ -15,6 +15,8 @@ fi
 assets=(
   dist/erydan-release.txt
   dist/erydan-release.txt.minisig
+  dist/get.sh
+  dist/get.sh.minisig
   dist/SHA256SUMS
 )
 for target in x86_64-macos aarch64-macos x86_64-linux; do

@@ -49,7 +49,7 @@ if(part STREQUAL "sanitizers")
     list(APPEND options -DCMAKE_C_COMPILER=clang)
   endif()
 endif()
-step(180 "${CMAKE_COMMAND}" -S . -B "${build}" -DCMAKE_BUILD_TYPE=Release ${options})
+step(180 "${CMAKE_COMMAND}" -S . -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release ${options})
 step(900 "${CMAKE_COMMAND}" --build "${build}" --parallel ${jobs})
 if(part STREQUAL "sanitizers")
   step(3600 "${CMAKE_CTEST_COMMAND}" --test-dir "${build}" --parallel ${jobs}

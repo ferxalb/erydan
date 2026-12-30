@@ -3,6 +3,7 @@
    ordinary function read from the same source, and calls with the same types
    share it. Nothing generic reaches EryIR. */
 #include "frontend/parser.h"
+#include <limits.h>
 #include <stdlib.h>
 /* Past the parameters and the body. A syntax error inside them is found when an
    instance is made. */
@@ -98,9 +99,11 @@ bool generic_declaration(Parser *p, bool shared) {
   if (!ir_grow((void **)&f->generic, &f->cgeneric, f->ngeneric + 1,
                sizeof *f->generic))
     return fail(p, 4, at, "allocation failed");
-  const unsigned words = (p->ordinal + 63) / 64;
+  const unsigned words = p->ordinal / 64 + (p->ordinal % 64 != 0);
+  if (words > UINT_MAX - f->ncallable_words)
+    return fail(p, 4, at, "allocation failed");
   if (words && !ir_grow((void **)&f->callable_bits, &f->ccallable_words,
-                        (size_t)f->ncallable_words + words,
+                        f->ncallable_words + words,
                         sizeof *f->callable_bits))
     return fail(p, 4, at, "allocation failed");
   if (words)

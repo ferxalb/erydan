@@ -79,6 +79,10 @@ Each answer has a `kind` and a `version`, and its form is fixed by a file in [sc
 | `ery update --json` | [update.v1](../schemas/update.v1.json), with the `state` `current`, `available` or `installed` |
 | an error | [diagnostic.v1](../schemas/diagnostic.v1.json), [v2](../schemas/diagnostic.v2.json) in an imported module, [v3](../schemas/diagnostic.v3.json) in a module of the library. [v4](../schemas/diagnostic.v4.json) with `--diagnostics json`, for the commands of [projects](projects.md#errors) |
 
+No build of a project is kept for a later one, so `cache` in a build record is
+always `miss`. [Building again](projects.md#building-again) says what is
+written.
+
 The version of a build record follows from what was built. The first row that fits decides:
 
 | Build | Schema |

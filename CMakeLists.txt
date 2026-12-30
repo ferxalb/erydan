@@ -475,6 +475,12 @@ if(BUILD_TESTING)
   add_dependencies(command_test made)
   add_test(NAME command COMMAND command_test)
   set_tests_properties(command PROPERTIES TIMEOUT 60)
+  if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME built_parts COMMAND "${CMAKE_COMMAND}"
+      "-Dmaker=$<TARGET_FILE:stage>"
+      "-Dtarget=${parts_target}" -P "${PROJECT_SOURCE_DIR}/tests/conformance/built-parts.cmake")
+    set_tests_properties(built_parts PROPERTIES TIMEOUT 30)
+  endif()
   add_test(NAME inspect COMMAND inspect_test)
   set_tests_properties(inspect PROPERTIES TIMEOUT 120)
   add_executable(library_test tests/conformance/library.c)

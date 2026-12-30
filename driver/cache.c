@@ -13,13 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 static const char marker[] = "build/.erydan";
-static const char *const kinds[] = {"debug", "release", "wasm", "cache"};
-enum { KINDS = 4, MOST = 1 << 28 };
+static const char *const kinds[] = {"debug", "release", "wasm", "staging",
+                                    "cache"};
+enum { KINDS = 5, MOST = 1 << 28 };
 static unsigned char *whole_file(const char *path, size_t *n) {
   int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   struct stat st;
@@ -52,16 +51,6 @@ static bool digest_file(const char *path, char out[65], size_t *size_out) {
     *size_out = n;
   free(all);
   return true;
-}
-/* This compiler. What it makes depends on all of it. */
-static bool digest_self(char out[65]) {
-#ifdef __APPLE__
-  char path[PATH_MAX];
-  uint32_t n = sizeof path;
-  return !_NSGetExecutablePath(path, &n) && digest_file(path, out, NULL);
-#else
-  return digest_file("/proc/self/exe", out, NULL);
-#endif
 }
 static const char *profile_name(Profile prof) {
   return prof == PROFILE_RELEASE ? "release" : "debug";
@@ -118,8 +107,8 @@ static const char *target_of(Backend actual) {
 /* Separates optimization profile from backend selection. Explicit requests
    never silently fall back. BACKEND_AUTO defaults compatible projects to native
    in both debug and release profiles. */
-static bool resolve_backend(const Program *p, const Plan *plan,
-                            Backend *actual, bool *fallback, Error *e) {
+static bool resolve_backend(const Program *p, const Plan *plan, Backend *actual,
+                            bool *fallback, Error *e) {
   *fallback = false;
   if (plan->backend == BACKEND_WASM) {
     *actual = BACKEND_WASM;
@@ -173,8 +162,7 @@ static void fill_info(const Program *p, const Plan *plan, Backend actual,
 }
 /* Verifies the actual file produced on disk: regular, non-empty, executable
    bit for native/C binaries, and WASM magic header for WebAssembly modules. */
-static bool verify_artifact(const char *path, Backend actual,
-                            BuildInfo *info) {
+static bool verify_artifact(const char *path, Backend actual, BuildInfo *info) {
   struct stat st;
   if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
     return false;
@@ -267,164 +255,42 @@ static bool ours(void) {
   return !lstat("build", &st) && S_ISDIR(st.st_mode) && !lstat(marker, &st) &&
          S_ISREG(st.st_mode);
 }
-bool own_build(void) {
-  if (!ours()) {
-    /* Only a directory that is new here can become one of this kind. */
-    if (mkdir("build", 0777))
-      return false;
+static bool own_build(void) {
+  if (ours())
+    return true;
+  /* Only a directory that is new here can become one of this kind. */
+  if (!mkdir("build", 0777)) {
     int fd = open(marker, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-    if (fd < 0 || close(fd))
-      return false;
+    return fd >= 0 && !close(fd);
   }
-  return make_directory("build/cache");
-}
-/* All that a build depends on, as one text, and its digest. */
-static bool key_of(const Program *p, const Plan *plan, Backend actual,
-                   bool fallback, const Loaded *l, char out[65]) {
-  char self[65], runtime[65] = "-", path[4096];
-  if (!digest_self(self))
-    return false;
-  if (actual == BACKEND_NATIVE && uses_netx(p) && netx_runtime(path) &&
-      !digest_file(path, runtime, NULL))
-    return false;
-  char *text = NULL;
-  size_t n = 0;
-  FILE *f = open_memstream(&text, &n);
-  if (!f)
-    return false;
-  fprintf(f,
-          "cache 2\ncompiler %s\nruntime %s %s\ntarget %s\nbackend %s\n"
-          "profile %s\nflags %s\nverification %s\nfallback %d\n"
-          "abi 1\npermissions %d %d\ntest %u\n",
-          self, runtime_of(p, actual), runtime, target_of(actual),
-          backend_name(actual), profile_name(plan->profile),
-          actual == BACKEND_C ? c_flags(plan->profile) : "-",
-          verification_of(actual), fallback ? 1 : 0, plan->files, plan->net,
-          plan->test);
-  for (unsigned k = 0; k < l->count; k++) {
-    char digest[65];
-    sha256_hex(l->source[k].text, l->source[k].bytes, digest);
-    fprintf(f, "source %s %u %zu %s\n", k ? l->source[k].name : "-",
-            l->edition[k], l->source[k].bytes, digest);
+  /* A build that started at the same time may not have made its mark yet. */
+  const struct timespec pause = {0, 10000000};
+  for (unsigned k = 0; errno == EEXIST && k < 100; k++) {
+    nanosleep(&pause, NULL);
+    if (ours())
+      return true;
+    errno = EEXIST;
   }
-  const bool ok = !fclose(f);
-  if (ok)
-    sha256_hex((const unsigned char *)text, n, out);
-  free(text);
-  return ok;
-}
-static bool write_text(const char *path, const char *text, size_t n) {
-  char fresh[4096];
-  if (snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh)
-    return false;
-  unlink(fresh); /* left by a build that was stopped */
-  int fd = open(fresh, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-  if (fd < 0)
-    return false;
-  size_t done = 0;
-  while (done < n) {
-    const ssize_t put = write(fd, text + done, n - done);
-    if (put < 0 && errno == EINTR)
-      continue;
-    if (put <= 0)
-      break;
-    done += (size_t)put;
-  }
-  return !close(fd) && done == n && !rename(fresh, path);
-}
-bool cached_program(const Program *p, const Plan *plan, const Loaded *l,
-                    char out[4096], bool *reused, BuildInfo *info, Error *e) {
-  char key[65], sum[4096], digest[65];
-  *reused = false;
-  Backend actual = BACKEND_C;
-  bool fallback = false;
-  if (!resolve_backend(p, plan, &actual, &fallback, e))
-    return false;
-  if (actual != BACKEND_WASM && !plan->files &&
-      (uses_effect(p, EFFECT_READ_FILE) ||
-       uses_effect(p, EFFECT_CREATE_FILE))) {
-    *e = (Error){16, {0, 0}, "program needs permission for files", 0};
-    return false;
-  }
-  if (actual != BACKEND_WASM && !plan->net && uses_network(p)) {
-    *e = (Error){17, {0, 0}, "program needs permission for the network", 0};
-    return false;
-  }
-  *e = (Error){20, {0, 0}, "the directory build cannot be used", 0};
-  if (!own_build() || !key_of(p, plan, actual, fallback, l, key))
-    return false;
-  snprintf(out, 4096, "build/cache/%s", key);
-  snprintf(sum, sizeof sum, "build/cache/%s.sum", key);
-  /* A file that is not what was made is made again. */
-  size_t n = 0, size = 0;
-  unsigned char *said = whole_file(sum, &n);
-  *reused = said && n == 64 && digest_file(out, digest, &size) &&
-            !memcmp(said, digest, 64) && verify_artifact(out, actual, NULL);
-  free(said);
-  if (*reused) {
-    fill_info(p, plan, actual, fallback, info);
-    if (info) {
-      memcpy(info->sha256, digest, 65);
-      info->bytes = size;
-      info->reused = true;
-    }
-    return true;
-  }
-  unlink(sum);
-  unlink(out);
-  BuildInfo local;
-  if (!make_program(p, plan, l->source, out, &local, e))
-    return false;
-  if (write_text(sum, local.sha256, 64)) {
-    local.reused = false;
-    if (info)
-      *info = local;
-    return true;
-  }
-  *e = (Error){20, {0, 0}, "the directory build cannot be used", 0};
   return false;
 }
-bool deliver(const char *cached, const char *kind, const char *name,
-             const BuildInfo *info, char out[4096]) {
-  char fresh[4096], directory[64];
-  snprintf(directory, sizeof directory, "build/%s", kind);
-  snprintf(out, 4096, "build/%s/%s", kind, name);
-  snprintf(fresh, sizeof fresh, "build/%s/.%s.new", kind, name);
-  if (!make_directory(directory))
-    return false;
-  size_t n;
-  unsigned char *all = whole_file(cached, &n);
-  if (!all)
-    return false;
-  unlink(fresh);
-  const mode_t mode = !strcmp(kind, "wasm") ? 0666 : 0777;
-  int fd = open(fresh, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
-  size_t done = 0;
-  while (fd >= 0 && done < n) {
-    const ssize_t put = write(fd, all + done, n - done);
-    if (put < 0 && errno == EINTR)
-      continue;
-    if (put <= 0)
-      break;
-    done += (size_t)put;
-  }
-  free(all);
+/* One writer of this project's build at a time. The lock goes with the process.
+   The descriptor to close, or -1. */
+static int lock_build(void) {
+  int fd = open(marker, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
   if (fd < 0)
-    return false;
-  if (close(fd) || done < n || rename(fresh, out)) {
-    unlink(fresh);
-    return false;
-  }
-  if (info && info->sha256[0]) {
-    char got[65];
-    size_t got_n = 0;
-    if (!digest_file(out, got, &got_n) || got_n != info->bytes ||
-        strcmp(got, info->sha256) != 0) {
-      unlink(out);
-      return false;
-    }
-  }
-  return true;
+    return -1;
+  struct flock all = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
+  int got;
+  do
+    got = fcntl(fd, F_SETLKW, &all);
+  while (got && errno == EINTR);
+  /* Not the mark of a directory that was removed while this one waited. */
+  struct stat held, there;
+  if (!got && !fstat(fd, &held) && !lstat(marker, &there) &&
+      held.st_dev == there.st_dev && held.st_ino == there.st_ino)
+    return fd;
+  close(fd);
+  return -1;
 }
 static bool hexadecimal(const char *s, size_t n) {
   for (size_t k = 0; k < n; k++)
@@ -432,9 +298,12 @@ static bool hexadecimal(const char *s, size_t n) {
       return false;
   return true;
 }
-/* A name that only this file gives. For what was delivered that is any plain
-   file in the directory of its kind. */
+/* A name that only this file gives, or gave: versions up to 0.0.1 kept builds
+   in build/cache. For what was delivered it is any plain file in the directory
+   of its kind. */
 static bool made_here(const char *kind, const char *name) {
+  if (!strcmp(kind, "staging"))
+    return !strcmp(name, "program");
   if (strcmp(kind, "cache") != 0)
     return true;
   const size_t n = strlen(name);
@@ -442,19 +311,93 @@ static bool made_here(const char *kind, const char *name) {
          (n == 64 || !strcmp(name + 64, ".sum") ||
           !strcmp(name + 64, ".sum.new"));
 }
-/* The private directory of a build that was stopped, with the names that
-   posix.c gives. */
+/* The private directory of a build that was stopped. No link is followed. */
 static void clean_scratch(int parent, const char *name) {
-  static const char *const names[] = {"unit",    "unit.c", "unit.o", "library",
-                                      "program", "image",  "header"};
-  int fd = openat(parent, name,
-                  O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0)
+  int fd =
+      openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  DIR *d = fd < 0 ? NULL : fdopendir(fd);
+  if (!d) {
+    if (fd >= 0)
+      close(fd);
     return;
-  for (size_t k = 0; k < sizeof names / sizeof *names; k++)
-    unlinkat(fd, names[k], 0);
-  close(fd);
+  }
+  struct dirent *entry;
+  while ((entry = readdir(d)) != NULL)
+    if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+      unlinkat(fd, entry->d_name, 0);
+  closedir(d);
   unlinkat(parent, name, AT_REMOVEDIR);
+}
+/* Removes what was made in build/KIND, and the directory if nothing is left. */
+static void empty_kind(int build, const char *kind) {
+  int fd = openat(build, kind, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  DIR *d = fd < 0 ? NULL : fdopendir(fd);
+  if (!d) {
+    if (fd >= 0)
+      close(fd);
+    return;
+  }
+  struct dirent *entry;
+  struct stat st;
+  while ((entry = readdir(d)) != NULL) {
+    if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") ||
+        fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW))
+      continue;
+    if (S_ISDIR(st.st_mode) && !strncmp(entry->d_name, ".ery-", 5) &&
+        strlen(entry->d_name) == 11)
+      clean_scratch(fd, entry->d_name);
+    else if (S_ISREG(st.st_mode) && made_here(kind, entry->d_name))
+      unlinkat(fd, entry->d_name, 0);
+  }
+  closedir(d);
+  unlinkat(build, kind, AT_REMOVEDIR); /* unless something is left */
+}
+/* Whether `out` is a file that can be used and holds exactly these bytes. */
+static bool already(const char *out, const char *fresh, bool runs) {
+  struct stat st;
+  if (lstat(out, &st) || !S_ISREG(st.st_mode) || (runs && !(st.st_mode & 0100)))
+    return false;
+  size_t n, m;
+  unsigned char *old = whole_file(out, &n), *made = whole_file(fresh, &m);
+  const bool same = old && made && n == m && !memcmp(old, made, n);
+  free(old);
+  free(made);
+  return same;
+}
+bool build_project(const Program *p, const Plan *plan, const Source *sources,
+                   const char *kind, const char *name, char out[4096],
+                   bool *unchanged, BuildInfo *info, Error *e) {
+  static const char fresh[] = "build/staging/program";
+  char directory[64];
+  const Error unusable = {20, {0, 0}, "the directory build cannot be used", 0};
+  *unchanged = false;
+  *e = unusable;
+  if (!own_build())
+    return false;
+  const int lock = lock_build();
+  if (lock < 0)
+    return false;
+  bool ok = false;
+  const int build =
+      open("build", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (build >= 0) {
+    /* Under the lock, what is there was left by a build that was stopped. */
+    empty_kind(build, "staging");
+    empty_kind(build, "cache");
+    snprintf(directory, sizeof directory, "build/%s", kind);
+    snprintf(out, 4096, "build/%s/%s", kind, name);
+    if (make_directory("build/staging") && make_directory(directory) &&
+        make_program(p, plan, sources, fresh, info, e)) {
+      *unchanged = already(out, fresh, strcmp(kind, "wasm") != 0);
+      ok = *unchanged || !rename(fresh, out);
+      if (!ok)
+        *e = unusable;
+    }
+    empty_kind(build, "staging");
+    close(build);
+  }
+  close(lock);
+  return ok;
 }
 bool clean_build(void) {
   struct stat st;
@@ -462,32 +405,16 @@ bool clean_build(void) {
     return errno == ENOENT;
   if (!ours())
     return false;
-  int build = open("build", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-  if (build < 0)
+  const int lock = lock_build();
+  if (lock < 0)
     return false;
-  for (unsigned k = 0; k < KINDS; k++) {
-    int fd = openat(build, kinds[k],
-                    O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    DIR *d = fd < 0 ? NULL : fdopendir(fd);
-    if (!d) {
-      if (fd >= 0)
-        close(fd);
-      continue;
-    }
-    struct dirent *entry;
-    while ((entry = readdir(d)) != NULL) {
-      if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") ||
-          fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW))
-        continue;
-      if (S_ISDIR(st.st_mode) && !strncmp(entry->d_name, ".ery-", 5) &&
-          strlen(entry->d_name) == 11)
-        clean_scratch(fd, entry->d_name);
-      else if (S_ISREG(st.st_mode) && made_here(kinds[k], entry->d_name))
-        unlinkat(fd, entry->d_name, 0);
-    }
-    closedir(d);
-    unlinkat(build, kinds[k], AT_REMOVEDIR); /* unless something is left */
+  int build = open("build", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (build < 0) {
+    close(lock);
+    return false;
   }
+  for (unsigned k = 0; k < KINDS; k++)
+    empty_kind(build, kinds[k]);
   close(build);
   /* With anything else in it the directory stays, and stays ours. */
   DIR *d = opendir("build");
@@ -497,5 +424,7 @@ bool clean_build(void) {
       left++;
     closedir(d);
   }
-  return left != 3 || (!unlink(marker) && !rmdir("build"));
+  const bool ok = left != 3 || (!unlink(marker) && !rmdir("build"));
+  close(lock);
+  return ok;
 }

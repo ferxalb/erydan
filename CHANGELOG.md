@@ -1,9 +1,10 @@
-# Changelog
+# CHANGELOG
 
 ## v0.0.1
 
 First public release. The compiler uses [EryIR 14](docs/internals/ir.md).
 
+- **Projects no longer keep builds for reuse.** `ery build`, `run` and `test` make the program again each time, so `ery build --json` reports `cache` as `miss`. The build cache of v0.0.1 had no size limit and could deliver a program that somebody else had put into `build/cache`. A build removes what it left. An output that already holds what was built is not rewritten. See [building again](docs/projects.md#building-again).
 - Classic and 2026 edition source, with type inference, modules, generics, checked integer arithmetic, owned buffers and exclusive loans.
 - Reference interpreter, C and native backends, and import-free WebAssembly modules. Native artifacts pass an independent witness. See [host and target support](docs/internals/targets.md).
 - Standard library for streams, files, TCP, HTTP and JSON. The web API includes typed JSON models, bounded streaming and supervised workers on supported backends.

@@ -41,6 +41,14 @@ Rules:
 * The C files remain as references. `form` compares `x64_form.ery` with `form.c` for every operation, register and addressing form, and has the decoder of the witness read them back. `elf_parts` compares `elf_image.ery` and `elf_object.ery` byte-for-byte with `image.c` and `elf.c`, including page boundaries, multi-batch relocations/symbols, exported symbols and text larger than `HEAP_CELLS`. It checks separately that the Erydan writers refuse a buffer that is too small. The witness checks what either wrote, as before.
 * Jumps, links and the fixed sequences of many instructions stay in C, in `native/x64/encode.c`. Mach-O and ARM64 writers stay in C.
 
+The bootstrap checks each part against the bytes of the selected `stage` and
+its declared sources, the command and the target. A changed input or a missing
+product invokes `stage` for that part. Products are made beside their final
+paths and atomically replaced only when their bytes differ. The record of a
+successful generation is published after all products, and consumers wait for
+that step. The record belongs to the build tree and assumes that tree is
+controlled by the builder.
+
 ## Consequences
 
 * What `stage` is linked with cannot itself be in Erydan this way: the frontend, the validator and the C backend. For them another start is needed, and this decision makes none. The driver, and the native backend if it becomes a library of its own, can follow.

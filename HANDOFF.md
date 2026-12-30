@@ -4,6 +4,21 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Release closure
+
+**The project cache is gone**, not bounded. It could not refuse a planted program: the binary and its digest lay together in a directory that the project's writer controls, and a test with the earlier driver delivered and ran a planted one. A cache that authenticates needs a key outside the project, which is new work and is not done. `driver/cache.c` now builds into `build/staging` under a lock on `build/.erydan` and replaces an output only if its bytes differ. Persistent storage for a cache is 0 bytes, so there is no budget or eviction to configure.
+
+On `macOS 26 x86_64`, one small project of `ery new`, unchanged sources, v0.0.1 behaviour against this:
+
+| `ery build` | Wall, before | Wall, after | CPU (user + system), before | CPU, after |
+| --- | --- | --- | --- | --- |
+| native, debug | 0.06 s | 0.26 s | 0.05 s | 0.28 s |
+| C backend, release | 0.06 s | 0.44 s | 0.05 s | 0.46 s |
+
+After 12 edits and builds, `build/` had 28 files and 332 KiB before, and 2 files and 20 KiB after. `test` pays the same for each test.
+
+**A build of the repository without changes** takes about 4.9 s for `--target erydan` and 46 s for the whole Release tree with suites, on this host with Unix Makefiles. Nothing is compiled or linked. The time is process launches and the `cmake_depends` step of each target, about 0.45 s for each of 8 targets; the check of the parts is 0.1 s. A project of one C file takes 1.0 s the same way, so the aim of 500 ms cannot be met with this generator here. No build file was changed for it. Ninja, which the gates use where it is found, was not there and was not measured.
+
 ## Function limits
 
 A file has no limit of its own on functions, and a source can have 1,048,576 bytes. The program limit of 8,192 functions is unchanged. To hold the larger sources, the trap field of the runtimes has 21 bits in place of 20.
@@ -39,9 +54,17 @@ Left as they are:
 
 ## Verification
 
-The default source build now leaves the suites and benchmark executables out of the build. The gates and CI enable the suites explicitly, and benchmark executables have named targets. Native wrappers depend on the generated declaration for compilation and on the generated object for linking. A build with a relinked `stage` still regenerates its parts. Content-stable publication of those parts and a bounded, authenticated project cache remain open.
+The default source build leaves the suites and benchmark executables out of the build. The gates and CI enable the suites explicitly, and benchmark executables have named targets. The bootstrap publishes changed parts atomically and preserves identical declarations and objects, as described in [ADR 031](docs/adr/031-erydan-in-erydan.md). The strict Clang build also checks the unsigned capacity sum for generic callable bitsets.
 
-Qualification for these build changes is pending. On macOS 26 x86_64 the existing Release tree reconfigured and rebuilt the runtime during the bounded baseline attempt. The attempt timed out before a no-change measurement. The publication check passed. The local gates and a new native package smoke test are still needed.
+The source build still needs C17 and CMake, and the macOS distribution still needs the Apple linker and SDK for native builds. Qualification of the exact release commit and the corresponding CI evidence remain pending.
+
+On macOS 26 x86_64, a Release rebuild of `stage` preserved all 22 generated
+products and left `erydan` untouched. With the changes of [Release closure](#release-closure), the `local` gates passed all 86 suites in Release, with one job and one suite at a time. `tooling/affected.cmake` selects for this change the planted defects of `compiler/frontend/generic.c`, the mutation run, and sanitizers on `macOS x86_64`, `macOS arm64` and `Ubuntu arm64` for `driver/cache.c`. None of these ran here. No sanitizer build of the new driver code has run, and no comparison of performance.
+
+An unsigned `x86_64-macos` archive from the build before that section passed the local
+install, project check, native build and run, clean, rebuild and uninstall
+smoke test. Interpreter and native execution agreed with the expected result
+of a separate example. The local minisign suite passed with test vectors.
 
 The qualification checks of v0.0.1 passed on the commits below, which are before the changes of [Function limits](#function-limits). The last commit that changes code, a test or a build file is 3c4b6e7. The commits after it change documents only, so each of these checks is about the same code. The job of the pull request runs again on every commit, and its result is with the pull request, not here.
 
@@ -79,6 +102,6 @@ Not done:
 
 ## Release work
 
-- `v0.0.1` is published (`c9acd66`) with `x86_64-macos`, `aarch64-macos` and `x86_64-linux` archives signed by key ID `3ABAAE4776B55D48` (`tooling/release.pub`). Confirm that who may create or move tags `v*` is restricted by a tag ruleset or a required reviewer on the `release` environment.
+- The tag `v0.0.1` is on `c9acd66`, here and on the remote. **GitHub lists no release and no draft for it**, though a packaging run of that day succeeded. The archives that the run was to publish, signed by key ID `3ABAAE4776B55D48` (`tooling/release.pub`), are therefore not offered there, and `get.sh` and `ery update` have nothing to install. A maintainer has to find out why before anything is published. Confirm that who may create or move tags `v*` is restricted by a tag ruleset or a required reviewer on the `release` environment.
 - Added `tooling/get.sh` as a one-command POSIX bootstrap installer (HTTPS-only `curl -q`, strict `erydan-release.txt` validation, minisign verification when available with warning + SHA-256 fallback or `--require-minisign`, archive path check, delegation to `install.sh`). `release-package.yml`, `tooling/release.cmake`, `tooling/release_notes.cmake` and `tooling/publish.sh` now check key sync, sign, verify and publish `get.sh` and `get.sh.minisig` (17 release assets) for releases after `v0.0.1`. `tooling/public.cmake` explicitly allowlists Erydan's own release and `get.sh` URLs. Added `tests/conformance/get.cmake` (`get` suite in `tests/updates.cmake` and `tests/profiles.cmake`) and updated `tests/conformance/publish.cmake` and `tests/conformance/release_notes.cmake`.
 - Fixed the stack-use-after-return in synthesized `Opt<T>`/`List<T>` names (`compiler/frontend/types.c`, `format` and `json_models` under ASan) and Linux `std::netx` backend selection in `tests/differential/serve_conc.c` and `tests/differential/stream_web.c`. Qualify the exact release commit in CI before running the [release procedure](DEVELOPMENT.md#publishing-a-release).

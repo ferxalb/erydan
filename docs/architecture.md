@@ -49,7 +49,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | a library for C | nothing. The state of a call lies in the frame of its entry, and exports and header are computed from EryIR | nobody | one call | `emit_library`, `emit_header` in include/erydan/ery.h |
 | runtime of a native program | the arena, records, counters and mappings | its own routines, which the entry and generated code call | from the first buffer to the end of the process | the [contracts](internals/native.md#contracts) |
 
-| kept builds | the files under `build/`, marked by `build/.erydan` and named by the digest of what they depend on | driver/cache.c | until `ery clean` | cache.h |
+| project builds | the files under `build/`, marked by `build/.erydan`, whose lock admits one writer | driver/cache.c | until the next build of the same file, or `ery clean` | cache.h |
 | an installation | the files under a prefix, named by `share/erydan/.installed-manifest` | tooling/install.sh, which `ery update` runs | until `--uninstall` | the manifest |
 
 ### Authoritative representations
@@ -99,7 +99,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | ir/graph.c, arena.c, streams.c | imports and identities, where the tables live, which streams, arguments, files and sockets a program can reach |
 | driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, the archive of a library |
 | driver/develop.c, act.c, human.c | the commands for [projects](projects.md), building and running for both kinds of commands, errors for people |
-| driver/project.c, cache.c, start.c, format.c | the manifest and new projects, kept builds and what `clean` may remove, programs with a deadline, the comparison before a file is replaced |
+| driver/project.c, cache.c, start.c, format.c | the manifest and new projects, what a project is built to and what `clean` may remove, programs with a deadline, the comparison before a file is replaced |
 | driver/update.c, release.c, minisign.c, ed25519.c, digest64.c | the steps of `ery update`, the index of a release, the format of a signature, the check on the curve, SHA-512 and BLAKE2b |
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |
 | ir/flow.c, separate.c | what depends on paths, what one call may reach twice |

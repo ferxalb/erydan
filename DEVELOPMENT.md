@@ -166,6 +166,12 @@ To replace a key, add the new public key to tooling/release.pub, publish a relea
 
 A fresh configure defaults to the compiler and runtime. Use `-DBUILD_TESTING=ON` to build and register the suites. The gates, CI and planted-defect builds enable this option explicitly. Benchmark executables are built by their named targets. The `bench` target builds and runs the kernel comparison.
 
+To rebuild only the compiler and runtime in an existing Release tree, use
+`cmake --build build-release --target erydan --parallel 1`. The `made` target
+checks part inputs and the selected `stage` before invoking the generator.
+Unchanged products retain their timestamps, so header consumers and link
+targets only rebuild when their own inputs change. See [ADR 031](docs/adr/031-erydan-in-erydan.md).
+
 [tests/profiles.cmake](tests/profiles.cmake) lists every registered suite once, with its profile and where it exists. A configure fails if a suite is registered and not listed, or listed and not registered. Each suite runs in a directory of its own below `test-work` of the build tree, so suites can run at the same time. One build tree takes one `ctest` at a time.
 
 | Profile | Holds | Command |

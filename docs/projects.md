@@ -65,7 +65,9 @@ Permissions hold for the program and its tests, and `--allow-net` and `--allow-f
 
 ## Building again
 
-A build is used again if nothing that it depends on has changed: the bytes and the edition of every source that the program reaches, the compiler itself, the target, the backend, optimization profile, compiler flags, runtime archive, verification mode, fallback bit, permissions, and the versions of EryIR and of the interface for C. Times of files do not matter. What was kept is compared with its own digest before it is used, and made again if it differs. Switching `--backend native` vs `--backend c` or `--debug` vs `--release` always selects distinct cache entries. Every built executable is verified before publication (regular file, non-empty, executable mode, or `\0asm` header for WebAssembly). A program always passes the front end and the validator, also when its result is used again.
+Every `build`, `run` and `test` makes the program again from the sources: nothing built earlier is used, as whoever can write `build/` could have put it there. `run` and `test` make it in a private directory of the system's place for temporary files and keep nothing in the project. A build writes one file for each of `build/debug`, `build/release` and `build/wasm` and name of a project, and no cache, so what `build/` holds does not grow with the number of builds. A file that already holds exactly what was built is not written again, and the build says `unchanged`. Another is replaced atomically. Every built executable is verified before publication (regular file, non-empty, executable mode, or `\0asm` header for WebAssembly).
+
+One build or clean of a project runs at a time and another waits for it. A build works in `build/staging`, and removes what a stopped one left there, as well as the `build/cache` of version 0.0.1.
 
 `ery clean` removes only what Erydan made under `build/`, which it knows by the mark `build/.erydan`. Other files in there stay. A `build` that has no such mark, or that is a link, is refused and not touched (E020).
 

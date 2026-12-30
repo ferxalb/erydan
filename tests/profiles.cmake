@@ -93,6 +93,7 @@ set(suites
   wasm_host:fast:3:engine
   inspect:fast:1:all
   command:fast:3:all
+  built_parts:fast:2:host
   abi:fast:1:all
   guard:fast:1:all
   oom:fast:1:linux
@@ -145,6 +146,10 @@ set(suites
 
 # Where a suite exists, stated apart from the conditions that register it.
 set(need_all TRUE)
+set(need_host TRUE)
+if(CMAKE_CROSSCOMPILING)
+  set(need_host FALSE)
+endif()
 set(need_posix FALSE)
 set(need_native FALSE)
 set(need_linux FALSE)
@@ -187,7 +192,7 @@ set(local_suites
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
-  guard infer context whole types modules flow driver native modules_native
+  guard infer context whole types modules flow driver native modules_native built_parts
   direct streams_programs access_programs network_programs ready
   library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges)
 

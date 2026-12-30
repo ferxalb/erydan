@@ -22,14 +22,19 @@ target_link_libraries(stage PRIVATE ery)
 # run the suites that say so. It names a stage that was built without one.
 set(ERYDAN_STAGE "" CACHE FILEPATH "Another build of stage that makes the parts, for tests")
 set(maker stage)
+set(stage_command "$<TARGET_FILE:stage>")
 if(ERYDAN_STAGE)
   set(maker "${ERYDAN_STAGE}")
+  set(stage_command "${ERYDAN_STAGE}")
+elseif(CMAKE_CROSSCOMPILING)
+  set(stage_command "${CMAKE_CROSSCOMPILING_EMULATOR};${stage_command}")
 endif()
 set(made ${CMAKE_CURRENT_BINARY_DIR}/made)
 file(MAKE_DIRECTORY ${made})
 # erydan_part(FILE.c ROOT [MODULE...]): FILE.c includes what is made of these
 # files of tooling/erydan, and what links FILE.c links ${ROOT_object} too.
 set(parts)
+set(part_rules "")
 function(erydan_part file root)
   list(TRANSFORM ARGN PREPEND ${PROJECT_SOURCE_DIR}/tooling/erydan/)
   list(TRANSFORM ARGN APPEND .ery)
@@ -37,15 +42,13 @@ function(erydan_part file root)
   if(parts_target)
     set(out ${made}/${root}_part.o ${made}/${root}_part.h)
     set(included ${made}/${root}_part.h)
-    set(how --native ${parts_target} ${out})
     set(${root}_object ${made}/${root}_part.o PARENT_SCOPE)
   else()
     set(out ${made}/${root}_part.c)
     set(included ${out})
-    set(how ${out})
   endif()
-  add_custom_command(OUTPUT ${out}
-    COMMAND ${maker} ${how} ${sources} DEPENDS ${maker} ${sources} VERBATIM)
+  string(APPEND part_rules "make_part(${root} [==[${sources}]==] [==[${out}]==])\n")
+  set(part_rules "${part_rules}" PARENT_SCOPE)
   # The wrapper compiles against the declaration. The native object is a
   # separate link input, so changing it alone does not recompile the wrapper.
   set_source_files_properties(${file} PROPERTIES OBJECT_DEPENDS "${included}"
@@ -72,4 +75,10 @@ if(parts_target)
     compiler/backend/wasm/emit.c compiler/backend/wasm/check.c APPEND PROPERTY
     COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
 endif()
-add_custom_target(made DEPENDS ${parts})
+set(part_manifest "${CMAKE_CURRENT_BINARY_DIR}/parts-$<CONFIG>.cmake")
+file(GENERATE OUTPUT "${part_manifest}" CONTENT "${part_rules}")
+add_custom_target(made
+  COMMAND "${CMAKE_COMMAND}" "-Dstage_command=${stage_command}"
+    "-Dtarget=${parts_target}" "-Dmade=${made}" "-Dmanifest=${part_manifest}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/make-parts.cmake"
+  DEPENDS ${maker} BYPRODUCTS ${parts} VERBATIM)

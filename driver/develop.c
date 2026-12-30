@@ -70,7 +70,8 @@ static const char help[] =
     "Options\n"
     "  --debug | --release      optimization profile\n"
     "  --backend native|c|wasm  explicit backend (never falls back silently)\n"
-    "  --json                   versioned JSON output for ery build and update\n"
+    "  --json                   versioned JSON output for ery build and "
+    "update\n"
     "  --edition 2026|classic   for a file that does not show it\n"
     "  --diagnostics json       errors for tools instead of people\n"
     "  --timeout SECONDS        for one test, 10 if not given\n"
@@ -175,13 +176,13 @@ static Program *compiled(Work *w, const char *beside, unsigned test, Error *e) {
   if (!l)
     return NULL;
   l->beside = beside;
-  l->choose = w->how.edition == 1   ? ALL_CLASSIC
-              : w->how.edition == 2 ? ALL_2026
-              : !w->project         ? BY_CONTENT
+  l->choose = w->how.edition == 1                ? ALL_CLASSIC
+              : w->how.edition == 2              ? ALL_2026
+              : !w->project                      ? BY_CONTENT
               : w->about.edition == EDITION_2026 ? ALL_2026
                                                  : ALL_CLASSIC;
   if (w->project) {
-    l->classic = (const char(*)[64])w->about.classic;
+    l->classic = (const char (*)[64])w->about.classic;
     l->nclassic = w->about.nclassic;
   }
   if (!load_program(l, w->path, e))
@@ -222,10 +223,10 @@ static int check(Work *w) {
   Program *p = compiled(w, NULL, 0, &e);
   /* A file with tests and without a main is checked by way of its tests. */
   Span name;
-  for (unsigned k = 1; (p || e.code == 201) &&
-                       w->sources->edition[0] == EDITION_2026 &&
-                       find_test(w->sources->source[0].text,
-                                 w->sources->source[0].bytes, k, &name);
+  for (unsigned k = 1;
+       (p || e.code == 201) && w->sources->edition[0] == EDITION_2026 &&
+       find_test(w->sources->source[0].text, w->sources->source[0].bytes, k,
+                 &name);
        k++) {
     release(p);
     p = compiled(w, NULL, k, &e);
@@ -239,9 +240,9 @@ static int check(Work *w) {
     printf("ok: %s\n", w->path);
   return 0;
 }
-/* A file by itself has no directory for what is built, so its program is in a
-   private one until it has started. */
-static int run_file(Work *w, const Program *p, const Plan *plan) {
+/* A program that is only run is kept nowhere: it is in a private directory
+   until it has started. */
+static int run_private(Work *w, const Program *p, const Plan *plan) {
   char directory[] = P_tmpdir "/ery-XXXXXX", program[64];
   Error e = {501, {0, 0}, "native build failed or destination exists", 0};
   if (!mkdtemp(directory))
@@ -261,17 +262,7 @@ static int run(Work *w) {
   Plan plan = plan_of(w);
   if (plan.backend == BACKEND_WASM)
     plan.backend = BACKEND_AUTO;
-  int status;
-  if (!w->project)
-    status = run_file(w, p, &plan);
-  else {
-    char program[4096];
-    bool reused;
-    status =
-        cached_program(p, &plan, w->sources, program, &reused, NULL, &e)
-            ? run_program(program, w->how.arguments, w->how.count, NULL)
-            : wrong(w, e);
-  }
+  const int status = run_private(w, p, &plan);
   release(p);
   return status;
 }
@@ -295,26 +286,23 @@ static int build(Work *w) {
     return wrong(w, e);
   const Plan plan = plan_of(w);
   const bool is_wasm = plan.backend == BACKEND_WASM;
-  char cached[4096], out[4096], name[80];
-  bool reused = false;
+  char out[4096], name[80];
+  bool unchanged = false;
   BuildInfo info = {0};
   snprintf(name, sizeof name, "%s%s", w->about.name, is_wasm ? ".wasm" : "");
   const char *kind = is_wasm                           ? "wasm"
                      : plan.profile == PROFILE_RELEASE ? "release"
                                                        : "debug";
-  const bool done =
-      cached_program(p, &plan, w->sources, cached, &reused, &info, &e) &&
-      (deliver(cached, kind, name, &info, out) ||
-       (e = (Error){20, {0, 0}, "the directory build cannot be used", 0},
-        false));
+  const bool done = build_project(p, &plan, w->sources->source, kind, name, out,
+                                  &unchanged, &info, &e);
   release(p);
   if (!done)
     return wrong(w, e);
   if (w->how.out_json) {
     printf("{\"artifact\":{\"bytes\":%zu,\"sha256\":\"%s\"},\"backend\":\"%s\","
-           "\"cache\":\"%s\",\"fallback\":%s,\"flags\":\"%s\","
+           "\"cache\":\"miss\",\"fallback\":%s,\"flags\":\"%s\","
            "\"kind\":\"build\",\"ok\":true,\"path\":",
-           info.bytes, info.sha256, info.backend, reused ? "hit" : "miss",
+           info.bytes, info.sha256, info.backend,
            info.fallback ? "true" : "false", info.flags);
     print_json_str(out);
     printf(",\"profile\":\"%s\",\"runtime\":\"%s\",\"target\":\"%s\","
@@ -322,10 +310,10 @@ static int build(Work *w) {
            info.profile, info.runtime, info.target, info.verification);
   } else {
     printf("%s: %s (backend=%s, target=%s, profile=%s, runtime=%s, "
-           "verification=%s, cache=%s%s)\n",
-           reused ? "unchanged" : "built", out, info.backend, info.target,
+           "verification=%s, cache=miss%s)\n",
+           unchanged ? "unchanged" : "built", out, info.backend, info.target,
            info.profile, info.runtime, info.verification,
-           reused ? "hit" : "miss", info.fallback ? ", fallback=true" : "");
+           info.fallback ? ", fallback=true" : "");
   }
   return 0;
 }
@@ -386,8 +374,7 @@ static Span assertion_at(const Source *s, unsigned from, unsigned k) {
 }
 static int test_one(Work *w, unsigned k, Span name, unsigned *failed) {
   const Source *s = &w->sources->source[0];
-  char program[4096], output[8192];
-  bool reused;
+  char directory[] = P_tmpdir "/ery-XXXXXX", program[64], output[8192];
   Error e;
   const char *beside = w->project ? "src" : NULL;
   Program *p = compiled(w, beside, k, &e);
@@ -397,16 +384,27 @@ static int test_one(Work *w, unsigned k, Span name, unsigned *failed) {
   if (plan.backend == BACKEND_WASM)
     plan.backend = BACKEND_AUTO;
   plan.test = k;
+  if (!mkdtemp(directory)) {
+    release(p);
+    return wrong(
+        w,
+        (Error){501, {0, 0}, "native build failed or destination exists", 0});
+  }
+  snprintf(program, sizeof program, "%s/program", directory);
   const bool made =
-      cached_program(p, &plan, w->sources, program, &reused, NULL, &e);
+      make_program(p, &plan, w->sources->source, program, NULL, &e);
   release(p);
-  if (!made)
+  if (!made) {
+    rmdir(directory);
     return wrong(w, e);
+  }
   s = &w->sources->source[0];
   size_t n;
   int status = 0;
   const Ran ran = run_limited(program, w->how.seconds * 1000, output,
                               sizeof output - 1, &n, &status);
+  unlink(program);
+  rmdir(directory);
   const char *title = (const char *)s->text + name.start;
   const int width = (int)(name.end - name.start);
   if (ran == RAN && !status) {
@@ -421,8 +419,7 @@ static int test_one(Work *w, unsigned k, Span name, unsigned *failed) {
                     "assertion does not hold", 0},
             w->path, s->text, s->bytes, w->how.json);
   else
-    explain((Error){22,
-                    name,
+    explain((Error){22, name,
                     ran == RAN_OUT_OF_TIME ? "test took too long"
                     : ran == RAN_NOT       ? "test cannot be started"
                     : status == 121        ? "test ended with a trap"
@@ -492,8 +489,8 @@ static int format_one(Work *w, const char *path, const char *beside,
   const Layout l =
       format_file(path, (Edition)w->sources->edition[0], w->how.check);
   if (l == NOT_FORMATTED)
-    return refuse(&w->how,
-                  (Error){23, {0, 0}, "file was left as it is", 0}, path);
+    return refuse(&w->how, (Error){23, {0, 0}, "file was left as it is", 0},
+                  path);
   if (l == CHANGED) {
     ++*changed;
     printf("%s %s\n", w->how.check ? "differs:" : "formatted:", path);
@@ -606,11 +603,10 @@ static int doctor(void) {
   Program *p = compile(trial, sizeof trial - 1, &e);
   if (p && mkdtemp(out)) {
     snprintf(program, sizeof program, "%s/program", out);
-    links = native_here() &&
-            make_program(p,
-                         &(Plan){.backend = BACKEND_NATIVE,
-                                 .profile = PROFILE_RELEASE},
-                         NULL, program, NULL, &e);
+    links = native_here() && make_program(p,
+                                          &(Plan){.backend = BACKEND_NATIVE,
+                                                  .profile = PROFILE_RELEASE},
+                                          NULL, program, NULL, &e);
     unlink(program);
     compiles = make_program(
         p, &(Plan){.backend = BACKEND_C, .profile = PROFILE_RELEASE}, NULL,
@@ -680,9 +676,8 @@ static bool shows_classic(const char *path) {
 }
 bool develop(int argc, char **argv, int *status) {
   static const char *const commands[] = {
-      "new",   "init",   "run",     "check",   "build", "test",
-      "fmt",   "clean",  "doctor",  "targets", "help",  "version",
-      "--help"};
+      "new",   "init",   "run",     "check", "build",   "test",  "fmt",
+      "clean", "doctor", "targets", "help",  "version", "--help"};
   if (argc < 2)
     return false;
   const char *c = argv[1];

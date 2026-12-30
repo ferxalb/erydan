@@ -19,8 +19,8 @@ static const uint32_t prefix_arm64[]" "    0x6b0700bf, 0x54ffff40, 0x14000002, 0
 static const uint32_t prefix_arm64[]")
 set(f compiler/backend/check/runtimes.c)
 plant(${f} "    {ARM64_ARGUMENTS(0x14), ARM64_SOCKETS(0x7e0)},
-     {0x6337acf4" "    {ARM64_ARGUMENTS(0x18), ARM64_SOCKETS(0x7e0)},
-     {0x6337acf4")
+     {0x1aac3081" "    {ARM64_ARGUMENTS(0x18), ARM64_SOCKETS(0x7e0)},
+     {0x1aac3081")
 # Only macOS links these, so elsewhere no suite could notice.
 set(needs Darwin)
 set(f compiler/backend/check/macho_netx.c)

@@ -668,9 +668,171 @@ static void check(const Case *c) {
   free_object(&object);
   release(p);
 }
+static void stateful(void) {
+  static const struct {
+    bool wide;
+    const char *body;
+  } list[] = {
+      /* words.ery shape: mode=1, invert=true, direct=1 */
+      {true, "let c=a[i] if c==10u8{r=r+1} "
+             "if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+             "else{if !st{s=s+1} st=true}"},
+      /* mode=2, invert=false, direct=1 */
+      {true, "let c=a[i] if c>=48u8&&c<=57u8{if st{s=s+1} st=true} "
+             "else{st=false}"},
+      /* mode=1, invert=false, direct=1 */
+      {true, "let c=a[i] if c>=48u8&&c<=57u8{if !st{s=s+1} st=true} "
+             "else{st=false}"},
+      /* mode=2, invert=true, direct=1 */
+      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+             "else{if st{s=s+1} st=true}"},
+      /* mode=1 with non-direct extra sum */
+      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+             "else{if !st&&c==42u8{s=s+1} st=true}"},
+      /* mode=2 with non-direct extra sum */
+      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+             "else{if st&&c==42u8{s=s+1} st=true}"},
+      /* State depends on previous state (parity toggle): must stay scalar. */
+      {false, "if a[i]==1u8{st=!st} if st{s=s+1}"}};
+  for (unsigned k = 0; k < sizeof list / sizeof *list; k++) {
+    static char text[1024];
+    snprintf(text, sizeof text,
+             "fn go(k:u64,n:u64,from:u64,sum:u64,init:u64)->u64{"
+             "let mut a=own(u8,n) let mut j=0 "
+             "while j<n{a[j]=cast(u8,(j*37+k*13)%%64) j=j+1} "
+             "let mut s=sum let mut r=5 let mut st=init!=0 "
+             "let mut i=from while i<len(a){%s i=i+1} "
+             "let mut t=wrapping_mul(s,3) "
+             "t=wrapping_add(wrapping_mul(t,31),r) "
+             "t=wrapping_add(wrapping_mul(t,31),i) "
+             "if st{t=wrapping_add(t,7)} t} "
+             "fn main()->u64{go(1,100,0,0,0)}",
+             list[k].body);
+    source = text;
+    Error e;
+    Program *p = compile((const unsigned char *)text, strlen(text), &e);
+    REQUIRE(p);
+    Object obj;
+    Observer o = {.claimed = look};
+    REQUIRE(emit_observed(p, find_target("x86_64-linux"), &obj, &e, &o));
+    REQUIRE(!o.repeated && wide == list[k].wide);
+#if RUNS_NATIVE
+    REQUIRE(run_load(&loaded, &obj, NULL, 0));
+    for (unsigned n = 0; n < LENGTHS; n++)
+      for (unsigned init = 0; init < 2; init++)
+        for (unsigned s = 0; s < SUMS; s++) {
+          static char call[1024];
+          snprintf(call, sizeof call,
+                   "fn go(k:u64,n:u64,from:u64,sum:u64,init:u64)->u64{"
+                   "let mut a=own(u8,n) let mut j=0 "
+                   "while j<n{a[j]=cast(u8,(j*37+k*13)%%64) j=j+1} "
+                   "let mut s=sum let mut r=5 let mut st=init!=0 "
+                   "let mut i=from while i<len(a){%s i=i+1} "
+                   "let mut t=wrapping_mul(s,3) "
+                   "t=wrapping_add(wrapping_mul(t,31),r) "
+                   "t=wrapping_add(wrapping_mul(t,31),i) "
+                   "if st{t=wrapping_add(t,7)} t} "
+                   "fn main()->u64{go(%" PRIu64 ",%" PRIu64 ",0,%" PRIu64
+                   ",%" PRIu64 ")}",
+                   list[k].body, (uint64_t)(n + s), lengths[n], sums[s],
+                   (uint64_t)init);
+          Program *q = compile((const unsigned char *)call, strlen(call), &e);
+          REQUIRE(q);
+          uint64_t want = 0;
+          const bool fine = evaluate(q, &want, &e);
+          const Outcome out = run_call(
+              &loaded, loaded.entry[0],
+              (const uint64_t[8]){(uint64_t)(n + s), lengths[n], 0, sums[s],
+                                  (uint64_t)init});
+          REQUIRE(as_told(&out, fine, want, &e));
+          release(q);
+        }
+#endif
+    free_object(&obj);
+    release(p);
+  }
+}
+static void state_grafts(void) {
+  static const char a_src[] =
+      "fn go(a:mut u8[],init:bool)->u64{"
+      "let mut s=0 let mut st=init let mut i=0 "
+      "while i<len(a){let c=a[i] "
+      "if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+      "else{if !st{s=s+1} st=true} i=i+1} s} "
+      "fn main()->u64{let mut a=array(u8,9) go(a[..],false)}";
+  static const char b_src[] =
+      "fn go(a:mut u8[],init:bool)->u64{"
+      "let mut s=0 let mut st=init let mut i=0 "
+      "while i<len(a){let c=a[i] "
+      "if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+      "else{if !st&&c==42u8{s=s+1} st=true} i=i+1} s} "
+      "fn main()->u64{let mut a=array(u8,9) go(a[..],false)}";
+  Error e;
+  Object obj;
+  Program *pa = compile((const unsigned char *)a_src, sizeof a_src - 1, &e);
+  REQUIRE(pa);
+  Observer o = {.context = &pa->ir, .claimed = cut};
+  REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
+  free_object(&obj);
+  const Part right = part;
+  /* Drop movdqa xmm12, xmm11; psrldq xmm12, 15 (11 bytes) and adjust the
+     trailing jbe back-edge displacement by +11 (shorter backward jump) so
+     xmm12 stays CARRY from initialization without being updated. */
+  unsigned hits = 0;
+  part = right;
+  for (uint32_t at = 0; at + 11 <= part.size; at++)
+    if (part.code[at] == 0x66 && part.code[at + 1] == 0x45 &&
+        part.code[at + 2] == 0x0f && part.code[at + 3] == 0x6f &&
+        part.code[at + 4] == 0xe3 && part.code[at + 5] == 0x66 &&
+        part.code[at + 6] == 0x41 && part.code[at + 7] == 0x0f &&
+        part.code[at + 8] == 0x73 && part.code[at + 9] == 0xdc &&
+        part.code[at + 10] == 0x0f) {
+      memmove(part.code + at, part.code + at + 11, part.size - at - 11);
+      part.size -= 11;
+      for (uint32_t j = 0; j + 6 <= at; j++)
+        if (part.code[j] == 0x0f &&
+            (part.code[j + 1] == 0x85 || part.code[j + 1] == 0x87)) {
+          uint32_t rel = 0;
+          memcpy(&rel, part.code + j + 2, 4);
+          rel -= 11;
+          memcpy(part.code + j + 2, &rel, 4);
+          hits++;
+          if (hits == 2)
+            break;
+        }
+      for (uint32_t j = at; j + 6 <= part.size; j++)
+        if (part.code[j] == 0x0f && part.code[j + 1] == 0x86) {
+          uint32_t rel = 0;
+          memcpy(&rel, part.code + j + 2, 4);
+          rel += 11;
+          memcpy(part.code + j + 2, &rel, 4);
+          hits++;
+          break;
+        }
+      break;
+    }
+  REQUIRE(hits == 3);
+  o = (Observer){.context = &pa->ir, .claimed = graft};
+  REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
+  free_object(&obj);
+  REQUIRE(!accepted);
+  release(pa);
+  /* Graft a_src's code onto b_src: want0 (prev=1) matches (0), want1
+     (prev=0) differs (non-ws vs c==42). */
+  Program *pb = compile((const unsigned char *)b_src, sizeof b_src - 1, &e);
+  REQUIRE(pb);
+  part = right;
+  o = (Observer){.context = &pb->ir, .claimed = graft};
+  REQUIRE(emit_observed(pb, find_target("x86_64-linux"), &obj, &e, &o));
+  free_object(&obj);
+  REQUIRE(!accepted);
+  release(pb);
+}
 int main(void) {
   for (unsigned k = 0; k < sizeof cases / sizeof *cases; k++)
     check(&cases[k]);
+  stateful();
+  state_grafts();
   alter(true);
   alter(false);
   grafts();

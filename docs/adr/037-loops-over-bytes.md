@@ -10,9 +10,9 @@ The witness follows terms, and a choice between two values has no short normal f
 
 ## Decisions
 
-**A turn that depends on one byte has 256 cases, and all of them are looked at.** The generator runs a turn for each byte and gets a table for the byte that is written and one for each sum. The witness runs the turn in EryIR by itself, runs the code for the same 256 bytes, and compares. There is no rule about comparisons, ranges or conversions in it, nothing to be incomplete, and no fixed sequence. That the sixteen lanes do not mix follows from the few operations that the code may use.
+**A turn that depends on one byte has 256 cases, and all of them are looked at.** The generator runs a turn for each byte and gets a table for the byte that is written and one for each sum. If a loop also carries one live `bool` slot whose next value depends only on the current byte (such as word counting in `words.ery`), the generator and the witness each evaluate all 512 `(prev, byte)` cases instead, keeping the byte writes independent of `prev`, the next state in `xmm11`, the 1-bit carry in `xmm12`, up to three sums in `xmm13..xmm15`, and up to seven constants in `xmm4..xmm10`. The witness runs the turn in EryIR by itself, runs the code for the same cases, and compares. There is no rule about comparisons, ranges or conversions in it, nothing to be incomplete, and no fixed sequence. That the sixteen lanes do not mix (and that the carry moves only one lane right via `pslldq`/`psrldq` and `por`) follows from the few operations that the code may use.
 
-**The code is made from the tables and not from the program.** A table is the byte or 0, with up to eight ranges of bytes that hold a constant, the byte with something added, or a constant minus the byte (`k - c`). Constants use whichever `xmm` registers the sums leave free below `xmm15` (eight with four sums, up to twelve with none). So two ways to write one thing give the same code, and what cannot be said like that stays a loop of single bytes.
+**The code is made from the tables and not from the program.** A table is the byte or 0, with up to eight ranges of bytes that hold a constant, the byte with something added, or a constant minus the byte (`k - c`). Constants use whichever `xmm` registers the sums leave free below `xmm15` (eight with four sums, up to twelve with none, or up to seven when a `bool` state uses `xmm11` and `xmm12`). For a stateful sum that equals `next_state` on either `prev == 0` or `prev == 1` and 0 otherwise, the generator computes it directly from `X_NEXT` and the shifted mask without re-encoding the table. So two ways to write one thing give the same code, and what cannot be said like that stays a loop of single bytes.
 
 **The loop stays as it is.** The wide code stands before it, makes as many whole sixteens as there are and leaves the counter and the sums as those turns would have. The loop does the rest and has every trap. So the first trap, its code and its span cannot change, and a function that is refused is made again without the wide code as before.
 
@@ -28,8 +28,8 @@ The witness follows terms, and a choice between two values has no short normal f
 
 ## Consequences
 
-The witness grew by a small interpreter of turns and the meaning of eleven operations on vectors. What it trusts did not grow: it takes both from the text of EryIR and the code.
+The witness grew by a small interpreter of turns and the meaning of fourteen operations on vectors (including `por`, `pslldq` by 1 and `psrldq` by 15 for a 1-bit `bool` state). What it trusts did not grow: it takes both from the text of EryIR and the code.
 
 The two interpreters of a turn, that of the generator and that of the witness, are two implementations as the rules of the repository ask, and have to be kept so.
 
-Loops that need more than the byte are not covered: one that remembers the byte before, as a count of words does, one with two slices, elements of more than a byte, and one that ends early. A counter of words in a program is as fast as it was, and `text::count_words` is the way to a fast one.
+Loops whose state depends on the previous state (such as parity toggles), loops that remember more than one bit or depend on the byte before directly as a byte value, loops with two slices, elements of more than a byte, and loops that end early are not covered. For word counting over `std::text`, `text::count_words` remains available as a dedicated bulk operation alongside widened simple `bool`-state loops.

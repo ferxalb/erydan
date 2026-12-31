@@ -6,10 +6,22 @@ struct Scan { lines: u64, rest: u64 }
 fn scan(bytes: u8[], word: u8[]) {
     let mut at = 0
     let mut lines = 0
-    while at < len(bytes) {
-        let end = text::find_byte(bytes, 10u8, at)
-        if !end.ok { return Scan { lines: lines, rest: at } }
-        if text::contains(bytes[at..end.index], word) { lines = lines + 1 }
+    let n = len(bytes)
+    let wlen = len(word)
+    while at < n {
+        let hit = text::find_bytes(bytes, word, at)
+        if !hit.ok {
+            let mut tail = n
+            while tail > at && bytes[tail - 1] != 10u8 { tail = tail - 1 }
+            return Scan { lines: lines, rest: tail }
+        }
+        let end = text::find_byte(bytes, 10u8, hit.index + wlen)
+        if !end.ok {
+            let mut back = hit.index
+            while back > at && bytes[back - 1] != 10u8 { back = back - 1 }
+            return Scan { lines: lines, rest: back }
+        }
+        lines = lines + 1
         at = end.index + 1
     }
     Scan { lines: lines, rest: at }

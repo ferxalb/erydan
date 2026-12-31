@@ -314,10 +314,10 @@ Three things that native code for x86-64 does in loops, each with its own claim 
 * no byte makes a turn trap, return or leave the loop;
 * what it takes from before the loop, but for the storage and the variables, is a CONSTANT.
 
-The address, the length, `i` and the sums have to be in registers. The turn is run for each of the 256 bytes. That gives a table for the byte that is written and one for each sum, and each table has to be the byte itself or 0, but for at most four ranges of bytes with something added or another number. The code of at most 480 bytes stands at the end of the block before the loop:
+The address, the length, `i` and the sums have to be in registers. The turn is run for each of the 256 bytes. That gives a table for the byte that is written and one for each sum, and each table has to be the byte itself or 0, but for at most eight ranges of bytes that hold a constant, the byte with something added (modulo 256), or a constant minus the byte (`k - c`). The code of at most 768 bytes stands at the end of the block before the loop:
 
 1. Unless the length, `i` and each sum are below 2^55, and `i + 16` is at most the length, it is skipped.
-2. Constants and sums of 0 go to registers of vectors. `xmm0` has the sixteen bytes, `xmm1` to `xmm3` are for work, `xmm4` to `xmm11` have constants, and the sums go down from `xmm15`.
+2. Constants and sums of 0 go to registers of vectors. `xmm0` has the sixteen bytes, `xmm1` to `xmm3` are for work, the sums go down from `xmm15`, and constants use the registers from `xmm4` up to the last one below the sums.
 3. Each round reads sixteen bytes, makes the tables with comparisons and masks, adds to the sums by `psadbw`, writes, and adds 16 to `i`.
 4. The two halves of each sum are added to its variable.
 

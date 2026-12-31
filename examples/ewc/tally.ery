@@ -25,7 +25,40 @@ fn longer(a: u64, b: u64) {
     b
 }
 
+fn continuations(bytes: u8[]) {
+    let mut n = 0
+    let mut i = 0
+    while i < len(bytes) {
+        if bytes[i] >= 128u8 && bytes[i] <= 191u8 { n = n + 1 }
+        i = i + 1
+    }
+    n
+}
+
+fn measure_ascii(before: Tally, bytes: u8[]) {
+    let mut t = before
+    let n = len(bytes)
+    let first = text::find_byte(bytes, '\n', 0).index
+    t.line = t.line + first
+    t.longest = longer(t.longest, t.line)
+    if first == n { return t }
+    t.line = 0
+    let mut from = first + 1
+    while from < n {
+        let end = text::find_byte(bytes, '\n', from).index
+        let width = end - from
+        if width > t.longest { t.longest = width }
+        if end == n {
+            t.line = width
+            return t
+        }
+        from = end + 1
+    }
+    t
+}
+
 fn measure(before: Tally, bytes: u8[]) {
+    if continuations(bytes) == 0 { return measure_ascii(before, bytes) }
     let mut t = before
     let mut from = 0
     while from < len(bytes) {

@@ -12,7 +12,7 @@ The witness follows terms, and a choice between two values has no short normal f
 
 **A turn that depends on one byte has 256 cases, and all of them are looked at.** The generator runs a turn for each byte and gets a table for the byte that is written and one for each sum. The witness runs the turn in EryIR by itself, runs the code for the same 256 bytes, and compares. There is no rule about comparisons, ranges or conversions in it, nothing to be incomplete, and no fixed sequence. That the sixteen lanes do not mix follows from the few operations that the code may use.
 
-**The code is made from the tables and not from the program.** A table is the byte or 0, with something added or put in its place in at most four ranges. So two ways to write one thing give the same code, and what cannot be said like that stays a loop of single bytes.
+**The code is made from the tables and not from the program.** A table is the byte or 0, with up to eight ranges of bytes that hold a constant, the byte with something added, or a constant minus the byte (`k - c`). Constants use whichever `xmm` registers the sums leave free below `xmm15` (eight with four sums, up to twelve with none). So two ways to write one thing give the same code, and what cannot be said like that stays a loop of single bytes.
 
 **The loop stays as it is.** The wide code stands before it, makes as many whole sixteens as there are and leaves the counter and the sums as those turns would have. The loop does the rest and has every trap. So the first trap, its code and its span cannot change, and a function that is refused is made again without the wide code as before.
 

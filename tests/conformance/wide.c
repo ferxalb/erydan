@@ -78,6 +78,46 @@ static Byte spare(Byte c, uint64_t *s, uint64_t *r) {
   *s = *s > UINT64_MAX - 30 ? *s + 30 : *s + 1; /* less is a trap */
   return 7;
 }
+static Byte chain_or(Byte c, uint64_t *s, uint64_t *r) {
+  if (c >= 48 && c <= 57)
+    *s += (Byte)(c - 48);
+  else if (c == 44 || c == 59)
+    *r += 1;
+  return c;
+}
+static Byte branch3_or(Byte c, uint64_t *s, uint64_t *r) {
+  *s += c;
+  if (c >= 65 && c <= 90)
+    c = (Byte)(c + 32);
+  else if (c >= 97 && c <= 122)
+    c = (Byte)(c - 32);
+  else if (c == 44 || c == 59)
+    *r += 1;
+  return c;
+}
+static Byte cond3_or(Byte c, uint64_t *s, uint64_t *r) {
+  (void)r;
+  if (c >= 48 && c <= 57)
+    *s += (Byte)(c - 48);
+  else if (c >= 65 && c <= 90)
+    *s += (Byte)(c - 55);
+  else if (c >= 97 && c <= 122)
+    *s += (Byte)(c - 87);
+  else if (c == 44 || c == 59)
+    *s += 1;
+  return c;
+}
+static Byte rev_sub(Byte c, uint64_t *s, uint64_t *r) {
+  (void)r;
+  if (c >= 48 && c <= 57)
+    *s += (Byte)(57 - c);
+  return c;
+}
+static Byte rev_sub_all(Byte c, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += (Byte)(255 - c);
+  return c;
+}
 static const Case cases[] = {
     {true,
      "let c=a[i] if c>=97u8{if c<=122u8{a[i]=c-32u8}}else{if c>=65u8{"
@@ -100,6 +140,24 @@ static const Case cases[] = {
      held},
     /* A sum that only the turn uses, of a variable that the code looks at. */
     {true, "let x=s+30 a[i]=7u8 s=s+1", spare},
+    /* More constants, else-if with ||, more than four ranges, and k - c. */
+    {true,
+     "let c=a[i] if c>=48u8&&c<=57u8{s=s+cast(u64,c-48u8)}"
+     "else if c==44u8||c==59u8{r=r+1}",
+     chain_or},
+    {true,
+     "let c=a[i] if c>=65u8&&c<=90u8{a[i]=c+32u8}"
+     "else if c>=97u8&&c<=122u8{a[i]=c-32u8}"
+     "else if c==44u8||c==59u8{r=r+1} s=s+cast(u64,c)",
+     branch3_or},
+    {true,
+     "let c=a[i] if c>=48u8&&c<=57u8{s=s+cast(u64,c-48u8)}"
+     "else if c>=65u8&&c<=90u8{s=s+cast(u64,c-55u8)}"
+     "else if c>=97u8&&c<=122u8{s=s+cast(u64,c-87u8)}"
+     "else if c==44u8||c==59u8{s=s+1}",
+     cond3_or},
+    {true, "let c=a[i] if c>=48u8&&c<=57u8{s=s+cast(u64,57u8-c)}", rev_sub},
+    {true, "let c=a[i] s=s+cast(u64,255u8-c)", rev_sub_all},
     /* The same of one that it does not look at, which may be too large: always,
        and for one byte. The first turn traps. */
     {false, "let x=s+30 a[i]=7u8", NULL},

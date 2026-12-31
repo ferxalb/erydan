@@ -124,7 +124,7 @@ endif()
 # 2. Happy path with minisign present (valid signature) and prefix with spaces.
 make_release()
 file(WRITE "${work}/ms-mode" "ok\n")
-set(prefix "${work}/My Erydan")
+set(prefix "${work}/My Erydan's Copy")
 run_get("minisign ok install" "${with_ms}:${no_ms}" 0 "verified Erydan ${ver} signature with minisign"
   --from "${rel}" --target "${tgt}" --prefix "${prefix}" --version "v${ver}")
 if(NOT get_errors MATCHES
@@ -140,11 +140,24 @@ endif()
 if(NOT EXISTS "${prefix}/bin/ery" OR NOT EXISTS "${prefix}/share/erydan/.installed-manifest")
   message(FATAL_ERROR "expected installed files and manifest in ${prefix}")
 endif()
+string(REPLACE "'" [=['\'']=] quoted_prefix "${prefix}")
+string(FIND "${get_output}" "export PATH='${quoted_prefix}/bin':\"$PATH\"\n" path_hint)
+if(path_hint EQUAL -1)
+  message(FATAL_ERROR "the PATH hint did not quote the installation prefix:\n${get_output}")
+endif()
 execute_process(COMMAND "${prefix}/bin/ery" version
   TIMEOUT 20 RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc STREQUAL "0" OR NOT out STREQUAL "erydan ${ver}\n")
   message(FATAL_ERROR "installed binary failed: ${rc} ${out}${err}")
 endif()
+
+# An earlier installation can shadow both names even when the prefix is in PATH.
+set(shadow "${work}/shadow")
+file(MAKE_DIRECTORY "${shadow}")
+file(CREATE_LINK "${prefix}/bin/erydan" "${shadow}/ery" SYMBOLIC)
+file(CREATE_LINK "${prefix}/bin/erydan" "${shadow}/erydan" SYMBOLIC)
+run_get("shadowed prefix" "${shadow}:${prefix}/bin:${with_ms}:${no_ms}"
+  0 "export PATH=" --from "${rel}" --target "${tgt}" --prefix "${prefix}")
 
 # 3. Invalid signature fails closed and does not touch a new prefix.
 file(WRITE "${work}/ms-mode" "bad\n")
@@ -171,12 +184,14 @@ if(EXISTS "${vo_prefix}")
 endif()
 
 # 5. Missing minisign: warns and still installs with SHA-256 verification.
+file(RENAME "${rel}/erydan-release.txt.minisig" "${work}/saved.minisig")
 set(fb_prefix "${work}/No Minisign")
 run_get("no minisign fallback" "${no_ms}" 0 "warning: minisign not found"
   --from "${rel}" --target "${tgt}" --prefix "${fb_prefix}")
 if(NOT EXISTS "${fb_prefix}/bin/erydan" OR NOT EXISTS "${fb_prefix}/share/erydan/.installed-manifest")
   message(FATAL_ERROR "expected installed files in ${fb_prefix}")
 endif()
+file(RENAME "${work}/saved.minisig" "${rel}/erydan-release.txt.minisig")
 
 # 6. --require-minisign fails closed when minisign is absent.
 set(req_prefix "${work}/Require Minisign")

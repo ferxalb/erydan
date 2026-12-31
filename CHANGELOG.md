@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Running `ery` or `erydan` by itself opens a getting-started screen. The [bootstrap installer](docs/installation.md#quick-install) shows download and verification progress, prints a PATH command when needed and gives the first commands to run.
+
 ## v0.0.1
 
 First public release. The compiler uses [EryIR 14](docs/internals/ir.md).

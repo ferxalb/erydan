@@ -24,7 +24,9 @@ curl -fsSLO https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh
 sh get.sh
 ```
 
-`get.sh` detects the host target, downloads `erydan-release.txt`, `erydan-release.txt.minisig` and the matching release archive over HTTPS into a private temporary directory, verifies the index signature against the embedded public key from `tooling/release.pub` when `minisign` is installed, checks exact archive size, SHA-256 and archive entry paths, and then runs the archive's `install.sh` (keeping `share/erydan/.installed-manifest` for rollback, uninstall and `ery update`). If `minisign` is not installed, `get.sh` prints a warning and still verifies the exact size and SHA-256 recorded in `erydan-release.txt` over HTTPS; pass `--require-minisign` to fail closed instead.
+`get.sh` reports the selected target, download and verification stages, and the install destination. It shows a download bar for the archive on an interactive terminal. Captured logs get plain stage messages. After installation, it shows how to select this copy if either command resolves elsewhere or is missing from the installer’s `PATH`, then gives commands to check the version and run a starter project.
+
+The bootstrap downloads `erydan-release.txt` over HTTPS into a private temporary directory. If `minisign` is installed, it fetches the signature for the version named by that index and checks it against the embedded public key from `tooling/release.pub`. Otherwise, it warns that it is relying on the index fetched over HTTPS. Pass `--require-minisign` to require the signature check. It fetches the archive by version, checks the exact size, SHA-256 and archive entry paths, and runs the archive's `install.sh` (keeping `share/erydan/.installed-manifest` for rollback, uninstall and `ery update`).
 
 Pass options via `sh -s --`:
 
@@ -37,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh 
 | `--prefix DIR` | install under `DIR` (default: `$HOME/.local`) |
 | `--version V` | install release `V` (`X.Y.Z` or `vX.Y.Z`; default: latest) |
 | `--target T` | override detected target (`x86_64-macos`, `aarch64-macos`, `x86_64-linux`) |
-| `--from DIR` | read `erydan-release.txt`, its signature and the archive from `DIR` |
+| `--from DIR` | read the index and archive from `DIR`, plus the signature when `minisign` is installed |
 | `--require-minisign` | fail if `minisign` is not installed |
 | `--verify-only` | verify the release without installing |
 
@@ -139,7 +141,6 @@ cmake --install build-release --prefix /path/to/prefix
 The runtimes go to `lib/erydan`, or with `-DCMAKE_INSTALL_LIBDIR=lib64` at the first command to `lib64/erydan`. The compiler looks for them there from its own place, so the tree can be moved whole. Release archives always have `lib`.
 
 The default source build produces the compiler and its runtime. See [development](../DEVELOPMENT.md#profiles) for test and benchmark builds. The precompiled archive contains the compiler and runtime, so installing it skips the C17 and CMake bootstrap. The destination tools below still apply.
-
 
 A compiler that was built and not installed by `install.sh` does not update itself. Package a relocatable release archive from a built tree, whose version is that of its compiler:
 

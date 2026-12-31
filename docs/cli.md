@@ -1,6 +1,8 @@
 # Command line
 
-This page is the protocol for tools, whose answers and statuses have fixed forms. The commands for people, `new`, `run`, `test`, `fmt` and the others, are under [Projects](projects.md), and `erydan help` lists them. A command line is one of the protocol if it has `--json`, `--app` or `--backend` or one of the other forms below.
+Running `ery` or `erydan` without arguments prints the version, a starter project walkthrough and the command list to standard output and exits successfully. `help`, `--help` and `-h` show the same screen. An unknown command in ordinary use prints E012 and a help hint to standard error.
+
+The project commands are described under [Projects](projects.md). This page documents the protocol for tools, whose answers and statuses have fixed forms. A command line is one of the protocol if it has `--json`, `--app` or `--backend` or one of the other forms below.
 
 ```text
 erydan --version

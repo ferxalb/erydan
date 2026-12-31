@@ -4,6 +4,12 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## First install and command-line welcome
+
+The bootstrap shows the target, download, checks and next commands. A terminal run of `tooling/get.sh --verify-only --require-minisign` on `macOS 26 x86_64` reached 100% for the published v0.0.1 archive and checked its index signature, archive digest and 49 files. The welcome screen is in the compiler source. It will reach users in a new release archive.
+
+All 93 suites of the local Release profile passed on `macOS 26 x86_64` for the host target. `tooling/affected.cmake` selects no extra jobs for the bootstrap and documentation changes. For the earlier revision containing the driver change, it selects the macOS and Linux arm64 sanitizer jobs among the checks for that revision. Those runs were not started here.
+
 ## Build engine
 
 On macOS `ery-build` builds `erydan`, `libery_netx.a` and itself without CMake or make, and tooling/bootstrap.sh makes it from the C compiler alone ([ADR 035](docs/adr/035-build-engine.md)). The Mach-O object writer is in Erydan in the driver. This is Stage 1 of the ADR. Stage 2 is not reached and needs a compiler in Erydan.

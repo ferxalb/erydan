@@ -19,13 +19,13 @@ main() {
   MAX_ARCHIVE_BYTES=268435456
 
   PREFIX="${HOME:+$HOME/.local}"
-  PREFIX_SET=0
   REQ_VERSION=""
   TARGET=""
   FROM_DIR=""
   REQUIRE_MINISIGN=0
   VERIFY_ONLY=0
   WORK=""
+  ARCHIVE_NAME=""
 
   usage() {
     cat <<'EOF'
@@ -51,13 +51,11 @@ EOF
       --prefix)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die "--prefix requires a non-empty directory" 2
         PREFIX="$2"
-        PREFIX_SET=1
         shift 2
         ;;
       --prefix=*)
         PREFIX="${1#--prefix=}"
         [ -n "$PREFIX" ] || die "--prefix requires a non-empty directory" 2
-        PREFIX_SET=1
         shift
         ;;
       --version)
@@ -254,7 +252,11 @@ EOF
       url="https://github.com/ferxalb/erydan/releases/latest/download/${name}"
     fi
     # -q must come first to ignore curl configuration files.
-    "$CURL_BIN" -q --fail --silent --show-error --location \
+    set -- --silent
+    if [ "$name" = "$ARCHIVE_NAME" ] && [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then
+      set -- --progress-bar
+    fi
+    "$CURL_BIN" -q --fail "$@" --show-error --location \
       --proto '=https' --proto-redir '=https' \
       --max-time 120 --max-filesize "$cap" \
       -o "$dest" "$url" || die "failed to download $name"
@@ -264,8 +266,13 @@ EOF
   INDEX_FILE="$WORK/erydan-release.txt"
   SIG_FILE="$WORK/erydan-release.txt.minisig"
 
+  printf '\nErydan installer · %s\n\n' "$TARGET" >&2
+  if [ -n "$FROM_DIR" ]; then
+    printf '  Reading release metadata\n' >&2
+  else
+    printf '  Downloading release metadata\n' >&2
+  fi
   fetch_file "erydan-release.txt" "$INDEX_FILE" "$MAX_INDEX_BYTES" "$REQ_VERSION"
-  fetch_file "erydan-release.txt.minisig" "$SIG_FILE" "$MAX_SIG_BYTES" "$REQ_VERSION"
 
   # Parse and strictly validate erydan-release.txt before using any field.
   nz_bytes="$(tr -d '\000' < "$INDEX_FILE" | wc -c | tr -d '[:space:]')"
@@ -352,6 +359,7 @@ EOF
   # Verify minisign signature against embedded project public keys when available.
   MINISIGN_BIN="$(command -v minisign 2>/dev/null || true)"
   if [ -n "$MINISIGN_BIN" ]; then
+    fetch_file "erydan-release.txt.minisig" "$SIG_FILE" "$MAX_SIG_BYTES" "$INDEX_VERSION"
     VERIFIED=0
     for pubkey in $RELEASE_KEYS; do
       if "$MINISIGN_BIN" -V -q -P "$pubkey" -m "$INDEX_FILE" >/dev/null 2>&1; then
@@ -360,7 +368,7 @@ EOF
       fi
     done
     [ "$VERIFIED" -eq 1 ] || die "release index signature verification failed"
-    printf 'verified Erydan %s signature with minisign\n' "$INDEX_VERSION"
+    printf '  verified Erydan %s signature with minisign\n' "$INDEX_VERSION" >&2
   elif [ "$REQUIRE_MINISIGN" -eq 1 ]; then
     die "minisign is required (--require-minisign) but not found in PATH"
   else
@@ -369,6 +377,11 @@ EOF
 
   ARCHIVE_NAME="erydan-${INDEX_VERSION}-${TARGET}.tar.gz"
   ARCHIVE_PATH="$WORK/$ARCHIVE_NAME"
+  if [ -n "$FROM_DIR" ]; then
+    printf '  Reading archive %s (%s bytes)\n' "$ARCHIVE_NAME" "$EXPECTED_BYTES" >&2
+  else
+    printf '  Downloading %s (%s bytes)\n' "$ARCHIVE_NAME" "$EXPECTED_BYTES" >&2
+  fi
   # Fetch by the version declared in the index so a concurrent release cannot mix.
   fetch_file "$ARCHIVE_NAME" "$ARCHIVE_PATH" "$EXPECTED_BYTES" "$INDEX_VERSION"
 
@@ -379,6 +392,7 @@ EOF
   ACTUAL_SHA="$(sha256_of "$ARCHIVE_PATH")"
   [ "$ACTUAL_SHA" = "$EXPECTED_SHA" ] ||
     die "archive SHA-256 mismatch for $ARCHIVE_NAME"
+  printf '  Verified archive size and SHA-256\n  Checking archive paths and extracting files\n' >&2
 
   TOP_DIR="erydan-${INDEX_VERSION}-${TARGET}"
   ENTRIES_FILE="$WORK/entries"
@@ -410,22 +424,30 @@ EOF
 
   if [ "$VERIFY_ONLY" -eq 1 ]; then
     sh "$EXTRACTED/install.sh" --verify-only
+    printf '  Verification complete for Erydan %s\n' "$INDEX_VERSION" >&2
     exit 0
   fi
 
-  if [ "$PREFIX_SET" -eq 1 ]; then
-    sh "$EXTRACTED/install.sh" --prefix "$PREFIX"
-  else
-    sh "$EXTRACTED/install.sh"
+  printf '  Installing to %s\n' "$PREFIX" >&2
+  sh "$EXTRACTED/install.sh" --prefix "$PREFIX"
+
+  PREFIX_ABS="$(CDPATH= cd -P -- "$PREFIX" && pwd -P)"
+  BIN_DIR="$PREFIX_ABS/bin"
+  if [ "$(command -v ery || true)" != "$BIN_DIR/ery" ] ||
+     [ "$(command -v erydan || true)" != "$BIN_DIR/erydan" ]; then
+    printf '\nSelect this installation in your current shell\n  export PATH='
+    # Quote the prefix as a shell literal, including embedded apostrophes.
+    rest="$BIN_DIR"
+    printf "'"
+    while [ "${rest#*\'}" != "$rest" ]; do
+      printf "%s'\\\\''" "${rest%%\'*}"
+      rest="${rest#*\'}"
+    done
+    printf "%s'" "$rest"
+    printf ':"$PATH"\n'
   fi
 
-  PREFIX_ABS="$(CDPATH= cd -- "$PREFIX" && pwd)"
-  case ":$PATH:" in
-    *":$PREFIX_ABS/bin:"*) ;;
-    *)
-      printf 'To add ery to your current shell:\n  export PATH="%s/bin:$PATH"\n' "$PREFIX_ABS"
-      ;;
-  esac
+  printf '\nGet started\n  ery --version\n  ery new hello\n  cd hello\n  ery run\n\n'
 }
 
 main "$@"

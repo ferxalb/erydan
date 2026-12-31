@@ -1,5 +1,25 @@
 # Recorded results
 
+## Small buffers on Linux
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds of 8442cc6 and of the change to native/x64/buffers.h, on one processor and in alternating order. Whole processes, start included. The outputs of both are equal. A short local run; it qualifies no release and says nothing of macOS or arm64.
+
+One owned buffer of `u64` made, written once, read once and released, 50,000,000 times, median of 5 runs, processor time in ns for each:
+
+| Elements | 1 | 4 | 8 | 16 | 32 | 64 | 128 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| before | 18.4 | 18.3 | 18.5 | 18.2 | 18.1 | 22.1 | 23.3 |
+| now | 7.2 | 7.5 | 9.5 | 11.1 | 12.5 | 19.0 | 24.4 |
+
+Kernels of benchmarks/kernels with larger counts, median of 7 runs, in ms:
+
+| | `churn` | `relay` | `parcel` | `mix` | `gcd` | `primes` | `collatz` | `scan` | `bytes` | `stencil` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| before | 114 | 55 | 40 | 105 | 64 | 86 | 47 | 40 | 32 | 27 |
+| now | 104 | 49 | 31 | 106 | 63 | 87 | 47 | 40 | 32 | 28 |
+
+The first three make small buffers, and the others none or one. A block of 1,024 bytes, still cleared by `rep stosq`, took about 1 ns more in this run, which is not conclusive. Buffers with a mapping of their own cost what they did.
+
 ## Servers of the edition on Linux
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. The client, two threads with keep-alive, is on the same machine and takes a part of it. `GET /health` of a server of `use web` whose handler answers a constant. Before is d0b3e03. The order alternates, each number is the median of three rounds of 2 s in requests/s, and in brackets are the lowest and the highest. A short local run; it qualifies no release and says nothing of macOS or arm64.

@@ -3,6 +3,8 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   # The hashes, the curve and the format, and the signer for the suite below.
   add_executable(minisign_test tests/conformance/minisign.c tests/conformance/signer.c
     driver/minisign.c driver/ed25519.c driver/digest64.c)
+  add_dependencies(minisign_test made)
+  target_link_libraries(minisign_test PRIVATE ${digest64_object})
   add_test(NAME minisign COMMAND minisign_test)
   set_tests_properties(minisign PROPERTIES TIMEOUT 60)
   add_executable(release_test tests/conformance/release.c driver/release.c)

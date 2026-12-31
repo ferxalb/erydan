@@ -1,0 +1,22 @@
+import sha512
+import blake2b
+
+pub fn sha512_start(state: mut u64[]) { sha512::start(state) }
+
+pub fn sha512_blocks(state: mut u64[], bytes: u8[]) { sha512::blocks(state, bytes) }
+
+pub fn sha512_end(state: mut u64[], tail: u8[], total: u64, out: mut u8[]) {
+    sha512::finish(state, tail, total, out)
+}
+
+pub fn blake2b_start(state: mut u64[]) { blake2b::start(state) }
+
+pub fn blake2b_blocks(state: mut u64[], bytes: u8[], before: u64) {
+    blake2b::blocks(state, bytes, before)
+}
+
+pub fn blake2b_end(state: mut u64[], tail: u8[], total: u64, out: mut u8[]) {
+    blake2b::finish(state, tail, total, out)
+}
+
+fn main() { 0 }

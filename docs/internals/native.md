@@ -170,7 +170,9 @@ A program that takes its buffers at the start and reuses them so makes no reques
 
 The first allocation maps the **arena**: a table of 4,096 records and as many blocks of 1,024 bytes. A buffer of at most 1,024 bytes lies in the block of its record and is cleared when it is handed out. There is a block for every buffer that the budget allows, so blocks cannot run out while the budget has room, and no request is refused because of them. A larger buffer has an anonymous mapping of its own, which comes back to the system when it is released, at once on Linux and [with some kept](#mappings-that-are-kept) on macOS x86_64. All mappings are private, readable and writable and never executable.
 
-Blocks are there because of a measurement: a mapping made and returned costs about 3 microseconds and a block about 25 nanoseconds.
+Blocks are there because of a measurement: a mapping made and returned costs about 3 microseconds and a block of 1,024 bytes about 25 nanoseconds. Up to 512 bytes a block is cleared 16 bytes at a time by a loop, which may clear up to 15 more than were asked for but never leaves the block, and above that by `rep stosq`, whose start costs more than the whole loop for a small buffer.
+
+The routines for buffers are written once, in native/x64/buffers.h, and stand in every runtime of x86-64 that allocates.
 
 At the end of the program and before a trap is printed, every mapping is returned. That needs no record of what a pending function owns: a value in transit between two functions, a struct half made or an owner whose release was not reached lies in a mapping that the runtime knows. The order of releases cannot be observed then. State that contradicts itself, a release of something that is no live buffer and a buffer that is left when `main` returns stop the process at `ud2`. No accepted program reaches one.
 

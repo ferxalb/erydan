@@ -36,6 +36,9 @@ typedef struct {
   Content in[NAMES], reg[LONGEST];
   unsigned of[LONGEST], nslots, nregs;
   unsigned now; /* the byte where the counter is */
+  /* Whose value at the head any turn so far has added to. */
+  uint32_t grown[NAMES];
+  unsigned ngrown;
 } Turn;
 static Content content_of(const Turn *t, unsigned reg) {
   const Inst *i = &t->w->p->ins[reg];
@@ -149,6 +152,16 @@ static bool at_counter(const Turn *t, const Inst *i) {
   return t->counter != ALONE && k.has && k.from == t->counter && !k.n &&
          i->arg[0] == t->bytes && !i->target;
 }
+/* Notes that a sum depends on what a slot had when the turn began. */
+static bool grows_from(Turn *t, uint32_t slot) {
+  for (unsigned k = 0; k < t->ngrown; k++)
+    if (t->grown[k] == slot)
+      return true;
+  if (t->ngrown == NAMES)
+    return false;
+  t->grown[t->ngrown++] = slot;
+  return true;
+}
 static bool carry_out(Turn *t, unsigned at) {
   const Inst *i = &t->w->p->ins[at];
   Content r = {0}, *s;
@@ -204,8 +217,11 @@ static bool carry_out(Turn *t, unsigned at) {
       r = (Content){true, ALONE, 1};
     } else if (i->op == ADD && i->type == U64 && x.from != LENGTH &&
                y.from != LENGTH && (x.from == ALONE || y.from == ALONE) &&
-               x.n < CASES && y.n < CASES && x.n + y.n < CASES)
+               x.n < CASES && y.n < CASES && x.n + y.n < CASES) {
       r = (Content){true, x.from == ALONE ? y.from : x.from, x.n + y.n};
+      if (r.n && !grows_from(t, r.from))
+        return false;
+    }
     if (!r.has)
       return false;
   }
@@ -288,6 +304,15 @@ static bool deed_of(Witness *w, unsigned head, Deed *e) {
         memset(e->grows, 0, sizeof e->grows); /* the second round has them */
       }
     }
+  /* The code looks at how large the counter and the sums are and at nothing
+     else, so a sum with any other slot could trap where the code goes on. */
+  for (unsigned k = 0; k < t.ngrown; k++) {
+    unsigned at = 0;
+    while (at < e->nsums && e->sum[at] != t.grown[k])
+      at++;
+    if (t.grown[k] != t.counter && at == e->nsums)
+      return false;
+  }
   e->bytes = t.bytes;
   e->counter = t.counter;
   return true;

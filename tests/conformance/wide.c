@@ -72,6 +72,12 @@ static Byte held(Byte c, uint64_t *s, uint64_t *r) {
   *s += c < 128 ? 1 : 2;
   return c < 10 ? (Byte)(c + 48) : c;
 }
+static Byte spare(Byte c, uint64_t *s, uint64_t *r) {
+  (void)c;
+  (void)r;
+  *s = *s > UINT64_MAX - 30 ? *s + 30 : *s + 1; /* less is a trap */
+  return 7;
+}
 static const Case cases[] = {
     {true,
      "let c=a[i] if c>=97u8{if c<=122u8{a[i]=c-32u8}}else{if c>=65u8{"
@@ -92,6 +98,14 @@ static const Case cases[] = {
      "let mut d=a[i] let mut m=2 if d<128u8{m=1} s=s+m if d<10u8{d=d+48u8} "
      "a[i]=d",
      held},
+    /* A sum that only the turn uses, of a variable that the code looks at. */
+    {true, "let x=s+30 a[i]=7u8 s=s+1", spare},
+    /* The same of one that it does not look at, which may be too large: always,
+       and for one byte. The first turn traps. */
+    {false, "let x=s+30 a[i]=7u8", NULL},
+    {false, "if a[i]==10u8{let x=s+30} r=r+1", NULL},
+    /* One more than a table can hold. */
+    {false, "if a[i]>9u8{s=s+256}", NULL},
     /* Not of one byte: more of the turn before, of the place, or of others. */
     {false, "s=s+cast(u64,a[i]) if s>1000{s=s-1000}", NULL},
     {false, "a[i]=cast(u8,i&127)", NULL},
@@ -109,7 +123,7 @@ static const Case cases[] = {
     /* Too many ranges. */
     {false, "s=s+cast(u64,a[i]%7u8)", NULL}};
 static unsigned wide, tried, kept;
-static const Program *taken;
+static Program *taken;
 static Widened said;
 static void look(void *context, unsigned k, Claim *c) {
   (void)context;
@@ -281,6 +295,253 @@ static void bits(void *context, unsigned function, Claim *made) {
   free(code);
   witness_close(w);
 }
+/* The witness by itself: code that is right for the program that it was made
+   from, beside one with another number or slot in one instruction of the loop,
+   and with one byte of the single turns changed to go with that. The wide part
+   is the old one. */
+enum { MORE = 30 };
+static unsigned agreed, differed;
+static void altered(void *context, unsigned function, Claim *made) {
+  const bool summed = *(const bool *)context;
+  if (function)
+    return;
+  IR *p = &taken->ir;
+  Layout layout;
+  layout_all(p, &layout);
+  Witness *w = witness_open(p, &layout);
+  unsigned char *code = malloc(made->size);
+  REQUIRE(w && code);
+  memcpy(code, made->code, made->size);
+  Claim claim = *made;
+  claim.code = code;
+  const unsigned head = p->blocks[made->widened->before].to;
+  unsigned last = head;
+  for (unsigned b = head; b < made->blocks; b++)
+    if (p->blocks[b].term == JUMP && p->blocks[b].to == head)
+      last = b;
+  REQUIRE(last > head);
+  uint32_t single = made->widened->at;
+  while (code[single] != 0x0f || code[single + 1] != 0x85)
+    single++;
+  single += 6 + code[single + 2] + 256u * code[single + 3];
+  for (unsigned at = p->blocks[head].first; at < p->blocks[last].end; at++) {
+    Inst *i = &p->ins[at];
+    const Inst was = *i;
+    if (i->op == CONSTANT)
+      for (unsigned more = 1; more <= 256; more += 255) {
+        unsigned taken_so = 0;
+        i->value = was.value + more;
+        for (uint32_t byte = single; byte < made->size; byte++) {
+          code[byte]++;
+          taken_so += witness_function(w, 0, &claim);
+          code[byte]--;
+        }
+        *i = was;
+        differed++;
+        if (was.value == MORE && more == 1) {
+          REQUIRE(taken_so); /* or this would show nothing */
+          agreed++;
+        } else
+          REQUIRE(!taken_so);
+      }
+    /* The sum that only the turn uses, of the other variable. */
+    if (i->op == ADD && p->ins[i->arg[1]].op == CONSTANT &&
+        p->ins[i->arg[1]].value == MORE) {
+      Inst *load = &p->ins[i->arg[0]];
+      const Inst of = *load;
+      REQUIRE(load->op == LOAD);
+      unsigned taken_so = 0;
+      load->target++; /* r comes after s */
+      for (uint32_t byte = single; byte < made->size; byte++) {
+        const unsigned char old = code[byte];
+        for (unsigned v = 1; v < 8; v++) { /* another register */
+          code[byte] = (unsigned char)(old ^ v);
+          taken_so += witness_function(w, 0, &claim);
+          code[byte] = (unsigned char)(old ^ v << 3);
+          taken_so += witness_function(w, 0, &claim);
+        }
+        code[byte] = old;
+      }
+      *load = of;
+      differed++;
+      REQUIRE(summed == (taken_so > 0));
+    }
+  }
+  free(code);
+  witness_close(w);
+}
+static void alter(bool summed) {
+  const Case c = {true,
+                  summed ? "let x=s+30 s=s+200 r=r+1 a[i]=7u8"
+                         : "let x=s+30 s=s+200 a[i]=7u8",
+                  NULL};
+  Error e;
+  Object object;
+  taken = build(&c, 1, 100, 0, 0);
+  Observer o = {.context = &summed, .claimed = altered};
+  REQUIRE(emit_observed(taken, find_target("x86_64-linux"), &object, &e, &o));
+  free_object(&object);
+  release(taken);
+}
+/* The wide part of one loop before another, which does something else. Neither
+   function has a jump over the place where it goes. */
+typedef struct {
+  unsigned char code[WIDE_BYTES + 32];
+  uint32_t size;
+  Widened say;
+} Part;
+static Program *small(const char *body) {
+  static char text[1024];
+  snprintf(text, sizeof text,
+           "fn go(a:mut u8[],sum:u64)->u64{let mut s=sum let mut i=0 "
+           "while i<len(a){%s i=i+1} s}"
+           "fn main()->u64{let mut a=array(u8,9) go(a[..],1)}",
+           body);
+  source = text;
+  Error e;
+  Program *p = compile((const unsigned char *)text, strlen(text), &e);
+  REQUIRE(p);
+  return p;
+}
+static uint32_t end_of(const Claim *made) {
+  uint32_t end = made->widened->at;
+  while (made->code[end] != 0x0f || made->code[end + 1] != 0x85)
+    end++;
+  return end + 6 + made->code[end + 2] + 256u * made->code[end + 3];
+}
+static Part part;
+static void cut(void *context, unsigned function, Claim *made) {
+  (void)context;
+  if (function)
+    return;
+  REQUIRE(made->nwidened == 1);
+  part.say = *made->widened;
+  part.size = end_of(made) - part.say.at;
+  REQUIRE(part.size <= WIDE_BYTES);
+  memcpy(part.code, made->code + part.say.at, part.size);
+}
+static bool accepted;
+static void graft(void *context, unsigned function, Claim *made) {
+  if (function)
+    return;
+  unsigned char code[2048];
+  uint32_t block[16];
+  Link links[16];
+  /* Without a wide part of its own. */
+  uint32_t at = made->block[1], own = 0;
+  if (made->nwidened) {
+    at = made->widened->at;
+    own = end_of(made) - at;
+  } else if (made->code[at - 2] == 0xeb)
+    at -= 2;
+  REQUIRE(made->size + part.size <= sizeof code && made->blocks < 16 &&
+          made->nlinks <= 16);
+  memcpy(code, made->code, at);
+  memcpy(code + at, part.code, part.size);
+  memcpy(code + at + part.size, made->code + at + own, made->size - at - own);
+  const uint32_t more = part.size - own;
+  for (uint32_t b = 0; b <= made->blocks; b++)
+    block[b] = made->block[b] + (b ? more : 0);
+  for (uint32_t k = 0; k < made->nlinks; k++) {
+    links[k] = made->links[k];
+    links[k].at += more;
+  }
+  part.say.at = at;
+  part.say.before = 0;
+  Claim claim = *made;
+  claim.code = code;
+  claim.size += more;
+  claim.block = block;
+  claim.links = links;
+  claim.widened = &part.say;
+  claim.nwidened = 1;
+  const IR *p = context;
+  Layout layout;
+  layout_all(p, &layout);
+  Witness *w = witness_open(p, &layout);
+  REQUIRE(w);
+  accepted = witness_function(w, 0, &claim);
+  witness_close(w);
+}
+static void emit_small(const char *body, void (*with)(void *, unsigned, Claim *)) {
+  Program *p = small(body);
+  Error e;
+  Object object;
+  Observer o = {.context = &p->ir, .claimed = with};
+  REQUIRE(emit_observed(p, find_target("x86_64-linux"), &object, &e, &o));
+  free_object(&object);
+  release(p);
+}
+static bool fits(const char *body) {
+  emit_small(body, graft);
+  return accepted;
+}
+static void grafts(void) {
+  static const char loop[] = "s=s+1 a[i]=7u8";
+  emit_small(loop, cut);
+  REQUIRE(fits(loop));
+  REQUIRE(!fits("s=s+1 a[i]=7u8 i=i+1")); /* every other byte */
+  REQUIRE(!fits("s=s+1 a[i+1]=7u8"));     /* the next one */
+  REQUIRE(!fits("s=s+1 a[i]=8u8"));
+  REQUIRE(!fits("s=s+2 a[i]=7u8"));
+  /* The code and the claim agree, but another register has the address or the
+     length. */
+  const Part right = part;
+  for (unsigned r = right.say.base & 8; r < (right.say.base & 8) + 8; r++) {
+    part = right;
+    part.say.base = r;
+    for (uint32_t at = 0; at + 6 < part.size; at++)
+      if (part.code[at] == 0xf3) {
+        uint32_t sib = at + 1;
+        while (part.code[sib] != 0x0f)
+          sib++;
+        sib += 3;
+        part.code[sib] = (unsigned char)((part.code[sib] & 0xf8) | (r & 7));
+      }
+    REQUIRE(fits(loop) == (r == right.say.base));
+  }
+  for (unsigned r = right.say.length & 8; r < (right.say.length & 8) + 8; r++) {
+    part = right;
+    part.say.length = r;
+    const unsigned rex = 0x48 + right.say.length / 8 * 4,
+                   form = 0xc0 + right.say.length % 8 * 8;
+    unsigned found = 0;
+    for (uint32_t at = 0; at + 3 <= part.size; at++)
+      if (part.code[at] == rex && part.code[at + 2] == form &&
+          (part.code[at + 1] == 0x89 || part.code[at + 1] == 0x39)) {
+        part.code[at + 2] = (unsigned char)(0xc0 + r % 8 * 8);
+        found++;
+      }
+    REQUIRE(found == 3 && fits(loop) == (r == right.say.length));
+  }
+  /* The sum begins with 1 in each lane: mov eax, movd and pshufd for pxor. */
+  static const unsigned char none[] = {0x66, 0x45, 0x0f, 0xef, 0xff},
+                             ones[] = {0xb8, 1,    1,    1,    1,    0x66,
+                                       0x44, 0x0f, 0x6e, 0xf8, 0x66, 0x45,
+                                       0x0f, 0x70, 0xff, 0};
+  part = right;
+  uint32_t at = 0;
+  while (at + sizeof none <= part.size && memcmp(part.code + at, none, 5))
+    at++;
+  REQUIRE(at + sizeof none <= part.size);
+  const unsigned more = sizeof ones - sizeof none;
+  memmove(part.code + at + sizeof ones, part.code + at + sizeof none,
+          part.size - at - sizeof none);
+  memcpy(part.code + at, ones, sizeof ones);
+  part.size += more;
+  unsigned jumps = 0;
+  for (uint32_t j = 0; j < at; j++)
+    if (part.code[j] == 0x0f && (part.code[j + 1] & 0xf0) == 0x80) {
+      part.code[j + 2] = (unsigned char)(part.code[j + 2] + more);
+      REQUIRE(part.code[j + 2] >= more);
+      jumps++;
+    }
+  REQUIRE(jumps == 2 && !fits(loop));
+  /* The bytes stay what they were. */
+  static const char only[] = "s=s+cast(u64,a[i])";
+  emit_small(only, cut);
+  REQUIRE(fits(only) && !fits("s=s+cast(u64,a[i]) a[i]=7u8"));
+}
 static void check(const Case *c) {
   Program *p = build(c, 1, 100, 0, 0);
   Error e;
@@ -313,6 +574,10 @@ static void check(const Case *c) {
 int main(void) {
   for (unsigned k = 0; k < sizeof cases / sizeof *cases; k++)
     check(&cases[k]);
+  alter(true);
+  alter(false);
+  grafts();
+  REQUIRE(agreed == 2 && differed > 8);
   REQUIRE(traps > 100 && tried > 10000 && kept < tried / 50);
   printf("%u changes of the code, %u of them of no effect; %u traps\n", tried,
          kept, traps);

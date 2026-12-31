@@ -565,6 +565,8 @@ static const Forged cases[] = {
     {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX FOURTH RAX_RDX UP8 RET), {4, 35}, 1, 0, 0, 0, {0}, 0, 0, 0},
     /* It is of another sum: x * m + x. */
     {seventh_part, false, CODE(DOWN8 SEVENTH "\x48\x03\xc7" CARRY FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* The low half is not there, but x + m. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH RAX_RDI PLUS_RCX PLUS_RCX CARRY FOURTH RAX_RDX UP8 RET), {4, 45}, 1, 0, 0, 0, {0}, 0, 0, 0},
     /* It is not of a sum at all, but of a comparison with the same operands. */
     {seventh_part, false, CODE(DOWN8 SEVENTH "\x48\x3b\xc1" CARRY FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
     /* Something has cleared it. */

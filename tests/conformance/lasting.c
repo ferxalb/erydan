@@ -110,6 +110,8 @@ static uint64_t heap(uint64_t k) {
     a[i] = a[i - 1] + 4;
   return a[7];
 }
+static uint64_t counted(uint64_t k) { return k + 16; }
+static uint64_t by_two(uint64_t k) { return 40 + k + 4; }
 #define LOOP(from, to) "let mut i=" from " while i<" to "{"
 static const Case cases[] = {
     {1,
@@ -170,6 +172,15 @@ static const Case cases[] = {
      "let mut a=array(8) a[0]=k " LOOP(
          "1", "8") "a[i]=a[i-1]+4 i=i+1 i=i+k-k} a[7]",
      heap},
+    /* The counter changes before the element is read, and twice. */
+    {1,
+     "let mut a=array(9) a[0]=k " LOOP(
+         "0", "8") "i=i+1 a[i]=a[i-1]+2} a[8]",
+     counted},
+    {0,
+     "let mut a=array(10) a[0]=k " LOOP(
+         "1", "9") "a[i]=a[i-1]+4 i=i+1 i=i+1} a[7]*10+a[1]",
+     by_two},
     /* The check in a later turn that comes first. */
     {1,
      "let mut a=array(4) a[0]=k " LOOP(
@@ -240,7 +251,172 @@ static Program *build(const char *body, uint64_t k) {
   REQUIRE(p);
   return p;
 }
+/* Turns every bit of the code. What the witness still takes has to do the same. */
+static unsigned tried, taken;
+#if RUNS_NATIVE
+static Loaded loaded;
+static void same_as(const char *body, uint64_t k);
+#endif
+static void bits(void *context, unsigned function, Claim *made) {
+  const char *body = context;
+  if (function || !made->nlasting)
+    return;
+  Program *p = build(body, 1);
+  Layout layout;
+  layout_all(&p->ir, &layout);
+  Witness *w = witness_open(&p->ir, &layout);
+  unsigned char *code = malloc(made->size);
+  REQUIRE(w && code);
+  memcpy(code, made->code, made->size);
+  Claim claim = *made;
+  claim.code = code;
+  for (uint32_t at = 0; at < made->size; at++)
+    for (unsigned bit = 0; bit < 8; bit++) {
+      code[at] ^= (unsigned char)(1u << bit);
+      tried++;
+      if (witness_function(w, 0, &claim)) {
+        taken++;
+#if RUNS_NATIVE
+        unsigned char *there = loaded.text + loaded.entry[0] + at;
+        REQUIRE(!mprotect(loaded.text, loaded.room, PROT_READ | PROT_WRITE));
+        *there ^= (unsigned char)(1u << bit);
+        REQUIRE(!mprotect(loaded.text, loaded.room, PROT_READ | PROT_EXEC));
+        for (uint64_t k = 0; k < ARGUMENT; k++)
+          same_as(body, k);
+        REQUIRE(!mprotect(loaded.text, loaded.room, PROT_READ | PROT_WRITE));
+        *there ^= (unsigned char)(1u << bit);
+        REQUIRE(!mprotect(loaded.text, loaded.room, PROT_READ | PROT_EXEC));
+#endif
+      }
+      code[at] ^= (unsigned char)(1u << bit);
+    }
+  free(code);
+  witness_close(w);
+  release(p);
+}
+/* Reads that the generator never makes: of a slice, whose length only a check
+   tells. The code of a function without such a claim gets them at the end of
+   the block before its loop, which changes nothing in the slice. */
+static const char early[] =
+    "fn go(a:u64[],k:u64,n:u64)->u64{let mut i=0 let mut s=a[k] while i<n{"
+    "s=wrapping_add(s,1) i=i+1} wrapping_add(s,a[k])}"
+    "fn main()->u64{let mut a=array(9) go(a[..],2,3)}";
+enum { EARLY_ROOM = 1024, EARLY = 2 };
+/* mov reg, [base + 8 * index + distance], in its shortest form. */
+static unsigned read_early(unsigned char *to, unsigned reg, unsigned base,
+                           unsigned index, int distance) {
+  const bool far = distance || base % 8 == 5;
+  to[0] = (unsigned char)(0x48 | (reg / 8 * 4) | (index / 8 * 2) | base / 8);
+  to[1] = 0x8b;
+  to[2] = (unsigned char)((far ? 0x44 : 0x04) | reg % 8 * 8);
+  to[3] = (unsigned char)(0xc0 | index % 8 * 8 | base % 8);
+  if (far)
+    to[4] = (unsigned char)distance;
+  return far ? 5 : 4;
+}
+static bool takes(Witness *w, const Claim *made, const Lasting *l, unsigned n,
+                  const int reads[EARLY], unsigned nreads) {
+  unsigned char code[EARLY_ROOM];
+  uint32_t block[16];
+  Link links[16];
+  REQUIRE(made->size + 5 * EARLY <= EARLY_ROOM && made->blocks < 16 &&
+          made->nlinks <= 16 && made->place[0] >= PLACE_REG &&
+          made->place[2] >= PLACE_REG);
+  uint32_t at = made->block[1];
+  if (made->code[at - 2] == 0xeb)
+    at -= 2; /* the way into the loop stays the last */
+  memcpy(code, made->code, at);
+  unsigned more = 0;
+  for (unsigned k = 0; k < nreads; k++)
+    more += read_early(code + at + more, l->reg, made->place[0] - PLACE_REG,
+                       made->place[2] - PLACE_REG, 8 * reads[k]);
+  memcpy(code + at + more, made->code + at, made->size - at);
+  /* The check of a[k] goes over them to its trap. */
+  unsigned jumps = 0;
+  for (uint32_t j = 0; j + 6 <= at; j++)
+    if (code[j] == 0x0f && (code[j + 1] & 0xf0) == 0x80) {
+      code[j + 2] = (unsigned char)(code[j + 2] + more);
+      REQUIRE(code[j + 2] >= more);
+      jumps++;
+    } else if ((code[j] & 0xf0) == 0x70 && j + 2u + code[j + 1] > at &&
+               j + 2u + code[j + 1] < made->size && code[j + 1] < 100) {
+      code[j + 1] = (unsigned char)(code[j + 1] + more);
+      jumps++;
+    }
+  REQUIRE(jumps == 1);
+  for (uint32_t b = 0; b <= made->blocks; b++)
+    block[b] = made->block[b] + (b ? more : 0);
+  for (uint32_t k = 0; k < made->nlinks; k++) {
+    links[k] = made->links[k];
+    links[k].at += links[k].at >= at ? more : 0;
+  }
+  Claim claim = *made;
+  claim.code = code;
+  claim.size += more;
+  claim.block = block;
+  claim.links = links;
+  claim.lasting = l;
+  claim.nlasting = n;
+  return witness_function(w, 0, &claim);
+}
+static void reads(void *context, unsigned function, Claim *made) {
+  const IR *p = context;
+  if (function)
+    return;
+  Layout layout;
+  layout_all(p, &layout);
+  Witness *w = witness_open(p, &layout);
+  REQUIRE(w && !made->nlasting && made->blocks == 4);
+  Lasting l[EARLY] = {{.first = 1, .last = 2, .index = 2, .type = U64}};
+  static const int here[EARLY] = {0, 0}, next[EARLY] = {1, 1},
+                   before[EARLY] = {-1, -1};
+  /* A register that nothing else is in. */
+  for (l->reg = 1; l->reg < 16 && !takes(w, made, l, 1, here, 1); l->reg++)
+    ;
+  REQUIRE(l->reg < 16);
+  const Lasting right = l[0];
+  l->past = 1; /* a[k] says nothing of the one behind it */
+  REQUIRE(!takes(w, made, l, 1, next, 1));
+  l->past = -1; /* nor that there is one before */
+  REQUIRE(!takes(w, made, l, 1, before, 1));
+  l[0] = right; /* another element, none, one too many */
+  REQUIRE(!takes(w, made, l, 1, next, 1));
+  REQUIRE(!takes(w, made, l, 1, here, 0));
+  REQUIRE(!takes(w, made, l, 1, here, 2));
+  REQUIRE(!takes(w, made, l, 0, here, 1));
+  l->type = I64; /* its elements are none of these */
+  REQUIRE(!takes(w, made, l, 1, here, 1));
+  l[0] = l[1] = right; /* one register twice */
+  REQUIRE(!takes(w, made, l, 2, here, 2));
+  witness_close(w);
+}
+static void by_hand(void) {
+  Error e;
+  Object object;
+  source = early;
+  Program *p = compile((const unsigned char *)early, sizeof early - 1, &e);
+  REQUIRE(p);
+  Observer o = {.context = &p->ir, .claimed = reads};
+  REQUIRE(emit_observed(p, find_target("x86_64-linux"), &object, &e, &o));
+  free_object(&object);
+  release(p);
+}
 static unsigned traps;
+#if RUNS_NATIVE
+static void same_as(const char *body, uint64_t k) {
+  uint64_t value = 0;
+  Error e;
+  Program *q = build(body, k);
+  const bool fine = evaluate(q, &value, &e);
+  const Outcome out =
+      run_call(&loaded, loaded.entry[0], (const uint64_t[8]){k});
+  REQUIRE(!out.broken && out.trapped == !fine);
+  REQUIRE(fine ? out.value == value
+               : out.code == e.code && out.start == e.at.start &&
+                     out.end == e.at.end);
+  release(q);
+}
+#endif
 static void check(const Case *c) {
   Program *p = build(c->body, 1);
   Error e;
@@ -253,7 +429,6 @@ static void check(const Case *c) {
   REQUIRE(emit_observed(p, find_target("x86_64-linux"), &again, &e, &o));
   free_object(&again);
 #if RUNS_NATIVE
-  static Loaded loaded;
   REQUIRE(run_load(&loaded, &object, NULL, 0));
 #endif
   for (uint64_t k = 0; k < ARGUMENT; k++) {
@@ -263,22 +438,26 @@ static void check(const Case *c) {
     REQUIRE(!c->same || (fine && value == c->same(k)));
     traps += !fine;
 #if RUNS_NATIVE
-    const Outcome out =
-        run_call(&loaded, loaded.entry[0], (const uint64_t[8]){k});
-    REQUIRE(!out.broken && out.trapped == !fine);
-    REQUIRE(fine ? out.value == value
-                 : out.code == e.code && out.start == e.at.start &&
-                       out.end == e.at.end);
+    same_as(c->body, k);
 #endif
     release(q);
   }
+  char body[1024];
+  REQUIRE(strlen(c->body) < sizeof body);
+  strcpy(body, c->body);
+  o = (Observer){.context = body, .claimed = bits};
+  REQUIRE(emit_observed(p, find_target("x86_64-linux"), &again, &e, &o));
+  free_object(&again);
   free_object(&object);
   release(p);
 }
 int main(void) {
   for (unsigned k = 0; k < sizeof cases / sizeof *cases; k++)
     check(&cases[k]);
+  by_hand();
+  REQUIRE(tried > 10000 && taken < tried / 50);
   REQUIRE(traps > 2 * ARGUMENT && forged > 100);
-  printf("claims refused: %u\n", forged);
+  printf("claims refused: %u; of %u changes of the code %u have no effect\n",
+         forged, tried, taken);
   return 0;
 }

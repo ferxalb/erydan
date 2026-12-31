@@ -30,6 +30,7 @@ typedef struct {
   uint32_t counter;    /* a slot, or NOWHERE */
   Known made[TURN], slot[NAMED];
   uint32_t name[NAMED], named; /* the slots of the loop, as `slot` has them */
+  bool raised[NAMED]; /* of which a turn has a sum with more than 0 */
   uint64_t byte; /* what the element is now */
 } Trial;
 static bool settle_step(const Inst *i, uint64_t x, uint64_t y, uint64_t *v) {
@@ -183,6 +184,8 @@ static bool try_step(Trial *t, unsigned at) {
     b = other;
   }
   if (i->op == ADD && i->type == U64 && a.kind == OF_SLOT) {
+    for (uint32_t k = 0; k < t->named; k++)
+      t->raised[k] |= t->name[k] == a.of && b.n;
     *to = (Known){.kind = OF_SLOT, .of = a.of, .n = a.n + b.n};
     return b.kind == NUMERAL && b.n < EVERY && to->n < EVERY;
   }
@@ -270,6 +273,16 @@ static bool all_turns(Trial *t, Turns *of) {
         of->sum[of->nsums++] = name;
       of->more[at][byte] = (unsigned char)k->n;
     }
+  }
+  /* A sum traps by what the slot has when the turn begins, also where only the
+     turn uses it. The code looks at the counter and the sums, so no other slot
+     may be in one. */
+  for (uint32_t s = 0; s < t->named; s++) {
+    unsigned at = 0;
+    while (at < of->nsums && of->sum[at] != t->name[s])
+      at++;
+    if (t->raised[s] && t->name[s] != t->counter && at == of->nsums)
+      return false;
   }
   /* The witness counts them from the first slot on. */
   for (unsigned a = 1; a < of->nsums; a++)

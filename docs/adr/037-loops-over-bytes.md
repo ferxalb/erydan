@@ -16,7 +16,7 @@ The witness follows terms, and a choice between two values has no short normal f
 
 **The loop stays as it is.** The wide code stands before it, makes as many whole sixteens as there are and leaves the counter and the sums as those turns would have. The loop does the rest and has every trap. So the first trap, its code and its span cannot change, and a function that is refused is made again without the wide code as before.
 
-**No trap is possible in the wide code, by one check at its beginning.** The counter, the length and every sum are below 2^55, or nothing is wide. A turn adds at most 255, so no sum reaches 2^64. A turn that could trap for any of the 256 bytes, such as one with `c + 1u8`, is not taken, even if the data never has that byte.
+**No trap is possible in the wide code, by one check at its beginning.** The counter, the length and every sum are below 2^55, or nothing is wide. A turn adds at most 255, so no sum reaches 2^64. A variable that is neither, but that a turn adds to for a value of its own, could be of any size, so a loop with one is not wide, whatever the byte. A turn that could trap for any of the 256 bytes, such as one with `c + 1u8`, is not taken, even if the data never has that byte.
 
 **What holds at the head of the loop is not shown again.** Whatever a claim says of the head holds whenever the program comes there, and the wide code ends in a state in which it does. The witness compares the way to the head with the registers as they were before that code, and lets nobody count on the one general register that it uses. A claim about a place that the turns would have to keep up, as a [division that is already done](022-checked-optimization.md) or a kept element, excludes wide code.
 

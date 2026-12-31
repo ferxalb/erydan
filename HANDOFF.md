@@ -68,9 +68,10 @@ Three defects of `std::netx` that were there before were found by tests/differen
 Left to do:
 
 - **One socket short.** The table has 4,096 places and the first is never used, so 4,095 sockets fit where [the documents](docs/language/network.md#many-connections) say 4,096. It is so in every engine. netx_loop.ery accepts both.
+- **A wait for one socket is not alone.** `recv_until` and the others like it are [for one connection at a time](docs/language/network.md#many-connections). With more, `cancel(handle)` ends the next of them with `Closed` though it is about another socket, and one never expires while another watched socket stays ready. It was so before and is so in every engine.
 - **Two copies of the runtime.** backend/c/netx.c prints its own text of what runtime/netx does. Each of the first two corrections had to be made twice.
 - **What was run**, on `Ubuntu 24 x86_64`: all 90 suites of the `local` profile in Release. The suites named after `std::netx`, those of the server, `stream_web`, `elf_parts`, `forged` and `backend_core` passed with ASan and UBSan. The defects of tests/defects_netx.cmake were each noticed, asked of the short suites alone.
-- **The checks by change.** `tooling/affected.cmake` names the planted defects of the changed sources, the campaigns, the longer mutation and the sanitizers on macOS and Linux arm64. They have to pass on the last commit before a merge. runtime/netx/netx_core.c and serve.ery changed for macOS too, and `netx_engines` has not run there.
+- **The checks by change.** `tooling/affected.cmake` names the planted defects of the changed sources, the campaigns, the longer mutation and the sanitizers on macOS and Linux arm64. They have to pass on the last commit before a merge. runtime/netx/netx_core.c and serve.ery changed for macOS too. Run 52866405574 on 5b67629 passed the longer mutation and the sanitizers on `Ubuntu 24 arm64`. On `macOS 15 arm64` one suite of 131 failed, `netx_engines`, since the test did not take the event that `cancel` leaves, which it does now. There was no runner for `macOS 15 x86_64`.
 - **The clock.** Native code asks the kernel for the time with a call. See the ADR.
 
 ## Release closure

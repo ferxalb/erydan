@@ -166,6 +166,8 @@ fn mistakes(listener: u64, port: u16) {
     let a = take(listener)
     if c == 0 || a == 0 { return 11 }
     if !is_ok(netx::cancel(c)) { return 12 }
+    let woken = netx::wait(soon(), buffer)
+    if woken.count != 1 || netx::event_mask(buffer, 0) != netx::ev_cancel() { return 19 }
     if netx::send(c, b"x").status != netx::Status::Closed { return 13 }
     if !is_ok(netx::close(c)) { return 14 }
     if netx::recv_until(a, buffer, soon()).status != netx::Status::End { return 15 }

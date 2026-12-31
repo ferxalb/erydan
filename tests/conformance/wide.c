@@ -668,86 +668,158 @@ static void check(const Case *c) {
   free_object(&object);
   release(p);
 }
+/* What a turn does with the byte, the state and the two sums, in C. */
+typedef void Turn(Byte c, bool *st, uint64_t *s, uint64_t *r);
+static bool space(Byte c) { return c == 32 || (c >= 9 && c <= 13); }
+static bool digit(Byte c) { return c >= 48 && c <= 57; }
+static void words(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  *r += c == 10;
+  *s += !space(c) && !*st;
+  *st = !space(c);
+}
+static void in_number(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += digit(c) && *st;
+  *st = digit(c);
+}
+static void numbers(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += digit(c) && !*st;
+  *st = digit(c);
+}
+static void in_word(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += !space(c) && *st;
+  *st = !space(c);
+}
+static void star_first(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += c == 42 && !*st;
+  *st = !space(c);
+}
+static void star_later(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += c == 42 && *st;
+  *st = !space(c);
+}
+static void parity(Byte c, bool *st, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *st = *st != (c == 1);
+  *s += *st;
+}
+/* From k = SPARSE on, the bytes are spaces with 42 at each multiple of 16, so
+   that a word begins with the first byte of each vector and of the rest. */
+enum { SPARSE = 100 };
+static Program *state_program(const char *body, uint64_t k, uint64_t n,
+                              uint64_t sum, bool init) {
+  static char text[1024];
+  const int size = snprintf(
+      text, sizeof text,
+      "fn go(k:u64,n:u64,from:u64,sum:u64,init:u64)->u64{"
+      "let mut a=own(u8,n) let mut j=0 "
+      "while j<n{if k<100{a[j]=cast(u8,(j*37+k*13)%%64)}"
+      "else{if j%%16==0{a[j]=42u8}else{a[j]=32u8}} j=j+1} "
+      "let mut s=sum let mut r=5 let mut st=init!=0 "
+      "let mut i=from while i<len(a){%s i=i+1} "
+      "let mut t=wrapping_mul(s,3) "
+      "t=wrapping_add(wrapping_mul(t,31),r) "
+      "t=wrapping_add(wrapping_mul(t,31),i) "
+      "if st{t=wrapping_add(t,7)} t} "
+      "fn main()->u64{go(%" PRIu64 ",%" PRIu64 ",0,%" PRIu64 ",%d)}",
+      body, k, n, sum, init);
+  REQUIRE(size > 0 && (size_t)size < sizeof text);
+  source = text;
+  Error e;
+  Program *p = compile((const unsigned char *)text, strlen(text), &e);
+  REQUIRE(p);
+  return p;
+}
+/* The same in C, or false if a sum is too large. Tells whether s grew. */
+static bool state_account(Turn *turn, uint64_t k, uint64_t n, uint64_t sum,
+                          bool st, uint64_t *value, bool *grew) {
+  uint64_t s = sum, r = 5;
+  for (uint64_t j = 0; j < n; j++) {
+    const uint64_t was = s;
+    turn(k < SPARSE ? (Byte)((j * 37 + k * 13) % 64) : j % 16 ? 32 : 42, &st,
+         &s, &r);
+    if (s < was)
+      return false;
+  }
+  *value = ((s * 3) * 31 + r) * 31 + n + (st ? 7 : 0);
+  *grew |= s != sum;
+  return true;
+}
 static void stateful(void) {
   static const struct {
     bool wide;
     const char *body;
+    Turn *turn;
   } list[] = {
       /* words.ery shape: mode=1, invert=true, direct=1 */
-      {true, "let c=a[i] if c==10u8{r=r+1} "
-             "if c==32u8||(c>=9u8&&c<=13u8){st=false} "
-             "else{if !st{s=s+1} st=true}"},
+      {true,
+       "let c=a[i] if c==10u8{r=r+1} "
+       "if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+       "else{if !st{s=s+1} st=true}",
+       words},
       /* mode=2, invert=false, direct=1 */
-      {true, "let c=a[i] if c>=48u8&&c<=57u8{if st{s=s+1} st=true} "
-             "else{st=false}"},
+      {true,
+       "let c=a[i] if c>=48u8&&c<=57u8{if st{s=s+1} st=true} "
+       "else{st=false}",
+       in_number},
       /* mode=1, invert=false, direct=1 */
-      {true, "let c=a[i] if c>=48u8&&c<=57u8{if !st{s=s+1} st=true} "
-             "else{st=false}"},
+      {true,
+       "let c=a[i] if c>=48u8&&c<=57u8{if !st{s=s+1} st=true} "
+       "else{st=false}",
+       numbers},
       /* mode=2, invert=true, direct=1 */
-      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
-             "else{if st{s=s+1} st=true}"},
+      {true,
+       "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+       "else{if st{s=s+1} st=true}",
+       in_word},
       /* mode=1 with non-direct extra sum */
-      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
-             "else{if !st&&c==42u8{s=s+1} st=true}"},
+      {true,
+       "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+       "else{if !st&&c==42u8{s=s+1} st=true}",
+       star_first},
       /* mode=2 with non-direct extra sum */
-      {true, "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
-             "else{if st&&c==42u8{s=s+1} st=true}"},
+      {true,
+       "let c=a[i] if c==32u8||(c>=9u8&&c<=13u8){st=false} "
+       "else{if st&&c==42u8{s=s+1} st=true}",
+       star_later},
       /* State depends on previous state (parity toggle): must stay scalar. */
-      {false, "if a[i]==1u8{st=!st} if st{s=s+1}"}};
+      {false, "if a[i]==1u8{st=!st} if st{s=s+1}", parity}};
   for (unsigned k = 0; k < sizeof list / sizeof *list; k++) {
-    static char text[1024];
-    snprintf(text, sizeof text,
-             "fn go(k:u64,n:u64,from:u64,sum:u64,init:u64)->u64{"
-             "let mut a=own(u8,n) let mut j=0 "
-             "while j<n{a[j]=cast(u8,(j*37+k*13)%%64) j=j+1} "
-             "let mut s=sum let mut r=5 let mut st=init!=0 "
-             "let mut i=from while i<len(a){%s i=i+1} "
-             "let mut t=wrapping_mul(s,3) "
-             "t=wrapping_add(wrapping_mul(t,31),r) "
-             "t=wrapping_add(wrapping_mul(t,31),i) "
-             "if st{t=wrapping_add(t,7)} t} "
-             "fn main()->u64{go(1,100,0,0,0)}",
-             list[k].body);
-    source = text;
     Error e;
-    Program *p = compile((const unsigned char *)text, strlen(text), &e);
-    REQUIRE(p);
+    Program *p = state_program(list[k].body, 1, 100, 0, false);
     Object obj;
     Observer o = {.claimed = look};
     REQUIRE(emit_observed(p, find_target("x86_64-linux"), &obj, &e, &o));
     REQUIRE(!o.repeated && wide == list[k].wide);
 #if RUNS_NATIVE
     REQUIRE(run_load(&loaded, &obj, NULL, 0));
+#endif
+    bool grew = false;
     for (unsigned n = 0; n < LENGTHS; n++)
       for (unsigned init = 0; init < 2; init++)
-        for (unsigned s = 0; s < SUMS; s++) {
-          static char call[1024];
-          snprintf(call, sizeof call,
-                   "fn go(k:u64,n:u64,from:u64,sum:u64,init:u64)->u64{"
-                   "let mut a=own(u8,n) let mut j=0 "
-                   "while j<n{a[j]=cast(u8,(j*37+k*13)%%64) j=j+1} "
-                   "let mut s=sum let mut r=5 let mut st=init!=0 "
-                   "let mut i=from while i<len(a){%s i=i+1} "
-                   "let mut t=wrapping_mul(s,3) "
-                   "t=wrapping_add(wrapping_mul(t,31),r) "
-                   "t=wrapping_add(wrapping_mul(t,31),i) "
-                   "if st{t=wrapping_add(t,7)} t} "
-                   "fn main()->u64{go(%" PRIu64 ",%" PRIu64 ",0,%" PRIu64
-                   ",%" PRIu64 ")}",
-                   list[k].body, (uint64_t)(n + s), lengths[n], sums[s],
-                   (uint64_t)init);
-          Program *q = compile((const unsigned char *)call, strlen(call), &e);
-          REQUIRE(q);
-          uint64_t want = 0;
-          const bool fine = evaluate(q, &want, &e);
-          const Outcome out = run_call(
-              &loaded, loaded.entry[0],
-              (const uint64_t[8]){(uint64_t)(n + s), lengths[n], 0, sums[s],
-                                  (uint64_t)init});
-          REQUIRE(as_told(&out, fine, want, &e));
-          release(q);
-        }
+        for (unsigned s = 0; s < SUMS; s++)
+          for (unsigned sparse = 0; sparse < 2; sparse++) {
+            const uint64_t with = sparse ? SPARSE : n + s;
+            Program *q =
+                state_program(list[k].body, with, lengths[n], sums[s], init);
+            uint64_t want = 0, value = 0;
+            const bool fine = state_account(list[k].turn, with, lengths[n],
+                                            sums[s], init, &want, &grew);
+            REQUIRE(evaluate(q, &value, &e) == fine);
+            REQUIRE(!fine || value == want);
+#if RUNS_NATIVE
+            const Outcome out = run_call(
+                &loaded, loaded.entry[0],
+                (const uint64_t[8]){with, lengths[n], 0, sums[s], init});
+            REQUIRE(as_told(&out, fine, want, &e));
 #endif
+            release(q);
+          }
+    REQUIRE(grew);
     free_object(&obj);
     release(p);
   }
@@ -812,6 +884,28 @@ static void state_grafts(void) {
       break;
     }
   REQUIRE(hits == 3);
+  o = (Observer){.context = &pa->ir, .claimed = graft};
+  REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
+  free_object(&obj);
+  REQUIRE(!accepted);
+  /* The same operations, but the carry is that of this round before a sum uses
+     it as that of the round before: movdqa xmm12, xmm11; psrldq xmm12, 15
+     stand before por xmm1, xmm12. */
+  static const unsigned char use[] = {0x66, 0x41, 0x0f, 0xeb, 0xcc},
+                             update[] = {0x66, 0x45, 0x0f, 0x6f, 0xe3, 0x66,
+                                         0x41, 0x0f, 0x73, 0xdc, 0x0f};
+  part = right;
+  uint32_t used = 0, updated = 0;
+  while (used + sizeof use <= part.size &&
+         memcmp(part.code + used, use, sizeof use))
+    used++;
+  updated = used;
+  while (updated + sizeof update <= part.size &&
+         memcmp(part.code + updated, update, sizeof update))
+    updated++;
+  REQUIRE(updated + sizeof update <= part.size);
+  memmove(part.code + used + sizeof update, part.code + used, updated - used);
+  memcpy(part.code + used, update, sizeof update);
   o = (Observer){.context = &pa->ir, .claimed = graft};
   REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
   free_object(&obj);

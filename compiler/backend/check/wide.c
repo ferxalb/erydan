@@ -411,9 +411,9 @@ static bool deed_of_state(Witness *w, unsigned head, uint32_t state_slot,
 }
 /* What a register of vectors has in each lane, if the byte there was one of the
    256 when the code read it. Of TOTAL, for each half what its eight lanes have
-   together. */
+   together. CARRY is the state before the round, NEXT_CARRY the one after it. */
 typedef struct {
-  enum { UNKNOWN, LANE, STATE_LANE, CARRY, SHIFTED, TOTAL, SUM } is;
+  enum { UNKNOWN, LANE, STATE_LANE, CARRY, NEXT_CARRY, SHIFTED, TOTAL, SUM } is;
   bool lasts;   /* made before the first turn, and the same in all */
   bool is_next; /* equals the expected next_state mask for all 256 bytes */
   unsigned char lane[CASES], lane1[CASES];
@@ -728,8 +728,7 @@ static bool byte_op(unsigned op, unsigned x, unsigned y, unsigned *v) {
     return false;
   }
 }
-static bool compute_state(Reader *r, const Deed *e, bool invert,
-                          bool *carry_updated) {
+static bool compute_state(Reader *r, const Deed *e, bool invert) {
   const uint32_t start = r->at;
   unsigned dir, x, count;
   if (shift_vector(r, &dir, &x, &count)) {
@@ -742,10 +741,8 @@ static bool compute_state(Reader *r, const Deed *e, bool invert,
       return true;
     }
     if (dir == 3 && count == 15) {
-      v->is = CARRY;
+      v->is = NEXT_CARRY;
       v->is_next = false;
-      if (x == 12)
-        *carry_updated = true;
       return true;
     }
     return false;
@@ -845,7 +842,6 @@ static const char *differs_state(Reader *r, const Deed *e, unsigned base,
   if (r->x[12].is != UNKNOWN)
     return "a stateful wide loop overwrites a constant with its carry";
   r->x[12] = (Vector){.is = CARRY};
-  bool carry_updated = false;
   const uint32_t again = r->at;
   const unsigned read = sixteen(r, 0x6f, base, counter);
   if (read == LANES || r->x[read].is != UNKNOWN)
@@ -862,7 +858,7 @@ static const char *differs_state(Reader *r, const Deed *e, unsigned base,
   while (!same(r, step, sizeof step)) {
     const unsigned x = sixteen(r, 0x7f, base, counter);
     if (x == LANES) {
-      if (!compute_state(r, e, invert, &carry_updated))
+      if (!compute_state(r, e, invert))
         return "a wide loop has an operation that it may not have";
     } else if (wrote || r->x[x].is != LANE)
       return "a wide loop writes what is not known";
@@ -871,7 +867,7 @@ static const char *differs_state(Reader *r, const Deed *e, unsigned base,
       wrote = true;
     }
   }
-  if (!carry_updated || r->x[12].is != CARRY)
+  if (r->x[12].is != NEXT_CARRY)
     return "a stateful wide loop does not update its carry";
   if (memcmp(now, e->becomes, CASES))
     return "a wide loop writes other bytes";

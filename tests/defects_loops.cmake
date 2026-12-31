@@ -135,8 +135,8 @@ set(f examples/ewc/options.ery)
 plant(${f} "if ends(argument[..got.count]) { open = false }" "if ends(argument[..got.count]) { open = true }")
 
 set(f compiler/backend/check/wide.c)
-plant(${f} "if (!carry_updated || r->x[12].is != CARRY)" "if (r->x[12].is != CARRY)")
+plant(${f} "if (r->x[12].is != NEXT_CARRY)" "if (r->x[12].is != NEXT_CARRY && r->x[12].is != CARRY)")
 plant(${f} "memcmp(v->lane, want0, CASES) ||
         memcmp(v->lane1, want1, CASES)" "memcmp(v->lane, want0, CASES) ||
         memcmp(v->lane1, want1, 0)")
-
+plant(${f} "to->is == SHIFTED && from->is == CARRY)" "to->is == SHIFTED && (from->is == CARRY || from->is == NEXT_CARRY))")

@@ -361,7 +361,7 @@ static unsigned char *load(const char *path, size_t most, size_t *n) {
 #define NETX_ARCHIVE "libery_netx.a"
 #endif
 /* The directory of the runtimes from that of the driver, both as installed.
-   cmake/install.cmake says it, for a system may have lib64 or another name. */
+   cmake/install.cmake says it where a system has lib64 or another name. */
 #ifndef NETX_LIBDIR
 #define NETX_LIBDIR "../lib/erydan"
 #endif

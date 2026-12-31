@@ -15,7 +15,7 @@ plant(${f} "      (m == h->a || m == h->b))
     return t_make" "      (m || m == h->b))
     return t_make")
 plant(${f} "if (!high || w->flags.by != F_ADD)" "if (!high)")
-plant(${f} "h->value + (part + by < by)" "h->value")
+plant(${f} "h->value + (part + by < by)" "h->value + (part + by < by && !by)")
 set(f compiler/backend/check/decode.c)
 plant(${f} "(d->op == D_ADC && (d->a.at != AT_REG || d->b.value)) ||" "")
 

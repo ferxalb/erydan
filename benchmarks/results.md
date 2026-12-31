@@ -1,5 +1,29 @@
 # Recorded results
 
+## Loops over bytes on Linux
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds of d62bf7f and of the change of [ADR 037](../docs/adr/037-loops-over-bytes.md), in alternating order. Whole processes, start included, wall time in ms. The outputs of both are equal. Tests ran on other processors of the machine at the same time. A short local run; it qualifies no release and says nothing of macOS or arm64.
+
+Kernels of benchmarks/kernels with larger counts, median of 9 runs:
+
+| | `stencil` | `bytes` | `lend` | `mix` | `split` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 224.9 | 70.8 | 98.7 | 270.8 | 40.3 |
+| now | 164.2 | 8.0 | 90.5 | 232.9 | 32.1 |
+
+The other seven kernels and the programs of benchmarks/text and tooling/erydan/digest.ery are the same bytes as before.
+
+[ewc](../examples/ewc/ewc.ery) made by both builds, 100,000,001 bytes of text at its input, median of 7 runs:
+
+| | lines, words, bytes | `-l` | `-w` | `-c` | `-m` | `-L` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| before | 21.8 | 14.1 | 20.4 | 12.8 | 120.8 | 180.2 |
+| now | 21.9 | 13.9 | 20.8 | 12.6 | 20.2 | 110.2 |
+
+Lines and words are operations of `std::text` and gain nothing here. `-m` is a loop of the program that goes sixteen bytes at a time. `-L` remembers the length of the line and goes byte by byte.
+
+A build without a linker took 4.1 ms before and now for `stencil`, 4.1 and 4.3 for `bytes`, and 14.2 and 14.2 for examples/system/server.ery. The text of `bytes` grew from 1,332 to 1,556 bytes, and those of `stencil`, `lend`, `mix` and `split` shrank by 16 to 32.
+
 ## Small buffers on Linux
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds of 8442cc6 and of the change to native/x64/buffers.h, on one processor and in alternating order. Whole processes, start included. The outputs of both are equal. A short local run; it qualifies no release and says nothing of macOS or arm64.

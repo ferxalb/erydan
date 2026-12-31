@@ -15,6 +15,13 @@ Left to do:
 - **Wide loops**: those that remember the byte before, have two slices, end early, or have elements of more than a byte, and a function that fails to get registers for the slice, the counter and the sums. ARM64 has none.
 - **`ewc`**: `-L` goes byte by byte. A named file may have at most 1,048,576 bytes, the limit of `std::fs`, and has to be in the working directory. The input may have any length.
 
+| Check of this change | Host | Result |
+| --- | --- | --- |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 97 suites passed |
+| 42 suites of native code, the witness, memory and libraries, ASan and UBSan | `Ubuntu 24 x86_64` | passed |
+
+Not run: anything on macOS, and the jobs that `tooling/affected.cmake` names, which are planted defects, campaigns and sanitizers on macOS. They have to pass on the last commit before a merge.
+
 ## Small buffers and what is left in C
 
 `new` in the runtimes of x86-64 clears a block of up to 512 bytes by a loop, and its request stays in registers where nothing is mapped. The size of every runtime and the place of every routine are what they were, and the digests in check/runtimes.c are new, for Linux and macOS. The bytes stand once, in native/x64/buffers.h, where memory.c and host.c each had a copy. Measurements are in [benchmarks/results.md](benchmarks/results.md#small-buffers-on-linux). `runtime` follows the new bytes and changes each of their bits. What it does not notice is in tests/conformance/excused.c with a reason.

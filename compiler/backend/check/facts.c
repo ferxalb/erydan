@@ -395,8 +395,10 @@ Term known_element(const Witness *w, Term where, unsigned type) {
   return 0;
 }
 
+bool shown(Witness *w, Term x, int64_t k, Term y) { return ordered(w, x, k, y); }
+
 /* What a claim says of the start of a block. */
-static Term current(Witness *w, uint32_t v) {
+Term claimed(Witness *w, uint32_t v) {
   if (v == NO_VALUE)
     return t_constant(&w->terms, 0);
   if (w->value[v].stamp == w->stamp && w->value[v].term)
@@ -417,8 +419,8 @@ static Term current(Witness *w, uint32_t v) {
 }
 static Term element_of(Witness *w, const Fact *f) {
   Term index = f->c == NO_VALUE ? t_constant(&w->terms, (uint64_t)f->k)
-                                : current(w, f->c);
-  Term base = f->b == NO_VALUE ? 0 : current(w, f->b);
+                                : claimed(w, f->c);
+  Term base = f->b == NO_VALUE ? 0 : claimed(w, f->b);
   return base && index ? t_at(&w->terms, base, index, type_bytes(f->type), 0)
                        : 0;
 }
@@ -427,7 +429,7 @@ static Term element_of(Witness *w, const Fact *f) {
 static Term divided_by(Witness *w, const Fact *f, Term *quotient) {
   const Inst *i = &w->p->ins[w->f->first + f->a];
   Terms *t = &w->terms;
-  Term x = current(w, f->b), y = current(w, f->c);
+  Term x = claimed(w, f->b), y = claimed(w, f->c);
   bool sign = is_signed(i->type);
   *quotient = x && y ? t_make(t, sign ? T_SDIV : T_UDIV, x, y) : 0;
   if (!*quotient || i->op == DIV)
@@ -484,6 +486,8 @@ static bool has_facts(const Claim *c, uint32_t block) {
 static bool must_learn(const Witness *w, uint32_t block) {
   const Claim *c = w->c;
   const Block *b = &w->p->blocks[w->f->block + block];
+  if (lasting_learns(w, block))
+    return true;
   if (!w->learned)
     return false;
   for (unsigned k = b->first; c->omit && k < b->end; k++)
@@ -509,15 +513,15 @@ bool begin_facts(Witness *w, uint32_t block) {
     Term x, y;
     switch (f->kind) {
     case FACT_ORDER:
-      x = current(w, f->a);
-      y = current(w, f->b);
+      x = claimed(w, f->a);
+      y = claimed(w, f->b);
       if (!x || !y)
         return refuse(w, "a fact is claimed of a value that is not there");
       order(w, x, f->k, y);
       break;
     case FACT_ELEMENT:
       x = element_of(w, f);
-      y = current(w, f->a);
+      y = claimed(w, f->a);
       if (!x || !y)
         return refuse(w, "a fact is claimed of a value that is not there");
       remember_element(w, x, f->type, y, false);
@@ -549,10 +553,10 @@ bool facts_hold(Witness *w, uint32_t block, Term taken) {
   for (; ok && k < c->nfacts && c->facts[k].block == block; k++) {
     const Fact *f = &c->facts[k];
     if (f->kind == FACT_ORDER) {
-      Term x = current(w, f->a), y = current(w, f->b);
+      Term x = claimed(w, f->a), y = claimed(w, f->b);
       ok = x && y && ordered(w, x, f->k, y);
     } else if (f->kind == FACT_ELEMENT) {
-      Term x = element_of(w, f), y = current(w, f->a);
+      Term x = element_of(w, f), y = claimed(w, f->a);
       ok = x && y && known_element(w, x, f->type) == y;
     } else {
       const Term *place = place_of(w, c->place[w->base[f->a]]);

@@ -18,6 +18,7 @@ typedef enum {
   T_SUB,
   T_MUL,
   T_HIGH, /* the upper 64 bits of an unsigned product */
+  T_NEXT, /* the same of (a + 1) * b, which 128 bits always have room for */
   T_UDIV,
   T_UREM,
   T_SDIV,
@@ -56,6 +57,7 @@ enum {
   NAME_RESULT,
   NAME_SAVED,
   NAME_WORD,    /* of an array that is being copied */
+  NAME_LASTING, /* an element that lies in a register: see lasting.c */
   NAME_ADDRESS, /* from here on addresses, of a value */
   NAME_MADE,    /* of a result */
   NAME_AREA     /* of an array in the frame */

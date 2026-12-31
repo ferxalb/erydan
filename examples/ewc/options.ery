@@ -1,0 +1,77 @@
+import std::args
+import std::text
+
+pub enum Fault: u8 { None = 0, Unknown = 1, Long = 2 }
+
+pub struct Options {
+    lines: bool, words: bool, chars: bool, bytes: bool, longest: bool,
+    help: bool, names: u64, fault: Fault, at: u64
+}
+
+pub fn longest_argument() { 255 }
+
+fn is(argument: u8[], short: u8, word: u8[]) {
+    if len(argument) == 1 { return argument[0] == short }
+    text::equals(argument, word)
+}
+
+fn choose(chosen: Options, option: u8[]) {
+    let mut o = chosen
+    let mut known = false
+    if is(option, 'l', b"-lines") { o.lines = true known = true }
+    if is(option, 'w', b"-words") { o.words = true known = true }
+    if is(option, 'm', b"-chars") { o.chars = true known = true }
+    if is(option, 'c', b"-bytes") { o.bytes = true known = true }
+    if is(option, 'L', b"-max-line-length") { o.longest = true known = true }
+    if is(option, 'h', b"-help") { o.help = true known = true }
+    if !known { o.fault = Fault::Unknown }
+    o
+}
+
+pub fn marked(argument: u8[]) {
+    len(argument) > 1 && argument[0] == '-'
+}
+
+pub fn ends(argument: u8[]) { text::equals(argument, b"--") }
+
+fn take(chosen: Options, argument: u8[]) {
+    let mut o = chosen
+    if argument[1] == '-' { return choose(o, argument[1..]) }
+    let mut i = 1
+    while i < len(argument) && o.fault == Fault::None {
+        o = choose(o, argument[i..i + 1])
+        i = i + 1
+    }
+    o
+}
+
+pub fn read(argument: mut u8[]) {
+    let mut o = Options {
+        lines: false, words: false, chars: false, bytes: false, longest: false,
+        help: false, names: 0, fault: Fault::None, at: 0
+    }
+    let count = args::count()
+    let mut open = true
+    let mut i = 0
+    while i < count {
+        let got = args::get(i, argument)
+        o.at = i
+        if got.status != args::Status::Ok {
+            o.fault = Fault::Long
+            return o
+        }
+        if open && marked(argument[..got.count]) {
+            if ends(argument[..got.count]) { open = false } else {
+                o = take(o, argument[..got.count])
+                if o.fault != Fault::None { return o }
+            }
+        } else { o.names = o.names + 1 }
+        i = i + 1
+    }
+    if !o.lines && !o.words && !o.chars && !o.bytes && !o.longest {
+        o.lines = true
+        o.words = true
+        o.bytes = true
+    }
+    o
+}

@@ -5,7 +5,7 @@ pub enum Op: u64 {
     Imul = 8, Imul3 = 9, Mul = 10, Idiv = 11, Neg = 12, Not = 13, Cqo = 14,
     Shl = 15, Shr = 16, Sar = 17, Ror = 18, Set = 19, Extend = 20, Lea = 21,
     Store = 22, Fill = 23, Copy = 24, Call = 25, Ret = 26, Push = 27, Pop = 28,
-    Stop = 29, Nothing = 30
+    Stop = 29, Nothing = 30, Adc = 31
 }
 
 pub enum Kind: u64 { Register = 0, Frame = 1, Number = 2, Memory = 3 }
@@ -161,7 +161,7 @@ fn stack(at: u64, out: mut u8[], opcode: u64, base: u64) {
 fn step(at: u64, out: mut u8[], s: Step, to: Place, from: Place) {
     if s.op == Op::Nothing { return at }
     if s.op == Op::Mov { return moved(at, out, to, from) }
-    if within(s.op, Op::Add, Op::Cmp) { return arithmetic(at, out, s, to, from) }
+    if within(s.op, Op::Add, Op::Cmp) || s.op == Op::Adc { return arithmetic(at, out, s, to, from) }
     if s.op == Op::Extend { return extended(at, out, s, to, from) }
     if s.op == Op::Store { return stored(at, out, s, to, from) }
     if s.op == Op::Lea { return form(at, out, 8, 0x8d, to.base, from) }
@@ -194,7 +194,7 @@ fn place(word: u64, value: u64) {
 }
 
 pub fn x64_form(table: mut u64[], out: mut u8[]) -> u64 {
-    let groups = b"\x00\x00\x01\x04\x05\x06\x07\x00\x00\x00\x04\x07\x03\x02\x00\x04\x05\x07\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    let groups = b"\x00\x00\x01\x04\x05\x06\x07\x00\x00\x00\x04\x07\x03\x02\x00\x04\x05\x07\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02"
     let mut at = 0
     let mut k = 0
     while k < len(table) {

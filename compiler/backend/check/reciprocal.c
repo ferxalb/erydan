@@ -51,15 +51,10 @@ static Wide multiple(unsigned bits, uint64_t m, bool extra, uint64_t d) {
   }
   return r;
 }
-uint64_t reciprocal_divisor(unsigned bits, uint64_t m, bool extra,
-                            unsigned shift) {
-  if (bits < 2 || bits > 64 || shift > bits)
-    return 0;
-  /* Without its top bit a multiplier is not the one for any shift, and with it
-     no divisor needs more than shift + 2 bits. */
-  if (m > UINT64_MAX >> (64 - bits) || !(extra || m >> (bits - 1)))
-    return 0;
-  Wide least = power(bits + shift), most = sum(least, power(shift));
+/* The largest d whose multiple is not above `most`, for a multiplier that has
+   its top bit, or `extra`. */
+static uint64_t largest(unsigned bits, uint64_t m, bool extra, unsigned shift,
+                        Wide most) {
   uint64_t d = 0;
   unsigned k = shift + 2 < bits ? shift + 2 : bits;
   if (bits == 64 && shift < 30) {
@@ -76,6 +71,38 @@ uint64_t reciprocal_divisor(unsigned bits, uint64_t m, bool extra,
     if (!above(multiple(bits, m, extra, more), most))
       d = more;
   }
+  return d;
+}
+/* Without its top bit a multiplier is not the one for any shift, and with it
+   no divisor needs more than shift + 2 bits. */
+static bool proper(unsigned bits, uint64_t m, bool extra, unsigned shift) {
+  return bits >= 2 && bits <= 64 && shift <= bits &&
+         m <= UINT64_MAX >> (64 - bits) && (extra || m >> (bits - 1));
+}
+uint64_t reciprocal_divisor(unsigned bits, uint64_t m, bool extra,
+                            unsigned shift) {
+  if (!proper(bits, m, extra, shift))
+    return 0;
+  Wide least = power(bits + shift), most = sum(least, power(shift));
+  uint64_t d = largest(bits, m, extra, shift, most);
   /* The largest that is not above it. A smaller one would miss by all of m. */
   return above(least, multiple(bits, m, extra, d)) ? 0 : d;
+}
+/* For x + 1 the multiplier may be too small instead: (x + 1) * m >> N >> s is
+   x / d for every x below 2^N if
+     2^(N+s) - 2^s <= m * d < 2^(N+s).
+   With e = 2^(N+s) - m * d, from 1 to 2^s, the product is
+   (x + 1) * 2^(N+s) / d - (x + 1) * e / d. The second part is not 0, and at
+   most 2^(N+s) / d, since x + 1 <= 2^N. With x = q * d + r the first part is
+   2^(N+s) times q + (r + 1) / d, so the whole is that much times something
+   from q, as r + 1 >= 1, to below q + 1, as r + 1 <= d. */
+uint64_t reciprocal_divisor_next(unsigned bits, uint64_t m, unsigned shift) {
+  if (!proper(bits, m, false, shift))
+    return 0;
+  const Wide past = power(bits + shift);
+  /* The largest that does not pass 2^(N+s). Only a power of two reaches it. */
+  const uint64_t d = largest(bits, m, false, shift, past);
+  const Wide product = multiple(bits, m, false, d);
+  return !above(past, product) || above(past, sum(product, power(shift))) ? 0
+                                                                          : d;
 }

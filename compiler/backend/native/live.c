@@ -294,7 +294,7 @@ static void count(Work *w) {
   aliases(w);
   for (unsigned b = 0; b < w->blocks; b++)
     offset_block(w, &w->p->blocks[f->block + b]);
-  for (unsigned b = 0; w->turns && b < w->blocks; b++)
+  for (unsigned b = 0; w->x64 && b < w->blocks; b++)
     rotate_block(w, &w->p->blocks[f->block + b]);
 }
 /* A LOAD whose last use comes no later than the next STORE to its slot is that

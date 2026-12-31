@@ -144,6 +144,7 @@ typedef enum {
   E_PREFIX, /* whether the second slice is a prefix of the first */
   E_WORDS,  /* how many words begin from the place on */
   E_PAIR,   /* the first place of two bytes in a row */
+  E_WIDE,   /* the code of a wide loop, not yet followed */
   E_LEAVE,  /* the first instruction of a return, not yet followed */
 } EventKind;
 typedef struct {
@@ -243,6 +244,24 @@ void forget_elements(Witness *);
 bool claimed_facts(Witness *);
 bool begin_facts(Witness *, uint32_t block);
 bool facts_hold(Witness *, uint32_t block, Term taken);
+/* What a value of a claim is in this block, or 0, and whether x + k <= y is
+   shown here. */
+Term claimed(Witness *, uint32_t value);
+bool shown(Witness *, Term x, int64_t k, Term y);
+/* lasting.c. Elements that registers hold between blocks: whether the claim is
+   well formed, what a block starts with, whether they are there on the way to
+   one, and the reads at the end of the block before. */
+bool claimed_lasting(Witness *);
+bool lasting_here(Witness *, uint32_t block);
+bool lasting_there(Witness *, uint32_t block);
+bool lasting_read(Witness *, uint32_t block);
+/* Whether a block has to know elements because of them. */
+bool lasting_learns(const Witness *, uint32_t block);
+/* wide.c. The code that makes the first turns of the loop behind a block, if
+   the claim says that there is some. */
+bool wide_loop(Witness *, uint32_t block);
+/* Whether that code begins here. */
+bool wide_loop_at(const Witness *, uint32_t at);
 /* Whether a narrow unsigned sum, difference or shift fits in its type. */
 bool narrow_fits(Witness *, unsigned op, unsigned type, Term a, Term b);
 /* storage.c. The operations on storage and structs, true if this is one of them

@@ -4,6 +4,17 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Loops over bytes and `ewc`
+
+Native code for x86-64 has three new ways to be shorter in loops ([ADR 037](docs/adr/037-loops-over-bytes.md), [contract](docs/internals/native.md#shorter-loops)): bytes sixteen at a time, the element that the next turn reads kept in a register, and a multiplier for `x + 1` in place of one of 65 bits. EryIR, the C backend and ARM64 are as they were. [examples/ewc](examples/ewc/ewc.ery) counts lines, words, characters and bytes with `std::text` and such loops. Measurements are in [benchmarks/results.md](benchmarks/results.md#loops-over-bytes-on-linux).
+
+Files above 700 lines that this change touches: CMakeLists.txt has one entry more for each of three suites, and tests/defects.cmake only a line for the new list, tests/defects_loops.cmake. Neither has a second responsibility that is new. CMakeLists.txt is near 1,000 lines, so the next suites need a file for a part of the tests.
+
+Left to do:
+
+- **Wide loops**: those that remember the byte before, have two slices, end early, or have elements of more than a byte, and a function that fails to get registers for the slice, the counter and the sums. ARM64 has none.
+- **`ewc`**: `-L` goes byte by byte. A named file may have at most 1,048,576 bytes, the limit of `std::fs`, and has to be in the working directory. The input may have any length.
+
 ## Small buffers and what is left in C
 
 `new` in the runtimes of x86-64 clears a block of up to 512 bytes by a loop, and its request stays in registers where nothing is mapped. The size of every runtime and the place of every routine are what they were, and the digests in check/runtimes.c are new, for Linux and macOS. The bytes stand once, in native/x64/buffers.h, where memory.c and host.c each had a copy. Measurements are in [benchmarks/results.md](benchmarks/results.md#small-buffers-on-linux). `runtime` follows the new bytes and changes each of their bits. What it does not notice is in tests/conformance/excused.c with a reason.
@@ -13,7 +24,7 @@ SHA-512 and BLAKE2b of the driver are in Erydan ([ADR 031](docs/adr/031-erydan-i
 Left to do:
 
 - **ARM64 has another runtime**, whose `new` did not change.
-- **Loops that stay slower than optimized C**, from reading the generated code: `bytes` and other choices that cannot be predicted are branches, as the generator never chooses without one; `stencil` reads from memory the element that it wrote one round before, as a fact on an edge cannot stand for a read that the first round has to make; `x % d` for a divisor whose multiplier has 65 bits takes four instructions more than one of 64. Each needs a rule in the witness first.
+- **Loops that stay slower than optimized C**: see [loops over bytes](#loops-over-bytes-and-ewc).
 - **C that is next**: driver/ed25519.c, then the parts of the native backend that `stage` links and that so stay twice. The frontend, the validator and the witness need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
 
 | Check of this change | Host | Result |

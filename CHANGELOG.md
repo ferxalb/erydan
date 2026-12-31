@@ -9,6 +9,8 @@
 - Requests that come together on one connection are answered with one write, about twice as many each second as before over HTTP and three times over HTTPS. See [results](benchmarks/results.md#servers-of-the-edition-on-linux).
 - In the 2026 edition a variable or parameter named `bytes` can be indexed. `bytes[i]` was read as a literal of bytes there.
 - On x86_64 programs that make many small buffers run faster: one of up to 512 bytes is made and released in about half the time. See [results](benchmarks/results.md#small-buffers-on-linux).
+- On x86_64 loops over bytes run several times faster in native code where what a turn does follows from the byte alone, such as changing the case of a text or counting a kind of byte: they go sixteen bytes at a time. Loops that read what the turn before wrote are faster too, and so is `x / d` for some constants. No program has to change, and traps are the same. See [results](benchmarks/results.md#loops-over-bytes-on-linux).
+- New example: [ewc](examples/ewc/ewc.ery), a command in Erydan that counts lines, words, characters and bytes of files or of its input.
 - New examples: [a link shortener](examples/edition/shortener.ery) and [a load generator](examples/edition/load.ery).
 - Archives for macOS are now built on macOS 26 and need it.
 - Running `ery` or `erydan` by itself opens a getting-started screen. The [bootstrap installer](docs/installation.md#quick-install) shows download and verification progress, prints a PATH command when needed and gives the first commands to run.

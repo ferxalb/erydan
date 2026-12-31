@@ -151,7 +151,11 @@ static bool attempt(Work *w, Selection *s, Witness *witness, Code *c,
                  .facts = w->fact,
                  .nfacts = w->nfacts,
                  .steady = w->steady,
-                 .nsteady = w->nsteady};
+                 .nsteady = w->nsteady,
+                 .lasting = w->lasting,
+                 .nlasting = w->nlasting,
+                 .widened = w->widened,
+                 .nwidened = w->nwide};
   if (o) {
     for (unsigned v = 0; v < w->values; v++)
       o->values += w->role[v] == ROLE_PLACE;
@@ -182,7 +186,7 @@ static bool function(Work *w, Selection *s, Witness *witness, Code *c,
   w->every_check = false;
   if (attempt(w, s, witness, c, k, arm64, o, e, &refused))
     return true;
-  if (refused && (w->leaves_out || w->nsteady)) {
+  if (refused && (w->leaves_out || w->nsteady || w->nwide)) {
     c->size = size;
     c->nlinks = nlinks;
     if (o)
@@ -322,7 +326,7 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   Work w = {.p = made ? made : p,
             .layout = &layout,
             .stateful = root || allocates(p),
-            .turns = !arm64};
+            .x64 = !arm64};
   Code c = {0};
   void *space = workspace(&w);
   Selection *s = selection_open(&w, arm64);

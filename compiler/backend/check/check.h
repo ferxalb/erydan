@@ -130,6 +130,26 @@ typedef struct {
   uint32_t reg;         /* its hardware number */
   uint64_t value;
 } Steady;
+/* An element that a register holds whenever one of these blocks is entered: the
+   one of storage at address `base`, at the index that value `index` is and
+   `past` more, modulo 2^64. */
+typedef struct {
+  uint32_t first, last; /* blocks, both of them included */
+  uint32_t before;      /* the one that reads it last of all, which is no read
+                           of the program and has to be shown to be of storage */
+  uint32_t reg;
+  uint32_t base, index;
+  int64_t past;
+  unsigned char type;
+} Lasting;
+/* A loop over bytes whose first turns are made sixteen at a time, by code at the
+   end of the block that leads into it. */
+typedef struct {
+  uint32_t before; /* that block, which goes nowhere but to the loop */
+  uint32_t at;     /* where that code begins */
+  uint32_t base, length; /* registers with the address and the length of the
+                            storage */
+} Widened;
 /* What the maker says about the code of one function. Values are counted in the
    order of the registers of the function, then of its slots. One of them stands
    for a scalar and for a register that holds nothing. Storage is two, its
@@ -167,6 +187,10 @@ typedef struct {
   uint32_t nfacts;
   const Steady *steady;
   uint32_t nsteady;
+  const Lasting *lasting;
+  uint32_t nlasting;
+  const Widened *widened; /* by block */
+  uint32_t nwidened;
 } Claim;
 typedef struct Witness Witness;
 /* A workspace for the functions of one program, or NULL without memory. Calls

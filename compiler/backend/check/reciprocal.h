@@ -10,4 +10,6 @@ uint64_t upper_product(uint64_t, uint64_t);
    Generated code has words of 64 bits. Tests try all of narrower ones. */
 uint64_t reciprocal_divisor(unsigned bits, uint64_t m, bool extra,
                             unsigned shift);
+/* The same for ((x + 1) * m >> bits) >> shift. */
+uint64_t reciprocal_divisor_next(unsigned bits, uint64_t m, unsigned shift);
 #endif

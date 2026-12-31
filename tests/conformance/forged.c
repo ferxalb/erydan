@@ -45,6 +45,15 @@ typedef struct {
 #define PAGE_UP "\x48\x81\xc4\0\x10\0\0"
 #define NEARLY_TWO_UP "\x48\x81\xc4\xf8\x1f\0\0" /* add rsp, 8184 */
 #define TOUCH "\x48\x89\x04\x24"                 /* mov [rsp], rax */
+/* x * m in rdx:rax for the m that divides x + 1 by 7, and the shift after it. */
+#define SEVENTH                                                                \
+  RAX_RDI "\x48\xb9\x49\x92\x24\x49\x92\x24\x49\x92" /* mov rcx, m */          \
+          "\x48\xf7\xe1"                             /* mul rcx */
+#define PLUS_RCX "\x48\x03\xc1"   /* add rax, rcx */
+#define CARRY "\x48\x83\xd2\0"    /* adc rdx, 0 */
+#define FOURTH "\x48\xc1\xea\x02" /* shr rdx, 2 */
+#define RAX_RDX "\x48\x8b\xc2"
+#define CLEAR_RDX "\x33\xd2"
 static const char calls[] = "fn g(){}fn f()->u64{g() 5}fn main()->u64{f()}",
                   same[] = "fn f(a:u64)->u64{a}fn main()->u64{f(1)}",
                   either[] = "fn f(a:u64)->u64{if a<1{return 5} 7}"
@@ -58,6 +67,8 @@ static const char calls[] = "fn g(){}fn f()->u64{g() 5}fn main()->u64{f()}",
                   seventh[] = "fn f(a:u64,b:u64,c:u64,d:u64,e:u64,g:u64,h:u64)"
                               "->u64{let x=a^b if a<b{return x} x}"
                               "fn main()->u64{f(1,2,3,4,5,6,7)}",
+                  seventh_part[] = "fn f(a:u64)->u64{a/7}fn main()->u64{f(1)}",
+                  one[] = "fn f(a:u64)->u64{1}fn main()->u64{f(1)}",
                   sevens[] = "fn g(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,h:u64,"
                              "i:u64){}fn f(a:u64)->u64{if a<1{return 5} "
                              "g(7,7,7,7,7,7,7,7) 7}fn main()->u64{f(1)}";
@@ -548,6 +559,26 @@ static const Forged cases[] = {
      0,
      0,
      0},
+    /* A quotient by way of x + 1. */
+    {seventh_part, true, CODE(DOWN8 SEVENTH PLUS_RCX CARRY FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* The carry is left out. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX FOURTH RAX_RDX UP8 RET), {4, 35}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* It is of another sum: x * m + x. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH "\x48\x03\xc7" CARRY FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* It is not of a sum at all, but of a comparison with the same operands. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH "\x48\x3b\xc1" CARRY FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* Something has cleared it. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX "\x48\x85\xc0" CARRY FOURTH RAX_RDX UP8 RET), {4, 42}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* It is added twice. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX CARRY CARRY FOURTH RAX_RDX UP8 RET), {4, 43}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* It goes to what is no upper half. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX "\x48\x83\xd1\0" FOURTH RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* Another shift is another divisor. */
+    {seventh_part, false, CODE(DOWN8 SEVENTH PLUS_RCX CARRY "\x48\xc1\xea\x03" RAX_RDX UP8 RET), {4, 39}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* With numbers alone: 2^64 - 1 and 1 carry. */
+    {one, true, CODE(DOWN8 "\x48\xc7\xc0\xff\xff\xff\xff" CLEAR_RDX "\x48\x83\xc0\x01" CARRY RAX_RDX UP8 RET), {4, 29}, 1, 0, 0, 0, {0}, 0, 0, 0},
+    /* 2^64 - 2 and 1 do not. */
+    {one, false, CODE(DOWN8 "\x48\xc7\xc0\xfe\xff\xff\xff" CLEAR_RDX "\x48\x83\xc0\x01" CARRY RAX_RDX UP8 RET), {4, 29}, 1, 0, 0, 0, {0}, 0, 0, 0},
 };
 int main(void) {
   for (; number < sizeof cases / sizeof *cases; number++) {

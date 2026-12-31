@@ -92,6 +92,8 @@ source core compiler/backend/check/library.c
 source core compiler/backend/check/library_arm64.c
 source core compiler/backend/check/runtimes.c
 source core compiler/backend/check/inline.c
+source core compiler/backend/check/lasting.c
+source core compiler/backend/check/wide.c
 source core compiler/backend/check/macho.c
 source core compiler/backend/check/macho_netx.c
 source core compiler/backend/native/target.c
@@ -122,6 +124,8 @@ source core compiler/backend/native/x64/host.c
 source core compiler/backend/native/x64/access.c
 source core compiler/backend/native/x64/network.c
 source core compiler/backend/native/x64/queue.c
+source core compiler/backend/native/x64/lasting.c
+source core compiler/backend/native/x64/wide.c
 source core compiler/backend/native/x64/library.c
 source core compiler/backend/native/library.c
 source core compiler/backend/native/inline.c

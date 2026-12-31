@@ -2,6 +2,7 @@
 #define BUILD_H
 /* Small steps that select.c, call.c and storage.c share: appending an
    instruction, naming where a value is, and moving one. */
+#include "backend/native/reciprocal.h"
 #include "backend/native/x64/x64.h"
 static inline Operand reg(uint32_t r) {
   return (Operand){REGISTER, {.reg = r}};
@@ -24,6 +25,13 @@ static inline bool encodes(uint64_t v) {
 /* Whether select.c shows that a product with this constant fits by comparing
    the other factor. */
 static inline bool limits_product(uint64_t by) { return by > 1 && encodes(by); }
+/* The multiplier that select.c divides by a constant with, and steady.c keeps.
+   With `next` it is one for x + 1. */
+static inline bool multiplier_for(const Work *w, uint64_t d, Reciprocal *by,
+                                  bool *next) {
+  *next = false;
+  return w->x64 ? reciprocal_word(64, d, by, next) : reciprocal(64, d, by);
+}
 static inline void put(Selection *s, Machine m) {
   if (s->n == s->room)
     s->overflow = true;
@@ -167,4 +175,10 @@ bool x64_storage(Selection *, const Inst *, unsigned at);
 uint32_t x64_most(const Selection *, const Inst *);
 void x64_runs(Selection *);
 void x64_to_enum(Selection *, const Inst *, unsigned at);
+/* lasting.c. The register that has the element of a read, or NOWHERE, what
+   follows the instruction that brings the next one, and what ends the block
+   before such a loop. */
+uint32_t x64_lasting_for(const Work *, unsigned at);
+void x64_next_element(Selection *, unsigned at);
+void x64_first_element(Selection *);
 #endif

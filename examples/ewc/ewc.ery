@@ -1,0 +1,95 @@
+import options
+import report
+import std::args
+import std::fs
+import std::io
+import tally
+
+struct Input { tally: tally::Tally, fine: bool }
+
+fn standard(wanted: options::Options, buffer: mut u8[]) {
+    let mut in = Input { tally: tally::none(), fine: true }
+    while true {
+        let got = io::read(buffer)
+        if got.status == io::Status::End { return in }
+        if got.status != io::Status::Ok {
+            report::failed(b"-", b"reading failed")
+            in.fine = false
+            return in
+        }
+        in.tally = tally::add(in.tally, wanted, buffer[..got.count])
+    }
+    in
+}
+
+fn refused(name: u8[], status: fs::Status) {
+    if status == fs::Status::Missing { report::failed(name, b"no such file") }
+    else if status == fs::Status::Small { report::failed(name, b"more than 1048576 bytes, which only the input may have: ewc < NAME") }
+    else if status == fs::Status::Invalid { report::failed(name, b"not a name in this directory") }
+    else if status == fs::Status::Refused { report::failed(name, b"not a regular file") }
+    else { report::failed(name, b"reading failed") }
+}
+
+fn file(wanted: options::Options, name: u8[], buffer: mut u8[]) {
+    let got = fs::read_file(name, buffer)
+    if got.status != fs::Status::Ok && got.status != fs::Status::Unclosed {
+        refused(name, got.status)
+        return Input { tally: tally::none(), fine: false }
+    }
+    Input { tally: tally::add(tally::none(), wanted, buffer[..got.count]), fine: true }
+}
+
+fn each(wanted: options::Options, name: mut u8[], buffer: mut u8[]) {
+    let mut total = tally::none()
+    let mut status = 0
+    let mut open = true
+    let mut i = 0
+    let count = args::count()
+    while i < count {
+        let got = args::get(i, name)
+        i = i + 1
+        let marked = open && options::marked(name[..got.count])
+        if marked { if options::ends(name[..got.count]) { open = false } }
+        if !marked {
+            let lone = got.count == 1 && name[0] == '-'
+            let mut in = Input { tally: tally::none(), fine: false }
+            if lone { in = standard(wanted, buffer[..65536]) }
+            if !lone { in = file(wanted, name[..got.count], buffer) }
+            if in.fine {
+                total = tally::both(total, in.tally)
+                if !report::counted(in.tally, wanted, name[..got.count]) { return 3 }
+            } else { status = 1 }
+        }
+    }
+    if wanted.names > 1 {
+        if !report::counted(total, wanted, b"total") { return 3 }
+    }
+    status
+}
+
+fn main() {
+    let mut name = array(u8, 255)
+    let wanted = options::read(name)
+    if wanted.fault == options::Fault::Long {
+        report::failed(b"", b"an argument has more than 255 bytes")
+        return 2
+    }
+    if wanted.fault == options::Fault::Unknown {
+        let got = args::get(wanted.at, name)
+        report::failed(name[..got.count], b"no such option. ewc --help lists them")
+        return 2
+    }
+    if wanted.help {
+        if !report::help() { return 3 }
+        return 0
+    }
+    if wanted.names > 0 {
+        let mut buffer = own(u8, 1048576)
+        return each(wanted, name, buffer)
+    }
+    let mut buffer = own(u8, 65536)
+    let in = standard(wanted, buffer)
+    if !in.fine { return 1 }
+    if !report::counted(in.tally, wanted, b"") { return 3 }
+    0
+}

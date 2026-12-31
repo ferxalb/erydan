@@ -32,7 +32,7 @@ if(UNIX)
   install(FILES docs/internals/targets.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/erydan/docs/internals)
   install(DIRECTORY
-    examples/edition examples/backend examples/library examples/portable examples/system
+    examples/edition examples/backend examples/library examples/portable examples/system examples/ewc
     DESTINATION ${CMAKE_INSTALL_DATADIR}/erydan/examples)
   install(DIRECTORY editors/vscode
     DESTINATION ${CMAKE_INSTALL_DATADIR}/erydan/editors)

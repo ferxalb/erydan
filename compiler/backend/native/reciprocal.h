@@ -12,4 +12,9 @@ typedef struct {
 } Reciprocal;
 /* For any d of `bits` bits, from 2 to 64, but 0 and powers of two. */
 bool reciprocal(unsigned bits, uint64_t d, Reciprocal *);
+/* The same for a machine that adds a carry. Where a multiplier of one word is
+   too large for some x, the one below it does with x + 1 for x: x / d is
+   ((x + 1) * multiplier >> bits) >> shift. Then `next` is true, and the
+   multiplier has the bits of a word in either case. */
+bool reciprocal_word(unsigned bits, uint64_t d, Reciprocal *, bool *next);
 #endif

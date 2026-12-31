@@ -148,7 +148,7 @@ static void second(Bytes *b, Decoded *d) {
   }
 }
 static void arithmetic(Decoded *d, unsigned op) {
-  static const unsigned char ops[8] = {D_ADD, D_OR,  0,     0,
+  static const unsigned char ops[8] = {D_ADD, D_OR,  D_ADC, 0,
                                        D_AND, D_SUB, D_XOR, D_CMP};
   d->op = (DecodedOp)ops[op & 7];
 }
@@ -168,8 +168,9 @@ static void first(Bytes *b, unsigned op, Decoded *d) {
        register. */
     bool clears = op == 0x33 && d->b.at == AT_REG && d->b.reg == field;
     d->half = halves(b, d);
-    b->bad |= !d->op || !prefixed(b, clears || d->half ? 0 : 8, field,
-                                  bits_of(&d->b), false);
+    b->bad |= !d->op || d->op == D_ADC ||
+              !prefixed(b, clears || d->half ? 0 : 8, field,
+                        bits_of(&d->b), false);
     return;
   }
   if (op >= 0x50 && op < 0x60) {
@@ -230,6 +231,7 @@ static void first(Bytes *b, unsigned op, Decoded *d) {
     b->bad |= !d->op ||
               !prefixed(b, d->half ? 0 : 8, field, bits_of(&d->a), false) ||
               field > 7 || (d->a.at == AT_STACK && d->op != D_CMP) ||
+              (d->op == D_ADC && (d->a.at != AT_REG || d->b.value)) ||
               (bytes == 4 && small(d->b.value));
     return;
   }

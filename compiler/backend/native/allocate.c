@@ -202,6 +202,8 @@ void lay_out(Work *w, const Registers *r) {
       changed[w->place[v] - PLACE_REG] = true;
   for (uint32_t k = 0; k < w->nsteady; k++)
     changed[w->steady[k].reg] = true;
+  for (uint32_t k = 0; k < w->nlasting; k++)
+    changed[w->lasting[k].reg] = true;
   for (unsigned k = 0; k < r->nkept; k++)
     if (changed[r->kept[k]])
       w->pushed[w->saved++] = r->kept[k];

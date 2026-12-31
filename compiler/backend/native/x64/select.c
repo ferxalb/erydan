@@ -1,7 +1,6 @@
 /* EryIR to x86-64, one instruction at a time, with every place already known.
    An operation works in the register that is to hold its result, or in rax if
    that is a frame word or still holds an operand. */
-#include "backend/native/reciprocal.h"
 #include "backend/native/x64/build.h"
 #include <stdlib.h>
 static const unsigned char scratch[] = {RSI, RDI, R8, R9, R10, R11},
@@ -16,6 +15,7 @@ enum {
   EACH_VALUE = 3,
   AT_END = 24 + 6, /* with the constants of the loops that follow */
   AT_START = 40 + 2 * (8 * FRAME_WORDS / 4096 + 1),
+  WIDE_ROOM = WIDE_BYTES / FORM_BYTES + 1,
   TRAPS_EACH = 2,
   EACH_TRAP = 4
 };
@@ -28,7 +28,8 @@ Selection *selection_open(Work *w, bool arm64) {
     const Function *f = &p->f[k];
     Words words = words_of(w, f);
     size_t n = f->end - f->first, blocks = f->block_end - f->block,
-           m = AT_START + EACH_VALUE * words.arguments +
+           m = AT_START + LASTING + WIDE_LOOPS * WIDE_ROOM +
+               EACH_VALUE * words.arguments +
                n * EACH_TRAP * TRAPS_EACH +
                blocks * (AT_END + 1 + EACH_VALUE * words.results);
     for (unsigned j = f->first; j < f->end; j++)
@@ -200,13 +201,17 @@ static bool by_constant(Selection *s, const Inst *i, Operand to, uint64_t d,
      divisor may need below. */
   Operand a = value(s, x);
   Reciprocal by;
-  if (a.kind == NUMBER || !reciprocal(64, d, &by))
+  bool next;
+  if (a.kind == NUMBER || !multiplier_for(s->w, d, &by, &next))
     return false;
-  Operand m = in_register(s, by.multiplier, RAX);
+  Operand m = in_register(s, by.multiplier, next ? RCX : RAX);
   if (m.reg != RAX)
     move(s, reg(RAX), a);
   put(s, (Machine){.op = M_MUL, .bytes = 1, .to = m.reg == RAX ? a : m});
-  if (by.extra) {
+  if (next) { /* x * m + m, whose upper half is that of (x + 1) * m */
+    two(s, M_ADD, reg(RAX), m);
+    two(s, M_ADC, reg(RDX), number(0));
+  } else if (by.extra) {
     /* The upper half of a product with 2^64 more is that much more by x, and
        half of the sum always fits: h + (x - h) / 2. */
     move(s, reg(RAX), a);
@@ -564,11 +569,17 @@ bool x64_select(Selection *s, Work *w) {
       put(s, (Machine){.op = M_LABEL, .label = b});
     for (unsigned at = block->first; at < block->end; at++)
       /* A comparison that the branch alone reads is made there. */
-      if (w->role[value_of(w, at)] != ROLE_FLAGS)
+      if (w->role[value_of(w, at)] != ROLE_FLAGS) {
         instruction(s, at);
+        x64_next_element(s, at);
+      }
     for (uint32_t k = 0; k < w->nsteady; k++)
       if (w->steady[k].before == b)
         two(s, M_MOV, reg(w->steady[k].reg), number(w->steady[k].value));
+    x64_first_element(s);
+    for (uint32_t k = 0; k < w->nwide; k++)
+      if (w->widened[k].before == b)
+        put(s, (Machine){.op = M_WIDE, .label = k});
     terminator(s, b, n + 1 < w->blocks ? w->turn[n + 1] : w->blocks);
   }
   put(s, (Machine){.op = M_LABEL, .label = w->blocks + s->trap_room});

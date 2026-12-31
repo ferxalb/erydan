@@ -42,9 +42,9 @@ set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
-set(code bulk bulk_read form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(code bulk bulk_read lasting wide form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
-set(served std_edges netx_servers streams access network http network_programs streams_programs access_programs)
+set(served ewc std_edges netx_servers streams access network http network_programs streams_programs access_programs)
 set(netx netx netx_engines netx_servers)
 set(wasm wasm command wasm_host wasm_modules) # the last two need an engine
 find_program(NODE node)
@@ -56,7 +56,7 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
+  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test lasting_test wide_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline netx_engines) # they take a second or two
 list(PREPEND direct netx_engines)
@@ -610,7 +610,7 @@ set(f compiler/backend/native/native.c)
 plant(${f} "if (!in_profile(program, with_netx, e) ||" "if ((!in_profile(program, with_netx, e) && !program) ||")
 plant(${f} "target->system != OS_LINUX" "false")
 plant(${f} "    w->every_check = true;" "    w->every_check = false;")
-plant(${f} "  if (refused && (w->leaves_out || w->nsteady)) {" "  if (w->leaves_out) {")
+plant(${f} "  if (refused && (w->leaves_out || w->nsteady || w->nwide)) {" "  if (w->leaves_out) {")
 set(f compiler/backend/native/profile.c)
 plant(${f} "if (!operation(i, with_netx))
         return" "if (!operation(i, with_netx) && false)
@@ -634,7 +634,7 @@ set(f compiler/backend/native/carry.c)
 plant(${f} "    if (alive != e->alive || s->gone & ~e->gone) {" "    if (false) {")
 plant(${f} "      else if (e->ways == 1 && weaker(s, f)) {" "      else if (false && weaker(s, f)) {")
 set(f compiler/backend/native/reciprocal.c)
-plant(${f} "(2 * q + 1) & UINT64_MAX" "(2 * q) & UINT64_MAX")
+plant(${f} "(2 * out->multiplier + 1) & UINT64_MAX" "(2 * out->multiplier) & UINT64_MAX")
 set(f compiler/backend/native/allocate.c)
 plant(${f} "w->calls[high] != w->calls[low]" "false")
 plant(${f} "w->frame += w->frame % 2 == 0;" "(void)0;")
@@ -780,8 +780,8 @@ plant(${f} "return write_operand(w, &d->a, t_extend(t, r, 4, false));" "return w
 set(f compiler/backend/check/decode.c)
 plant(${f} "d->a.at == AT_REG && d->a.reg != 4 &&" "d->a.at == AT_REG &&")
 plant(${f} "d->half = halves(b, d);
-    b->bad |= !d->op || !prefixed" "d->half = false;
-    b->bad |= !d->op || !prefixed")
+    b->bad |= !d->op || d->op == D_ADC ||" "d->half = false;
+    b->bad |= !d->op || d->op == D_ADC ||")
 set(f compiler/backend/check/facts.c)
 plant(${f} "x <= limit >> y;" "x <= limit;")
 set(f compiler/backend/check/meaning.c)
@@ -996,5 +996,5 @@ plant(${f} "(f->callable_bits[g->callable_off + w] >> (ord & 63) & 1)" "true")
 set(f compiler/backend/c/emit.c)
 plant(${f} "i->op == INDEX ? value : (used & USE_P) != 0;" "i->op == INDEX || (used & USE_P) != 0;")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_netx.cmake")
-
+include("${CMAKE_CURRENT_LIST_DIR}/defects_loops.cmake")
 finish()

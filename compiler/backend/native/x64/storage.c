@@ -113,6 +113,11 @@ static void load(Selection *s, const Inst *i, unsigned at) {
   uint64_t more;
   Operand index = checked(s, i, at, part(s, a, k + 1), &more);
   if (leaves(s->w, at, OMIT_ACCESS)) {
+    const uint32_t lasting = x64_lasting_for(s->w, at);
+    if (lasting != NOWHERE) {
+      two(s, M_MOV, to, reg(lasting));
+      return;
+    }
     uint32_t v = value_of(s->w, at);
     if (s->w->role[v] == ROLE_PLACE)
       move(s, to, at_place(s, located(s->w, s->w->alias[v])));

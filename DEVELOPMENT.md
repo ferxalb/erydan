@@ -45,10 +45,10 @@ tooling/affected.cmake compares the change with `origin/main` and selects from t
 | a source with defects that only macOS shows | `defects-macos`: on arm64 and x86_64 |
 | compiler/ir, the C and native backends, the witness, interpreter | `campaigns` |
 | compiler/ir, compiler/frontend, compiler/semantic | `mutation` |
-| driver, runtime, interpreter | `sanitizers-macos` on arm64 and x86_64, `sanitizers-linux-arm64` |
+| driver, runtime, interpreter | `sanitizers-macos` on arm64 and x86_64 |
 | the Mach-O, Darwin and ARM64 parts of the backends, tooling/build | `sanitizers-macos` |
 
-`sanitizers-macos-26` runs the suites of the `macos-15` job of `sanitizers-macos` on `macOS 26 arm64`. No change selects it. It stands in for that job when no runner takes it, on the same commit, and the report names both runs. It does not stand in for a job that ran and failed.
+Every job on macOS is on `macOS 26`. `sanitizers-linux-arm64` runs by name only: no change selects it.
 
 ```sh
 gh workflow run exhaustive.yml --ref BRANCH                      # what the change needs
@@ -77,14 +77,14 @@ gh run list --workflow ci.yml --commit "$SHA"
 .github/workflows/arm-lab.yml probes and measures on hosted ARM64 runners. It is started by hand only, runs no suite and is no part of a qualification. It uses standard runners, which a public repository has at no cost, and no secret beyond the token of the job.
 
 ```sh
-gh workflow run arm-lab.yml                                  # macos-15, smoke
+gh workflow run arm-lab.yml                                  # macos-26, smoke
 gh workflow run arm-lab.yml --ref BRANCH -f platform=all -f mode=benchmark
 gh run list --workflow arm-lab.yml --limit 5
 gh run watch RUN
 gh run download RUN --dir lab
 ```
 
-`platform` is `macos-15` (default), `macos-26`, `ubuntu-24.04-arm` or `all`. `mode` is `smoke` (default), the probes alone, or `benchmark`, which measures too. A newer run for the same branch and mode cancels the older one.
+`platform` is `macos-26` (default), `ubuntu-24.04-arm` or `all`. `mode` is `smoke` (default), the probes alone, or `benchmark`, which measures too. A newer run for the same branch and mode cancels the older one.
 
 Every run first proves the host: `uname`, what the runner says, no Rosetta or emulated processor, and the architecture of the executables it built. It then probes each backend with one program of each kind. On macOS it also makes a static, an object and a dynamic library and calls them from C, counts the vector instructions in a program that it ran, and serves examples/backend/api.ery over HTTP and HTTPS, with a certificate made for that run. On Linux ARM64 native code is refused with E503, so nothing there is evidence of native execution, and the report says `unsupported`, never `passed`.
 
@@ -92,7 +92,7 @@ Every run first proves the host: `uname`, what the runner says, no Rosetta or em
 
 The job summary has the capability matrix, the speed and the commands to reproduce. The artifact `arm-lab-PLATFORM-MODE` has `summary.md`, `results.json`, JUnit files, logs and disassembly of some kernels, also when the run fails. It is kept for 30 days. As AGENTS.md demands of everything published, it names a system and a compiler by their major version, and the processor by its architecture and features only.
 
-The work is in tooling/arm_lab.cmake and the three files that it includes, which also runs by hand on an ARM64 host: `cmake -Dmode=smoke -Dplatform=macos-15 -P tooling/arm_lab.cmake`. The upload uses the action `actions/upload-artifact` (MIT license), pinned to a commit.
+The work is in tooling/arm_lab.cmake and the three files that it includes, which also runs by hand on an ARM64 host: `cmake -Dmode=smoke -Dplatform=macos-26 -P tooling/arm_lab.cmake`. The upload uses the action `actions/upload-artifact` (MIT license), pinned to a commit.
 
 ## Publishing a release
 

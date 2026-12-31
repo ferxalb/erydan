@@ -28,6 +28,23 @@ ery run examples/edition/concurrent_api.ery --allow-net
 
 The example configures `app.workers(2)`, `app.connections(1024)`, and `app.timeout(5000)`. Handler traps isolate to the failing worker process and trigger bounded restarts with backoff; `SIGTERM` stops accepting new connections and drains in-flight requests up to the configured timeout.
 
+## Link shortener
+
+Every link is a file of the directory in which the program runs, so links stay when it ends. Complete the link in the first request with the one to keep:
+
+```sh
+ery run examples/edition/shortener.ery --allow-net --allow-files
+curl -d '{"url":"https://"}' 127.0.0.1:8080/links
+curl -i 127.0.0.1:8080/1
+```
+
+Measure it, or any server of this host, with 32 connections for 5 seconds:
+
+```sh
+ery build examples/edition/load.ery --native --app --allow-net --out load
+./load 8080 32 5 /1
+```
+
 ## HTTPS service
 
 Pass PKCS#12 identity bytes in memory under `--allow-net --allow-files`:

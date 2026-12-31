@@ -80,7 +80,7 @@ Operators are those of Classic, with `and`, `or` and `not` for `&&`, `||` and `!
 
 A literal has the type that its use gives it, and `UInt` if none does, or `Int` if it is negative. One that does not fit is E203 when the program is checked. There is no silent conversion: `Byte(x)` converts and stops the program with E407 if the value does not fit. Arithmetic is checked in every type.
 
-`[1, 2, 3]` is an array, `bytes[137, 80, 78, 71]` one of `Byte`. `own(Byte, n)` makes a buffer with an owner. A function that is lent a sequence takes the name of an array or buffer, with no `[..]` behind it. `a[1..3]`, `a[..n]` and `a[n..]` are parts.
+`[1, 2, 3]` is an array, `bytes[137, 80, 78, 71]` one of `Byte`. Where a name `bytes` is bound, `bytes[i]` is an element of it. `own(Byte, n)` makes a buffer with an owner. A function that is lent a sequence takes the name of an array or buffer, with no `[..]` behind it. `a[1..3]`, `a[..n]` and `a[n..]` are parts.
 
 ## Results
 

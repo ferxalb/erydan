@@ -25,6 +25,15 @@ set(SLOW 60)
 set(HOST_FAILED "No space left on device|Cannot allocate memory|Resource temporarily unavailable|Too many open files|Child killed|Subprocess killed")
 set(NOT_RUN "\\*\\*\\*Not Run|Could not find executable|Unable to find executable|No tests were found")
 
+# The suites of the server of the edition and their programs, with those of TLS
+# where its clients are.
+set(web serve_burst serve stream_web)
+set(web_targets serve_test serve_burst_test stream_web_test)
+if(EXISTS /usr/bin/openssl AND EXISTS /usr/bin/curl)
+  list(APPEND web serve_tls)
+  list(APPEND web_targets serve_tls_test)
+endif()
+
 function(step)
   execute_process(COMMAND ${ARGV} TIMEOUT 180 OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
@@ -68,8 +77,8 @@ endfunction()
 # The suites of a kind, in the order in which they are asked without a history:
 # the emitted C (ON), the front (OFF), the native backend (CODE), programs in
 # the language itself (SERVED), WebAssembly and the command line (WASM) or
-# std::netx (NETX). `control` asks all of them.
-set(KINDS OFF ON CODE SERVED WASM NETX)
+# std::netx (NETX) or the server of the edition (WEB). `control` asks all of them.
+set(KINDS OFF ON CODE SERVED WASM NETX WEB)
 function(suites_of kind)
   if(NOT kind IN_LIST KINDS)
     message(FATAL_ERROR "a kind of suites that the control does not ask: ${kind}")
@@ -78,6 +87,8 @@ function(suites_of kind)
     set(list ${code})
   elseif(kind STREQUAL "NETX")
     set(list ${netx})
+  elseif(kind STREQUAL "WEB")
+    set(list ${web})
   elseif(kind STREQUAL "WASM")
     set(list ${wasm})
   elseif(kind STREQUAL "SERVED")
@@ -289,7 +300,9 @@ function(plant file right wrong)
   string(SUBSTRING "${text}" 0 ${first} head)
   string(SUBSTRING "${text}" ${rest} -1 tail)
   file(WRITE "${work}/src/${file}" "${head}${wrong}${tail}")
-  if(file MATCHES "^tooling/erydan/(wasm|command)|backend/wasm")
+  if(file MATCHES "^compiler/(std/serve[.]ery|frontend/serve[.]c|backend/c/netx_tls[.]c)$")
+    set(kind WEB)
+  elseif(file MATCHES "^tooling/erydan/(wasm|command)|backend/wasm")
     set(kind WASM)
   elseif(file MATCHES "backend/(check|native)|driver/(posix|main)|^tooling/erydan/(elf_|x64_|macho_|plan)")
     set(kind CODE)

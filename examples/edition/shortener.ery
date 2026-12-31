@@ -1,0 +1,120 @@
+# A link shortener. Every link is a file of the working directory that is made
+# once and never changed, so links stay when the server ends, and two workers
+# cannot give one code to two links: the system makes a name only once.
+#
+#   ery run shortener.ery --allow-net --allow-files
+#   curl -d '{"url":"https://"}' 127.0.0.1:8080/links
+#   curl -i 127.0.0.1:8080/1
+#
+# with the link to keep after the two strokes.
+use web
+use fs
+use text
+
+const LONGEST = 500
+const PAGE = 10
+
+struct New
+    ok: Bool
+    url: Text
+end
+
+def path_of(code: UInt)
+    "link-{code}"
+end
+
+def is_there(code: UInt)
+    none = own(Byte, 0)
+    fs.read_file(path_of(code), none).status != fs.Status.Missing
+end
+
+# How many links there are. Codes have no gaps, so about 2 * log2(n) looks do.
+def count()
+    high = 1
+    while is_there(high)
+        high = high * 2
+    end
+    low = high / 2
+    while low + 1 < high
+        middle = (low + high) / 2
+        if is_there(middle)
+            low = middle
+        else
+            high = middle
+        end
+    end
+    low
+end
+
+# What can stand in a header and in JSON as it is.
+def is_link(url: Text)
+    if url.len > LONGEST or not (url.starts_with("http://") or url.starts_with("https://"))
+        return false
+    end
+    for c in url.bytes()
+        if c <= ' ' or c >= 127 or c == '"' or c == '\\'
+            return false
+        end
+    end
+    true
+end
+
+def create(req)
+    new = req.json(New)
+    if not new.ok or not is_link(new.url)
+        return web.error(422, "url must be a link of at most 500 bytes")
+    end
+    code = count() + 1
+    made = fs.create_file(path_of(code), new.url)
+    while made.status == fs.Status.Exists
+        code = code + 1
+        made = fs.create_file(path_of(code), new.url)
+    end
+    if made.status != fs.Status.Ok
+        return web.error(500, "the link was not kept")
+    end
+    web.json(201, code: code, url: new.url)
+end
+
+def follow(req)
+    code = text.parse_u64(req.param("code"))
+    if code.status != text.Status.Ok
+        return web.error(404, "no such link")
+    end
+    url = own(Byte, LONGEST)
+    got = fs.read_file(path_of(code.value), url)
+    if got.status != fs.Status.Ok
+        return web.error(404, "no such link")
+    end
+    web.redirect(Text(url[..got.count]))
+end
+
+# At most PAGE links, one on each line, from the newest or from ?from=CODE down.
+def list(req)
+    code = text.parse_u64(req.query("from"))
+    from = count()
+    if code.status == text.Status.Ok and code.value < from
+        from = code.value
+    end
+    lines = ""
+    url = own(Byte, LONGEST)
+    for k in 0..PAGE
+        if k < from
+            got = fs.read_file(path_of(from - k), url)
+            if got.status == fs.Status.Ok
+                lines = "{lines}{from - k} {Text(url[..got.count])}\n"
+            end
+        end
+    end
+    web.text(lines)
+end
+
+def main()
+    app = web.server()
+    app.workers(2)
+    app.connections(256)
+    app.get("/links", list)
+    app.post("/links", create)
+    app.get("/:code", follow)
+    app.listen(8080)
+end

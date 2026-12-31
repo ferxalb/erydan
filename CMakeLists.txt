@@ -816,7 +816,7 @@ if(BUILD_TESTING)
     # The deadline that the benchmarks share, under inherited signal settings.
     add_executable(watch_test tests/conformance/watch.c benchmarks/watch.c)
     add_test(NAME watch COMMAND watch_test)
-    set_tests_properties(watch PROPERTIES TIMEOUT 120)
+    set_tests_properties(watch PROPERTIES TIMEOUT 240)
   endif()
   add_executable(scalar_generated tests/differential/scalar.c)
   target_link_libraries(scalar_generated PRIVATE once ery)

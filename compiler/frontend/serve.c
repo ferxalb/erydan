@@ -305,12 +305,13 @@ static bool routed(Parser *p, const Loop *l, const Route *r,
     return false;
   p->ir->blocks[head].to = p->block;
   if (r->stream) {
-    Value sargs[3], req, strm, dargs[4];
+    Value sargs[3], margs[3], req, strm, dargs[4];
     if (!lent_ro(p, l, 2, sargs))
       return false;
     sargs[2] = *path_;
     if (!library_call(p, USE_SERVE, "stream_request", sargs, 3, l->at, &req) ||
-        !library_call(p, USE_SERVE, "stream_make", sargs, 2, l->at, &strm))
+        !lent(p, l, 3, margs) ||
+        !library_call(p, USE_SERVE, "stream_make", margs, 3, l->at, &strm))
       return false;
     Inst ci = {.op = CALL, .at = l->at, .n = 2, .arg = {req.reg, strm.reg}};
     Value hargs[2] = {req, strm};

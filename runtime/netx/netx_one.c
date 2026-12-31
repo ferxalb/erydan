@@ -24,6 +24,8 @@ NetAnswer nx_wait_one(const NxSock *s, uint64_t deadline) {
     const uint64_t at = nx_now();
     if (at >= deadline)
       return (NetAnswer){NET_EXPIRED, 0};
+    if (s->tls_more && (s->watch & 1))
+      return (NetAnswer){NET_OK, 0};
     const uint64_t left = (deadline - at - 1) / 1000000 + 1;
     struct pollfd pf[2] = {
         {s->fd,

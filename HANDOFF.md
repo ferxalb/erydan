@@ -36,6 +36,83 @@ Left to do:
 - tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 
+## Servers of `use web`
+
+Found by reading the code of the server and by programs that use it, each with a reproducer that fails before:
+
+| Defect | Test |
+| --- | --- |
+| **A body longer than the buffer for a route that is not there, or that a guard refuses, ended the server with E401.** Anybody who can reach a server can do this. It was tried on v0.0.1 too, which ends | `serve_burst` |
+| the same body in chunks was read as the next request | `serve_burst` |
+| a request behind the body of a streaming one was lost, with the connection left open | `serve_burst` |
+| a full server used a whole processor while another client waited | `serve_burst` |
+| clients were cut off after a handler that took longer than the timeout | `serve_burst` |
+| the mistake of one client with TLS could close the connection of another, by the queue of errors of OpenSSL | `serve_tls` |
+| bytes that TLS had already taken from the system waited until the timeout | `serve_tls` |
+| on Linux a wait said that a socket at its limit was writable, and the write said `Again`, without end: `netx_engines` failed by it on `Ubuntu 24 x86_64` | `netx`, `netx_engines` |
+| `bytes[i]` of a variable named `bytes` was read as a literal | `edition` |
+
+The defects 798 to 807 of tests/defects_netx.cmake break the rules for the server, TLS and the limit. Planted on `Ubuntu 24 x86_64`, each was noticed, one of them only after `serve_burst` was made stricter, and so was **763**, the one that run 52900508422 did not notice ([below](#the-checks-of-the-change-before-8)).
+
+| Check of this change | Host | Result |
+| --- | --- | --- |
+| every suite, ASan and UBSan, as in ci.yml | `Ubuntu 24 x86_64` | 136 of 137 passed. `infer` failed, since the new load generator was among the Classic examples. It was moved, and `infer`, `edition`, `format`, `serve_burst` and `shortener` passed again |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 94 suites passed |
+
+What `tooling/affected.cmake` names has to pass on the last commit before a merge, and the pull request names the run.
+
+### Runs of the checks by change (#9)
+
+| Run of exhaustive.yml | Commit | Result |
+| --- | --- | --- |
+| 52958691240 | ed780c6 | **failed** on macOS: `serve_tls` on arm64 and x86_64, `watch` on x86_64 |
+| 52963827606 | 0bc7e73 | passed: 134 suites on `macOS 26 arm64`, 135 on `macOS 26 x86_64`, 26 planted defects, campaigns, mutation |
+| 52975454321, first attempt | 5d9437a | **failed** on `macOS 26 x86_64`: 129 of 135 suites, [see below](#open-time-limits-on-macos-26-x86_64). The rest passed: 134 suites on `macOS 26 arm64`, 30 planted defects, campaigns, mutation |
+
+The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_64`, passed on 0bc7e73 and 5d9437a. The one new run of the job that failed, the second attempt of 52975454321, had not ended when this was written. The later commits change this file alone.
+
+What failed and is corrected:
+
+* **`serve_tls`, a limit of the test.** TLS of macOS waited for the rest of what a client without TLS had sent, and the idle connection of the test was over by then. The test ends its side now. A client that stops in the middle of a record shows the same on Linux.
+* **`watch`, a limit of the test.** Its first case starts 150 processes, which took nearly all of the 20 s for a case. The limit is 50 s, and a wake that is lost still fails.
+* **Three defects that 0bc7e73 had and v0.0.1 has not**, found by the review of the pull request while every check was green. `serve_burst` has them since 5d9437a, and the planted defects 808 to 811 stand for them. A body that was there whole could take the last memory of a server with large limits (E405). A response that could not be sent in time was followed by another one on the same connection. A connection whose responses had waited used a processor while it was idle.
+
+### Open: time limits on `macOS 26 x86_64`
+
+**Not corrected.** Six suites of `sanitizers macos-26-intel` ran out of time on 5d9437a. None gave a wrong result. That commit changed the server of `use web`, its test and the planted defects, which none of the six uses. They passed with little to spare on 0bc7e73, and many suites that passed took 15 to 85 % longer in the second run, so the time that this runner takes varies by more than the limits allow. This change moved the job to that runner, so the limits are its to correct.
+
+| Suite | On 0bc7e73 | On 5d9437a | Limit, and where it is |
+| --- | ---: | --- | --- |
+| `memory_native` | 155 s | out of time | 170 s, `TIMEOUT` in CMakeLists.txt |
+| `native` | 150 s | out of time | 170 s, the same |
+| `typed_native` | 149 s | out of time | 170 s, the same |
+| `compose_random` | 144 s | out of time | 170 s, the same |
+| `typed_random` | 144 s | its generator, of 10,000 programs, was ended | 120 s, `execute_process` in tests/differential/typed.cmake |
+| `driver` | 11 s | `ok: refused after 1.31 s`, line 154 | 1 s for a tool, `TOOL_DEADLINE_MS=1000` in CMakeLists.txt |
+
+`watch` took 155 s of its 240 s and `edition_web` 150 s of its 170 s in the same run, so they are next.
+
+To correct it:
+
+1. Give the limits room for a host that is half as slow again, or split the four suites as `scalar_native` and `runtime` are. Keep the number of programs and every check. An end by a limit has to stay a failure.
+2. `driver` needs care. Its stand-in compiler `hang` has a child that writes `survived` after 2 s, and other cases pause for 3 s, so those have to stay longer than the limit of a tool, or the test no longer shows that the driver ends what it started.
+3. Run the `local` gates, then `gh workflow run exhaustive.yml --ref BRANCH`. A job that failed gets one new run, and a second end by time is a defect of the limits and not chance.
+
+A pass of the second attempt would make 5d9437a green and would not make the limits right.
+
+### Left to do in the server
+
+- **`Expect: 100-continue` is not answered.** A client that waits for it sends its body after its own time, 1 s in many.
+- **After a streaming handler that took long, its connection may stay idle for longer than the timeout**, by the time of the handler.
+- **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
+- **tests/harness.cmake takes `serve_tls` for granted** where /usr/bin has `openssl` and `curl`. CMakeLists.txt makes that suite on Linux only if it finds the development files of OpenSSL too, so without them tests/defects.cmake ends before it plants anything.
+- **A redirect has no reason phrase**, `HTTP/1.1 303 `, which is allowed.
+- **HTTPS on Linux needs the C backend** and OpenSSL. Native code there has no TLS.
+
+### Runners of macOS
+
+All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. Of these jobs only exhaustive.yml has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS. The driver has no deployment target of its own and takes that of its runner: `erydan` of v0.0.1 has macOS 15 as its least system in both archives, `libery_netx.a` macOS 13, which tooling/sources.txt states, as driver/posix.c does for programs. The next one is expected to have macOS 26, which was not read from a file.
+
 ## Waits for one socket
 
 `recv_until` and the others like it asked the queue of all sockets for one of them. So they never expired while another socket stayed ready, used a whole processor meanwhile, ended when another socket was cancelled, and took SIGTERM away from the program, which went on running. Both runtimes did the same, and on macOS nothing remembered a signal once its event was taken.
@@ -62,7 +139,7 @@ tests/defects_netx.cmake plants a defect in each runtime. Planted by hand, `netx
 | `netx_engines` again, Release, 9 s | `macOS 26 x86_64` | passed |
 | 22 suites of the native backend, the witness, Mach-O and `format`, Release, before the runtimes changed. Of these `format` ran again | `macOS 26 x86_64` | passed |
 
-Not run on it: the rest of the `local` profile, sanitizers, anything on Linux or arm64, and what `tooling/affected.cmake` names. No Linux host was at hand. There, `netx_engines` (with `elf_netx_test`), `netx_linux`, `netx_servers`, `stream_web`, `serve`, `serve_c`, `serve_conc` and `serve_conc_c` come first, and planted defect 763. The code for Linux, netx_one.c in the archive without a C library among it, has not even been compiled. All of it has to pass on the last commit before a merge.
+Not run on it: the rest of the `local` profile, sanitizers, anything on Linux or arm64, and what `tooling/affected.cmake` names. No Linux host was at hand. There, `netx_engines` (with `elf_netx_test`), `netx_linux`, `netx_servers`, `stream_web`, `serve`, `serve_c`, `serve_conc` and `serve_conc_c` come first, and planted defect 763. The code for Linux, netx_one.c in the archive without a C library among it, has not even been compiled. All of it has to pass on the last commit before a merge. It has since, in the runs of [#9](#runs-of-the-checks-by-change-9).
 
 Left to do:
 
@@ -75,7 +152,7 @@ Run 52900508422 on d0b3e03, whose files are those of 1572218, ended after the me
 
 `overfull` in that file now does. It makes the writable segment have as much in the file as in memory, which passes, and then one byte more, which is refused. Only that number differs, so no other rule can be the one that refuses. The witness was not changed.
 
-This was tried on `macOS 26 x86_64` with the witness of that host and a file for `x86_64-linux` laid out by hand, with the sections and segments that the test asks for and empty functions in place of the runtime. The test before and the test now pass with the rule. Without it the test before still passes, which is the failure of that run, and the test now fails at the byte count of that segment. **The file that the linker of Linux makes has not been given to it**, and defect 763 has not been planted by its harness since.
+This was tried on `macOS 26 x86_64` with the witness of that host and a file for `x86_64-linux` laid out by hand, with the sections and segments that the test asks for and empty functions in place of the runtime. The test before and the test now pass with the rule. Without it the test before still passes, which is the failure of that run, and the test now fails at the byte count of that segment. **The file that the linker of Linux makes has not been given to it** by hand. Its suite and defect 763 have run on `Ubuntu 24 x86_64` since, and the defect is noticed.
 
 **The native backend for x86_64 is not Stage 2 of [ADR 035](docs/adr/035-build-engine.md).** That stage is an Erydan that builds Erydan with no C to compile, and it is not reached: the frontend, the validator, most of the native backend, the witness, the driver and the runtime of `std::netx` are C.
 

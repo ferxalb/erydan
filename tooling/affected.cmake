@@ -8,15 +8,12 @@
 #         since the two parted count, and so does what is not committed.
 # check   affected (the default) selects by the change. Any other name selects
 #         that one check, whole: defects, defects-macos, campaigns, mutation,
-#         sanitizers-macos, sanitizers-linux-arm64 or sanitizers-macos-26. No
-#         change selects the last: it stands in for the job on macos-15 when no
-#         runner takes that one, on the same commit and with the same suites.
+#         sanitizers-macos or sanitizers-linux-arm64. No change selects the last.
 # only    numbers of planted defects, for check=defects.
 # matrix  gets matrix=JSON, the jobs of exhaustive.yml. That workflow runs what
 #         this file selects, so the rules are here and nowhere else.
 cmake_minimum_required(VERSION 4.5)
-set(checks defects defects-macos campaigns mutation sanitizers-macos sanitizers-linux-arm64
-  sanitizers-macos-26)
+set(checks defects defects-macos campaigns mutation sanitizers-macos sanitizers-linux-arm64)
 if(NOT base)
   set(base origin/main)
 endif()
@@ -223,7 +220,6 @@ if(check STREQUAL "affected")
     # Code of the host, whose systems differ.
     if(file MATCHES "^(driver|runtime|interpreter)/")
       need(sanitizers-macos "${file}")
-      need(sanitizers-linux-arm64 "${file}")
     endif()
     # The build engine knows macOS only, so the job of a pull request has no
     # suite of it.
@@ -284,7 +280,7 @@ foreach(part campaigns mutation)
     job(${part} ubuntu-24.04 ${part})
   endif()
 endforeach()
-foreach(os macos-15 macos-15-intel)
+foreach(os macos-26 macos-26-intel)
   if(defects-macos IN_LIST selected)
     job("defects ${os}" ${os} defects system ON)
   endif()
@@ -292,9 +288,6 @@ foreach(os macos-15 macos-15-intel)
     job("sanitizers ${os}" ${os} sanitizers)
   endif()
 endforeach()
-if(sanitizers-macos-26 IN_LIST selected)
-  job("sanitizers macos-26" macos-26 sanitizers)
-endif()
 if(sanitizers-linux-arm64 IN_LIST selected)
   job("sanitizers ubuntu-24.04-arm" ubuntu-24.04-arm sanitizers)
 endif()

@@ -51,6 +51,7 @@ if(TARGET ery_netx_linux AND TARGET serve_test)
     ${PROJECT_SOURCE_DIR}/examples/edition/api.ery c)
   add_test(NAME serve_conc_c COMMAND serve_conc_test $<TARGET_FILE:erydan>
     ${PROJECT_SOURCE_DIR}/examples/edition/concurrent_api.ery c)
-  set_tests_properties(serve_c serve_conc_c PROPERTIES TIMEOUT 120
+  add_test(NAME serve_burst_c COMMAND serve_burst_test $<TARGET_FILE:erydan> c)
+  set_tests_properties(serve_c serve_conc_c serve_burst_c PROPERTIES TIMEOUT 120
     RESOURCE_LOCK running_program)
 endif()

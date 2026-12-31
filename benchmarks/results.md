@@ -1,5 +1,32 @@
 # Recorded results
 
+## Servers of the edition on Linux
+
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. The client, two threads with keep-alive, is on the same machine and takes a part of it. `GET /health` of a server of `use web` whose handler answers a constant. Before is d0b3e03. The order alternates, each number is the median of three rounds of 2 s in requests/s, and in brackets are the lowest and the highest. A short local run; it qualifies no release and says nothing of macOS or arm64.
+
+| Load | Before | Now |
+| --- | ---: | ---: |
+| HTTP, native code, 1 worker, 32 connections | 151,679 (111,701 to 168,068) | 161,432 (158,854 to 171,393) |
+| HTTP, native code, 2 workers, 64 connections | 432,854 (403,458 to 477,592) | 390,233 (345,343 to 438,040) |
+| HTTPS, C backend, 1 worker, 32 connections | 112,486 (97,568 to 119,869) | 121,646 (121,202 to 123,293) |
+| HTTPS, C backend, 2 workers, 64 connections | 271,703 (269,242 to 289,949) | 281,618 (281,147 to 318,115) |
+| the same with 16 requests together, HTTP | 467,531 (434,239 to 509,425) | 867,611 (782,521 to 1,207,444) |
+| the same with 16 requests together, HTTPS | 477,950 (444,608 to 500,347) | 1,366,735 (1,231,083 to 1,663,442) |
+
+Only the last two rows and those of HTTPS with one worker differ by more than their rounds do. For HTTP with two workers 18 more rounds of each gave medians of 426,542 before and 400,910 now, and 9 rounds of a copy of the new file 373,828, so two equal files differ there by as much as the two versions. With one worker, 12 rounds of each, a request took 6.19 µs of processor before and 6.32 µs now, 1.54 and 1.47 µs of them outside the kernel. Each request is one read and one write in both, and the server now asks for the time less often. About three quarters of the processor time of a server is the kernel's.
+
+[examples/edition/shortener.ery](../examples/edition/shortener.ery) with its two workers, 64 connections, three rounds of 3 s, and one for new links. Every link is a file, a list reads ten of them after it has looked for the newest, and a new link is a file made. The directory was in the page cache and nothing was forced to the disk.
+
+| | HTTP, native code | HTTPS, C backend |
+| --- | ---: | ---: |
+| redirects/s | 260,817 (250,040 to 277,203) | 221,445 (216,804 to 242,062) |
+| p99 of redirects | 654 µs | 694 µs |
+| lists of ten links/s | 54,000 (52,919 to 60,682) | 44,534 (41,896 to 45,250) |
+| p99 of lists | 2.43 ms | 3.44 ms |
+| new links/s | 26,643 | 26,953 |
+| peak memory of a worker | 304 KiB | 10,204 KiB |
+| size of the program | 201,384 bytes | 114,136 bytes, and the libraries of the host |
+
 ## `std::netx` in native code on Linux (0.0.1)
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. `bench_http 7 2 CONNECTIONS RATE` with [netx_server.ery](netx_server.ery) four times: native code, the C backend at `-O2`, and twice the same file of the C backend of 7fd6478, the revision before, which had no native code for it. The two copies show what this host cannot tell apart. The order alternates, each number is the median of 7 rounds of 2 s, and every byte of every answer was compared. A short local run; it qualifies no release and says nothing of macOS or arm64.

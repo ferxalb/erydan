@@ -162,7 +162,7 @@ build/erydan build examples/portable/service.ery --host --library --out libservi
 
 | Directory | Programs |
 | --- | --- |
-| [`examples/edition/`](examples/edition/) | the 2026 edition: a tour, a JSON API, functions for WebAssembly |
+| [`examples/edition/`](examples/edition/) | the 2026 edition: a tour, a JSON API, a link shortener, a load generator, functions for WebAssembly |
 | [`examples/`](examples/) | Fibonacci, primes and other first programs |
 | [`examples/memory/`](examples/memory/), [`resources/`](examples/resources/), [`composition/`](examples/composition/) | sorting, a sieve, merge sort, structs that own buffers |
 | [`examples/types/`](examples/types/), [`modules/`](examples/modules/) | CRC-32, header decoding, records, a program in several files |

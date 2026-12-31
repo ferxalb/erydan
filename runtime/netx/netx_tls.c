@@ -391,6 +391,13 @@ NetAnswer nx_tls_send(NxSock *s, const unsigned char *p, size_t n) {
     return (NetAnswer){NET_CLOSED, 0};
   return (NetAnswer){NET_FAILED, 0};
 }
+int nx_tls_more(const NxSock *s) {
+  size_t held = 0;
+  return s->ssl && s->tls_done &&
+         SSLGetBufferedReadSize((SSLContextRef)s->ssl, &held) ==
+             errSecSuccess &&
+         held > 0;
+}
 void nx_tls_shutdown(NxSock *s) {
   if (s->ssl)
     SSLClose((SSLContextRef)s->ssl);
@@ -431,6 +438,7 @@ static SSL_CTX *nx_ensure_cli(void) {
       SSL_CTX_set_min_proto_version(nx_cli_ctx, TLS1_2_VERSION);
       SSL_CTX_set_default_verify_paths(nx_cli_ctx);
       SSL_CTX_set_verify(nx_cli_ctx, SSL_VERIFY_PEER, NULL);
+      SSL_CTX_set_read_ahead(nx_cli_ctx, 1);
     }
   }
   return nx_cli_ctx;
@@ -506,6 +514,9 @@ NetAnswer nx_tls_cfg(void *ctx, uint64_t mode, const unsigned char *data,
         SSL_CTX_add_extra_chain_cert(c, X509_dup(sk_X509_value(ca, i)));
       sk_X509_pop_free(ca, X509_free);
     }
+    /* A record in one read, and not its head first. nx_tls_more tells of the
+       bytes that come with it. */
+    SSL_CTX_set_read_ahead(c, 1);
     if (nx_srv_ctx)
       SSL_CTX_free(nx_srv_ctx);
     nx_srv_ctx = c;
@@ -541,6 +552,9 @@ NetAnswer nx_tls_handshake(NxSock *s) {
   SSL *ssl = (SSL *)s->ssl;
   if (!ssl || s->tls_done)
     return (NetAnswer){NET_OK, 0};
+  /* The errors are one list for all connections, and SSL_get_error takes what
+     another one left there for its own. */
+  ERR_clear_error();
   int r = s->tls_server ? SSL_accept(ssl) : SSL_connect(ssl);
   if (r == 1) {
     s->tls_done = 1;
@@ -565,6 +579,7 @@ NetAnswer nx_tls_recv(NxSock *s, unsigned char *p, size_t n) {
     if (h.outcome != NET_OK)
       return h;
   }
+  ERR_clear_error();
   int r = SSL_read(ssl, p, (int)(n > INT_MAX ? INT_MAX : n));
   if (r > 0) {
     s->tls_dir = 0;
@@ -590,6 +605,7 @@ NetAnswer nx_tls_send(NxSock *s, const unsigned char *p, size_t n) {
     if (h.outcome != NET_OK)
       return h;
   }
+  ERR_clear_error();
   int r = SSL_write(ssl, p, (int)(n > INT_MAX ? INT_MAX : n));
   if (r > 0) {
     s->tls_dir = 0;
@@ -610,7 +626,11 @@ NetAnswer nx_tls_send(NxSock *s, const unsigned char *p, size_t n) {
   s->tls_blocked = 0;
   return (NetAnswer){NET_CLOSED, 0};
 }
+int nx_tls_more(const NxSock *s) {
+  return s->ssl && s->tls_done && SSL_has_pending((const SSL *)s->ssl);
+}
 void nx_tls_shutdown(NxSock *s) {
+  ERR_clear_error();
   if (s->ssl)
     SSL_shutdown((SSL *)s->ssl);
 }
@@ -646,6 +666,10 @@ NetAnswer nx_tls_recv(NxSock *s, unsigned char *p, size_t n) {
 NetAnswer nx_tls_send(NxSock *s, const unsigned char *p, size_t n) {
   (void)s, (void)p, (void)n;
   return (NetAnswer){NET_FAILED, 0};
+}
+int nx_tls_more(const NxSock *s) {
+  (void)s;
+  return 0;
 }
 void nx_tls_shutdown(NxSock *s) { (void)s; }
 void nx_tls_close(NxSock *s) { (void)s; }

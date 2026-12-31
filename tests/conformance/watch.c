@@ -23,7 +23,9 @@
       _exit(1);                                                                \
     }                                                                          \
   } while (0)
-enum { SOON = 200, LONG = 60000, WAKES = 10000, CASE_LIMIT = 20 };
+enum { SOON = 200, LONG = 60000, WAKES = 10000, CASE_LIMIT = 50 };
+/* A case is ended after CASE_LIMIT seconds. The 150 processes of the first take a
+   slow host with sanitizers over 20. A wake that is lost is over WAKES. */
 static const char *state, *scene;
 static double now(void) {
   struct timespec t;

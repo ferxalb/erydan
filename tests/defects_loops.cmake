@@ -25,6 +25,9 @@ plant(${f} "? at != source && (i->arg[0] == array ||" "? at != source && (i->arg
 plant(${f} "*add += reg > c->store ? c->step : 0;" "")
 plant(${f} "if (c->store != b->end)
       return false;" "")
+plant(${f} "w->lasting[k].past == (int64_t)past)
+      return;" "w->lasting[k].past == (int64_t)past && !w)
+      return;")
 set(f compiler/backend/check/lasting.c)
 plant(${f} "!where || !x || known_element(w, where, l->type) != x" "!where || !x")
 plant(${f} "!where || !usable(w, l->reg) || w->reg[l->reg]" "!where || !usable(w, l->reg)")
@@ -37,6 +40,11 @@ plant(${f} "e.kind != E_READ || e.where != where ||" "e.kind != E_READ ||")
 plant(${f} "if (!l->first || l->first > l->last || l->last >= c->blocks)" "if (l->last >= c->blocks)")
 
 set(f compiler/backend/native/x64/wide.c)
+plant(${f} "const Inst *i = &t->w->p->ins[reg];
+  if (i->op == CONSTANT)
+    return (Known){.kind = NUMERAL, .n = i->value};" "uint64_t v;
+  if (constant_value(t->w, reg, &v))
+    return (Known){.kind = NUMERAL, .n = v};")
 plant(${f} "if (!same || k->n != 1)" "if (!same)")
 plant(${f} "return b.kind == NUMERAL && b.n < EVERY && to->n < EVERY;" "return b.kind == NUMERAL;")
 plant(${f} "!wanted(w, t->head, name))" "(!wanted(w, t->head, name) && false))")

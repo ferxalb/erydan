@@ -181,6 +181,14 @@ static const Case cases[] = {
      "let mut a=array(10) a[0]=k " LOOP(
          "1", "9") "a[i]=a[i-1]+4 i=i+1 i=i+1} a[7]*10+a[1]",
      by_two},
+    /* One element in two places of a turn, with writes between them. */
+    {1,
+     "let mut a=array(9) let mut b=array(9) let mut c=0 a[3]=k a[4]=5 " LOOP(
+         "2", "7") "c=wrapping_add(wrapping_mul(c,3),a[i+1]) b[i-2]=a[i-1] "
+                   "b[i+2]=a[i+2] a[i+2]=wrapping_mul(b[i+2],a[i+1]) i=i+1} "
+                   "c+a[8]",
+
+     NULL},
     /* The check in a later turn that comes first. */
     {1,
      "let mut a=array(4) a[0]=k " LOOP(
@@ -451,10 +459,74 @@ static void check(const Case *c) {
   free_object(&object);
   release(p);
 }
+static unsigned pick(unsigned n) {
+  static uint64_t state = 1;
+  state = state * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+  return (unsigned)(state >> 40) % n;
+}
+/* Loops of random reads and writes beside each other. No claim may be one that
+   the witness refuses, which would cost the function all that it leaves out. */
+static void loops(unsigned programs) {
+  static const char *const types[] = {"u64", "u8", "i32", "u32"};
+  unsigned with = 0;
+  while (programs--) {
+    const char *type = types[pick(4)];
+    char body[1024];
+    size_t n = (size_t)snprintf(
+        body, sizeof body,
+        "let mut a=array(%s,9) let mut b=array(%s,9) let mut j=0 "
+        "while j<9{a[j]=cast(%s,k*j) b[j]=a[j] j=j+1} "
+        "let mut s=a[0] let mut i=2 while i<7{",
+        type, type, type);
+    const unsigned steps = 2 + pick(4);
+    for (unsigned k = 0; k < steps; k++) {
+      char from[2][16], to[16];
+      for (unsigned m = 0; m < 3; m++) {
+        const char array = pick(3) ? 'a' : 'b', sign = pick(2) ? '+' : '-';
+        snprintf(m < 2 ? from[m] : to, sizeof to, "%c[i%c%u]", array, sign,
+                 pick(3));
+      }
+      switch (pick(3)) {
+      case 0:
+        n += (size_t)snprintf(body + n, sizeof body - n,
+                              "s=wrapping_add(wrapping_mul(s,%s),%s) ", from[0],
+                              from[1]);
+        break;
+      case 1:
+        n += (size_t)snprintf(body + n, sizeof body - n, "%s=%s ", to, from[0]);
+        break;
+      default:
+        n += (size_t)snprintf(body + n, sizeof body - n,
+                              "%s=wrapping_add(%s,%s) ", to, from[0], from[1]);
+      }
+    }
+    snprintf(body + n, sizeof body - n,
+             "i=i+1} j=0 while j<9{s=wrapping_add(wrapping_mul(s,a[j]),b[j]) "
+             "j=j+1} if s>a[1]{return 1} if s==b[2]{return 2} 3");
+    Program *p = build(body, 1);
+    Error e;
+    Object object;
+    Observer o = {.context = p, .claimed = look};
+    REQUIRE(emit_observed(p, find_target("x86_64-linux"), &object, &e, &o));
+    if (o.repeated)
+      fprintf(stderr, "made again: %s\n", o.reason);
+    REQUIRE(!o.repeated);
+    with += kept > 0;
+#if RUNS_NATIVE
+    REQUIRE(run_load(&loaded, &object, NULL, 0));
+    for (uint64_t k = 0; k < 3; k++)
+      same_as(body, k);
+#endif
+    free_object(&object);
+    release(p);
+  }
+  REQUIRE(with > 100);
+}
 int main(void) {
   for (unsigned k = 0; k < sizeof cases / sizeof *cases; k++)
     check(&cases[k]);
   by_hand();
+  loops(2000);
   REQUIRE(tried > 10000 && taken < tried / 50);
   REQUIRE(traps > 2 * ARGUMENT && forged > 100);
   printf("claims refused: %u; of %u changes of the code %u have no effect\n",

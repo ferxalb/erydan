@@ -19,10 +19,10 @@ Left to do:
 | --- | --- | --- |
 | `local` gates, Release | `Ubuntu 24 x86_64` | 97 suites passed |
 | 42 suites of native code, the witness, memory and libraries, ASan and UBSan, before the correction below | `Ubuntu 24 x86_64` | passed |
-| `wide`, `lasting`, `forged`, `facts`, `reciprocal`, `native_code`, `ewc` and the three of `witness` after it, ASan and UBSan | `Ubuntu 24 x86_64` | passed |
-| the 50 planted defects of tests/defects_loops.cmake, each against `lasting`, `wide`, `forged` and `reciprocal`, or `ewc` | `Ubuntu 24 x86_64` | 48 noticed there. The other two, in the generator, stop the build of the parts in Erydan with E505, and `netx_engines` noticed them in tests/defects.cmake |
+| `wide`, `lasting`, `forged`, `facts`, `reciprocal`, `native_code`, `ewc`, `installer`, `update` and the three of `witness` after all corrections, ASan and UBSan | `Ubuntu 24 x86_64` | passed |
+| 50 planted defects of tests/defects_loops.cmake, each against `lasting`, `wide`, `forged` and `reciprocal`, or `ewc` | `Ubuntu 24 x86_64` | 48 noticed there. Two more, for what follows, were noticed there too. The other two, in the generator, stop the build of the parts in Erydan with E505, and `netx_engines` noticed them in tests/defects.cmake |
 
-The first version of wide loops lost a trap: a turn that added to a variable that it did not change, as `let x = d + 1`, was taken without a look at how large that variable is, and generator and witness agreed on it. Both now refuse such a loop, each by its own account, and `wide` has it at the largest value.
+The first version of wide loops lost a trap: a turn that added to a variable that it did not change, as `let x = d + 1`, was taken without a look at how large that variable is, and generator and witness agreed on it. Both now refuse such a loop, each by its own account, and `wide` has it at the largest value. Two claims that the witness refused made whole functions again with every check: a number known before the loop that is no CONSTANT, and one element in two registers. Neither is claimed any more, and `wide` and `lasting` require that no function is made again.
 
 Not run: anything on macOS, and the jobs that `tooling/affected.cmake` names, which are planted defects, campaigns and sanitizers on macOS. They have to pass on the last commit before a merge.
 

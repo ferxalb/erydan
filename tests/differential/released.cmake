@@ -79,6 +79,12 @@ foreach(seed 7 8)
   expect(0 public)
   file(APPEND ${work}/release.pub "untrusted comment: minisign public key\n${out}")
 endforeach()
+# One file in each directory of examples that a real release has.
+file(READ ${root}/cmake/install.cmake install_list)
+string(REGEX MATCHALL "examples/[a-z]+" example_dirs "${install_list}")
+if(example_dirs STREQUAL "")
+  message(FATAL_ERROR "cmake/install.cmake names no examples")
+endif()
 function(package version compiler)
   file(MAKE_DIRECTORY ${work}/build-${version})
   file(WRITE ${work}/build-${version}/notes.md "of ${version}\n")
@@ -87,6 +93,10 @@ function(package version compiler)
 file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/bin\" TYPE PROGRAM RENAME erydan FILES \"${compiler}\")
 file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/share/erydan\" TYPE FILE
   FILES \"${work}/build-${version}/notes.md\" \"${work}/build-${version}/only-${version}.md\")
+foreach(example ${example_dirs})
+  file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/share/erydan/\${example}\" TYPE FILE
+    FILES \"${work}/build-${version}/notes.md\")
+endforeach()
 ")
   set(to ${server}/download/v${version})
   run(${CMAKE_COMMAND} -Dbuild=${work}/build-${version} -Dout=${to} -Dtarget=${target}

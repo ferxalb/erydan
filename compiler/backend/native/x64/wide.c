@@ -102,9 +102,11 @@ static bool unsigned_number(unsigned type) {
   return type == BOOL || (is_integer(type) && !is_signed(type));
 }
 static Known known_as(const Trial *t, unsigned reg) {
-  uint64_t v;
-  if (constant_value(t->w, reg, &v))
-    return (Known){.kind = NUMERAL, .n = v};
+  /* What else is a number, as the length of an array of the frame, the witness
+     does not take for one here. */
+  const Inst *i = &t->w->p->ins[reg];
+  if (i->op == CONSTANT)
+    return (Known){.kind = NUMERAL, .n = i->value};
   return reg >= t->first && reg < t->end ? t->made[reg - t->first]
                                          : (Known){.kind = NOTHING};
 }

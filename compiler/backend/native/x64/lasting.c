@@ -121,6 +121,14 @@ static void keep(Work *w, const Registers *r, const Loop *loop,
       start + past >= w->extent[array - w->f->first] ||
       (past > INT32_MAX && past < UINT64_MAX - INT32_MAX))
     return;
+  /* The witness gives an element one name, so it lies in one register. A second
+     read of it stays one. */
+  const uint32_t base = value_of(w, array),
+                 index = w->slot_base[c.slot - w->f->slot];
+  for (uint32_t k = 0; k < w->nlasting; k++)
+    if (w->lasting[k].first == loop->first && w->lasting[k].base == base &&
+        w->lasting[k].index == index && w->lasting[k].past == (int64_t)past)
+      return;
   const unsigned source = source_for(w, b, &c, reader, past);
   if (source == reader || !quiet(w, &block[loop->first], array, source) ||
       !quiet(w, b, array, source))
@@ -133,8 +141,8 @@ static void keep(Work *w, const Registers *r, const Loop *loop,
                             .last = loop->last,
                             .before = loop->before,
                             .reg = reg,
-                            .base = value_of(w, array),
-                            .index = w->slot_base[c.slot - w->f->slot],
+                            .base = base,
+                            .index = index,
                             .past = (int64_t)past,
                             .type = (unsigned char)i->type};
   w->turning[n] = (Turning){reader, source, (uint32_t)(start + past)};

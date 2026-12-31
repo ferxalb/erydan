@@ -403,6 +403,45 @@ static Program *small(const char *body) {
   REQUIRE(p);
   return p;
 }
+static bool told_wide;
+static void wide_or_not(void *context, unsigned function, Claim *made) {
+  (void)context;
+  if (function == 1)
+    told_wide = made->nwidened;
+}
+/* Numbers from before the loop. Only a constant itself is one for the witness,
+   and whatever else is one keeps the loop as it is and costs nothing more: the
+   function is not made again. */
+static void before(void) {
+  static const struct {
+    bool wide;
+    const char *is;
+  } number[] = {{true, "4"},
+               {false, "len(t)"},
+               {false, "four()"},
+               {false, "sizeof(u32)"},
+               {false, "alignof(u32)"}};
+  for (unsigned k = 0; k < sizeof number / sizeof *number; k++) {
+    static char text[1024];
+    snprintf(text, sizeof text,
+             "fn four()->u64{4}fn go(a:mut u8[])->u64{let t=array(u8,4) let k=%s let mut s=0 "
+             "let mut i=0 while i<len(a){if a[i]==10u8{s=s+k} i=i+1} "
+             "s+cast(u64,t[0])}"
+             "fn main()->u64{let mut a=[10u8,1u8,10u8] go(a[..])}",
+             number[k].is);
+    source = text;
+    Error e;
+    uint64_t value;
+    Object object;
+    Program *p = compile((const unsigned char *)text, strlen(text), &e);
+    REQUIRE(p && evaluate(p, &value, &e) && value == 8);
+    Observer o = {.claimed = wide_or_not};
+    REQUIRE(emit_observed(p, find_target("x86_64-linux"), &object, &e, &o));
+    REQUIRE(!o.repeated && told_wide == number[k].wide);
+    free_object(&object);
+    release(p);
+  }
+}
 static uint32_t end_of(const Claim *made) {
   uint32_t end = made->widened->at;
   while (made->code[end] != 0x0f || made->code[end + 1] != 0x85)
@@ -577,6 +616,7 @@ int main(void) {
   alter(true);
   alter(false);
   grafts();
+  before();
   REQUIRE(agreed == 2 && differed > 8);
   REQUIRE(traps > 100 && tried > 10000 && kept < tried / 50);
   printf("%u changes of the code, %u of them of no effect; %u traps\n", tried,

@@ -1,8 +1,9 @@
 # Programs whose structs own buffers, natively at both supported levels: the
 # examples, traps with owners held in every way, loans of neighbouring ranges,
 # the order of release and generated programs. Inputs: those of resource.cmake
-# and part: `random` for the first half of 10,000 generated programs, some of them
-# natively, `random_1` for the second half, and otherwise for the rest.
+# and part: `random` for the first half of 10,000 generated programs with 12
+# native cases, `random_1` for the second half with 12 native cases, and
+# otherwise for the rest.
 cmake_minimum_required(VERSION 4.5)
 include("${CMAKE_CURRENT_LIST_DIR}/hooked.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/compose-cases")
@@ -11,11 +12,11 @@ file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
 
 if(part STREQUAL "random")
-  generated(${half} 2500 24)
+  generated_range(0 ${half} 2500 12)
   no_leftovers()
   return()
 elseif(part STREQUAL "random_1")
-  checked(${half} 10000 2500 0)
+  generated_range(${half} 10000 2500 12)
   no_leftovers()
   return()
 endif()

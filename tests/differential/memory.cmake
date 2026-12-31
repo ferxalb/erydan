@@ -1,11 +1,23 @@
 # Memory workloads, traps and generated programs, natively at both supported
 # levels. Inputs: cli, tool (emits C), generator, root, native, cc, strict (GCC or
-# Clang) and sanitize.
+# Clang), sanitize and part: `random` for the first half of 4,000 generated
+# programs with 12 native cases, `random_1` for the second half with 12 native
+# cases, and otherwise for the examples, profile, traps and non-termination.
 cmake_minimum_required(VERSION 4.5)
 include("${CMAKE_CURRENT_LIST_DIR}/hooked.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/memory-cases")
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
+
+if(part STREQUAL "random")
+  generated_range(0 2000 2000 12)
+  no_leftovers()
+  return()
+elseif(part STREQUAL "random_1")
+  generated_range(2000 4000 2000 12)
+  no_leftovers()
+  return()
+endif()
 
 both("${root}/examples/memory/sum.ery" 523814050083101)
 both("${root}/examples/memory/minmax.ery" 3091)
@@ -51,5 +63,4 @@ if(native)
   endif()
 endif()
 
-generated(4000 2000 24)
 no_leftovers()

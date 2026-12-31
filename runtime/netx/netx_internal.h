@@ -8,8 +8,8 @@ typedef struct {
   uint32_t gen, handle, high_water;
   uint64_t unsettled; /* at most this much of what was written may be queued */
   unsigned char active, begun, is_v6, watch, cancelled, is_tls, tls_server,
-      tls_insecure, tls_done, tls_dir, tls_blocked, listen_tls, hw_explicit,
-      stream_bits;
+      tls_insecure, tls_done, tls_dir, tls_blocked, listen_tls, hw_told,
+      stream_bits, tls_more;
   void *ssl;
   char host[256];
 } NxSock;
@@ -53,6 +53,7 @@ int nx_tls_attach(NxSock *s, int is_server, const char *host, int insecure);
 NetAnswer nx_tls_handshake(NxSock *s);
 NetAnswer nx_tls_recv(NxSock *s, unsigned char *p, size_t n);
 NetAnswer nx_tls_send(NxSock *s, const unsigned char *p, size_t n);
+int nx_tls_more(const NxSock *s);
 void nx_tls_shutdown(NxSock *s);
 void nx_tls_close(NxSock *s);
 

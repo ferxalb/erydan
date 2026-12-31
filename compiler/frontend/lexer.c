@@ -686,6 +686,15 @@ bool names_module(const Parser *p) {
          (!id || !p->bind[id - 1].type) &&
          (id ? here(p, id - 1, 1u << ITEM_IMPORT) != NULL : false);
 }
+/* bytes[1, 2], unless a binding has that name: then it is an element or a part
+   of it, as for any other. */
+bool starts_bytes(const Parser *p) {
+  if (!p->modern || p->kind != TK_ID || !word(p, "bytes") ||
+      p->tok.end >= p->length || p->src[p->tok.end] != '[')
+    return false;
+  const unsigned id = interned(p, p->tok.start, p->tok.end - p->tok.start);
+  return !id || !p->bind[id - 1].type;
+}
 /* module::Name, if that is what stands here. Sets *found if so. */
 static bool imported_type(Parser *p, unsigned char *out, bool *found) {
   *found = false;

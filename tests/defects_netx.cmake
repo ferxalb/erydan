@@ -85,3 +85,25 @@ plant(${f} "if(s->cancelled||eryx_stop_flag||eryx_cancel_flag)" "if(s->cancelled
 # A server that takes more bits for a place than a handle has.
 set(f examples/backend/api.ery)
 plant(${f} "{ handle & 4095 }" "{ handle & 0xffff }")
+# The write limit and what the kernel calls writable have to be one measure.
+set(f runtime/netx/netx_core.c)
+plant(${f} "#define NX_UNSENT 0x894BUL" "#define NX_UNSENT 0x5411UL")
+# The server of the edition: a body that nobody reads, whole or in chunks, more
+# responses than fit together, no free place, and a handler that takes long.
+set(f compiler/std/serve.ery)
+plant(${f} "state[22] != 0 || used > have" "state[22] != 0")
+plant(${f} "state[22] != 0 || used > have" "used > have")
+plant(${f} "(flags & 32) != 0 && state[21] == 0" "false")
+plant(${f} "+ 512 > state[4] - had" "+ 512 > state[4]")
+plant(${f} "    if state[at + 3] > 0 {
+        let to =" "    if false {
+        let to =")
+plant(${f} "{ let begun = proceed(state, input, output, place, false) }
+    }
+    pauses(state)" "{ let begun = proceed(state, input, output, place, false) }
+    }")
+plant(${f} "state[at + 5] + passed - 200000000" "state[at + 5]")
+# With TLS: the errors of another connection, and bytes that came with others.
+set(f compiler/backend/c/netx_tls.c)
+plant(${f} "ERR_clear_error();r=SSL_read(" "r=SSL_read(")
+plant(${f} "SSL_has_pending((const SSL *)s->ssl)" "0")

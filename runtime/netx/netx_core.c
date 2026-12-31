@@ -29,10 +29,12 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
+#define NX_UNSENT 0x894BUL /* SIOCOUTQNSD */
 #endif
 
 static NxSock *nx_tab;
 static uint32_t nx_cap, nx_live;
+static uint32_t nx_held; /* how many have tls_more */
 static int nx_ev = -1, nx_sig_armed, nx_cancel_flag;
 static uint64_t nx_conn_deadline;
 static volatile sig_atomic_t nx_stop_flag;
@@ -58,20 +60,32 @@ uint64_t nx_now(void) {
   return (uint64_t)t.tv_sec * UINT64_C(1000000000) + (uint64_t)t.tv_nsec;
 }
 int nx_interrupted(void) { return nx_stop_flag || nx_cancel_flag; }
+/* What the limit of a socket counts: on Linux what has not been sent yet, since
+   the kernel can be told to call a socket writable by the same measure. If the
+   two differed, a wait would end at once and the next write be `Again`, for as
+   long as the other side reads slowly. */
 uint64_t nx_pending_bytes(const NxSock *s) {
   int nw = 0;
 #if defined(__APPLE__) && defined(SO_NWRITE)
   socklen_t l = sizeof nw;
   if (getsockopt(s->fd, SOL_SOCKET, SO_NWRITE, &nw, &l) == 0 && nw > 0)
     return (uint64_t)nw;
-#elif defined(__linux__) && defined(TIOCOUTQ)
-  if (ioctl(s->fd, TIOCOUTQ, &nw) == 0 && nw > 0)
+#elif defined(__linux__)
+  if (ioctl(s->fd, NX_UNSENT, &nw) == 0 && nw > 0)
     return (uint64_t)nw;
 #else
   (void)s;
 #endif
   (void)nw;
   return 0;
+}
+static void nx_tell_limit(NxSock *s) {
+#if defined(__linux__)
+  const int most = (int)s->high_water;
+  if (!s->hw_told)
+    (void)setsockopt(s->fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &most, sizeof most);
+#endif
+  s->hw_told = 1;
 }
 static NetAnswer nx_err(int e, uint64_t dir) {
   NetOutcome o = NET_FAILED;
@@ -224,24 +238,37 @@ static NxSock *nx_get(uint64_t h) {
              ? &nx_tab[slot]
              : NULL;
 }
+/* The system is silent about bytes that TLS has taken from it already, so the
+   next wait tells of them itself. */
+static void nx_hold(NxSock *s, int more) {
+  if (s->tls_more == more)
+    return;
+  s->tls_more = (unsigned char)more;
+  nx_held += more ? 1 : UINT32_MAX;
+}
+static NetAnswer nx_tls_took(NxSock *s, NetAnswer said, int any) {
+  nx_hold(s, said.outcome == NET_OK && any && nx_tls_more(s));
+  return said;
+}
 static void nx_close_slot(NxSock *s) {
   if (!s->active)
     return;
   if (s->watch)
     (void)nx_ev_sync(s, 0);
+  nx_hold(s, 0);
   nx_tls_close(s);
   if (s->fd >= 0)
     close(s->fd);
   s->fd = -1;
   s->active = s->begun = s->watch = s->cancelled = s->is_tls = s->listen_tls =
-      s->hw_explicit = s->stream_bits = 0;
+      s->hw_told = s->stream_bits = 0;
   s->host[0] = 0;
   if (nx_live > 0)
     nx_live--;
 }
 void nx_reset_after_fork(void) {
   nx_tab = NULL;
-  nx_cap = nx_live = 0;
+  nx_cap = nx_live = nx_held = 0;
   nx_ev = -1;
   nx_sig_armed = nx_cancel_flag = 0;
   nx_conn_deadline = 0;
@@ -257,7 +284,7 @@ void nx_cleanup(void *ctx) {
       nx_close_slot(&nx_tab[i]);
   free(nx_tab);
   nx_tab = NULL;
-  nx_cap = nx_live = 0;
+  nx_cap = nx_live = nx_held = 0;
   nx_sig_armed = nx_cancel_flag = 0;
   nx_conn_deadline = 0;
   nx_stop_flag = 0;
@@ -283,7 +310,6 @@ static NxSock *nx_alloc_slot(void) {
       s->fd = -1;
       s->active = 1;
       s->high_water = 65536;
-      s->hw_explicit = 0;
       s->unsettled = 0;
       nx_live++;
       return s;
@@ -592,8 +618,10 @@ NetAnswer nx_recv(void *ctx, uint64_t h, unsigned char *p, size_t n) {
     return (NetAnswer){NET_CLOSED, 0};
   if (!n)
     return (NetAnswer){NET_OK, 0};
-  if (s->is_tls)
-    return nx_tls_recv(s, p, n);
+  if (s->is_tls) {
+    const NetAnswer said = nx_tls_recv(s, p, n);
+    return nx_tls_took(s, said, said.count > 0);
+  }
   ssize_t r;
   do
     r = read(s->fd, p, n);
@@ -616,14 +644,21 @@ NetAnswer nx_send(void *ctx, uint64_t h, const unsigned char *p, size_t n) {
     if (s->is_tls || s->unsettled >= s->high_water ||
         n > s->high_water - s->unsettled)
       s->unsettled = nx_pending_bytes(s);
-    if (s->unsettled >= s->high_water)
+    if (s->unsettled >= s->high_water) {
+      nx_tell_limit(s);
       return (NetAnswer){NET_AGAIN, 2};
+    }
     uint64_t budget = s->high_water - s->unsettled;
     if (n > budget)
       n = (size_t)budget;
   }
-  if (s->is_tls)
-    return nx_tls_send(s, p, n);
+  if (s->is_tls) {
+    const int begins = !s->tls_done;
+    const NetAnswer said = nx_tls_send(s, p, n);
+    if (begins && s->tls_done)
+      nx_hold(s, nx_tls_more(s));
+    return said;
+  }
   ssize_t r;
   do
     r = write(s->fd, p, n);
@@ -631,6 +666,21 @@ NetAnswer nx_send(void *ctx, uint64_t h, const unsigned char *p, size_t n) {
   if (r > 0)
     s->unsettled += (uint64_t)r;
   return r < 0 ? nx_err(errno, 2) : (NetAnswer){NET_OK, (uint64_t)r};
+}
+/* What a wait says when the system told it nothing. */
+static NetAnswer nx_quiet(int r, size_t held, uint64_t left) {
+  if (held)
+    return (NetAnswer){NET_OK, held};
+  if (r < 0)
+    return errno == EINTR ? (NetAnswer){NET_AGAIN, 0} : nx_err(errno, 0);
+  return (NetAnswer){left < 1000000 ? NET_EXPIRED : NET_AGAIN, 0};
+}
+static void nx_told(unsigned char *ev, size_t at, uint32_t h,
+                    unsigned char mask) {
+  const unsigned char is[8] = {
+      (unsigned char)h,         (unsigned char)(h >> 8),
+      (unsigned char)(h >> 16), (unsigned char)(h >> 24), mask};
+  memcpy(ev + at * 8, is, sizeof is);
 }
 NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
   (void)ctx;
@@ -654,17 +704,22 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
   uint64_t at = nx_now(), left = deadline > at ? deadline - at : 0;
   left = left / 1000000 + (left % 1000000 != 0);
   int ms = (int)(left < 1000000 ? left : 1000000);
+  if (max_ev > 128)
+    max_ev = 128;
+  for (uint32_t i = 1; nx_held && i < nx_cap && out_n < max_ev; i++)
+    if (nx_tab[i].tls_more && (nx_tab[i].watch & 1))
+      nx_told(ev, out_n++, nx_tab[i].handle, 1);
+  if (out_n == max_ev)
+    return (NetAnswer){NET_OK, out_n};
+  if (out_n)
+    ms = 0;
 #if defined(__APPLE__)
   struct kevent ke[128];
-  int want = (int)(max_ev < 128 ? max_ev : 128);
+  const int want = (int)(max_ev - out_n);
   struct timespec ts = {ms / 1000, (long)(ms % 1000) * 1000000};
   int r = kevent(nx_ev, NULL, 0, ke, want, &ts);
-  if (r < 0 && errno == EINTR)
-    return (NetAnswer){NET_AGAIN, 0};
-  if (r < 0)
-    return nx_err(errno, 0);
-  if (r == 0)
-    return (NetAnswer){left < 1000000 ? NET_EXPIRED : NET_AGAIN, 0};
+  if (r <= 0)
+    return nx_quiet(r, out_n, left);
   for (int i = 0; i < r; i++) {
     unsigned char mask = 0;
     uint32_t h = 0;
@@ -690,25 +745,15 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
       if (ke[i].flags & (EV_EOF | EV_ERROR))
         mask |= 4;
     }
-    ev[out_n * 8 + 0] = (unsigned char)(h & 0xff);
-    ev[out_n * 8 + 1] = (unsigned char)((h >> 8) & 0xff);
-    ev[out_n * 8 + 2] = (unsigned char)((h >> 16) & 0xff);
-    ev[out_n * 8 + 3] = (unsigned char)((h >> 24) & 0xff);
-    ev[out_n * 8 + 4] = mask;
-    ev[out_n * 8 + 5] = ev[out_n * 8 + 6] = ev[out_n * 8 + 7] = 0;
-    out_n++;
+    nx_told(ev, out_n++, h, mask);
   }
   return (NetAnswer){out_n ? NET_OK : NET_AGAIN, out_n};
 #elif defined(__linux__)
   struct epoll_event ee[128];
-  int want = (int)(max_ev < 128 ? max_ev : 128);
+  const int want = (int)(max_ev - out_n);
   int r = epoll_wait(nx_ev, ee, want, ms);
-  if (r < 0 && errno == EINTR)
-    return (NetAnswer){NET_AGAIN, 0};
-  if (r < 0)
-    return nx_err(errno, 0);
-  if (r == 0)
-    return (NetAnswer){left < 1000000 ? NET_EXPIRED : NET_AGAIN, 0};
+  if (r <= 0)
+    return nx_quiet(r, out_n, left);
   for (int i = 0; i < r; i++) {
     uint32_t h = ee[i].data.u32;
     unsigned char mask = 0;
@@ -735,13 +780,7 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
       if (ee[i].events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP))
         mask |= 4;
     }
-    ev[out_n * 8 + 0] = (unsigned char)(h & 0xff);
-    ev[out_n * 8 + 1] = (unsigned char)((h >> 8) & 0xff);
-    ev[out_n * 8 + 2] = (unsigned char)((h >> 16) & 0xff);
-    ev[out_n * 8 + 3] = (unsigned char)((h >> 24) & 0xff);
-    ev[out_n * 8 + 4] = mask;
-    ev[out_n * 8 + 5] = ev[out_n * 8 + 6] = ev[out_n * 8 + 7] = 0;
-    out_n++;
+    nx_told(ev, out_n++, h, mask);
   }
   return (NetAnswer){NET_OK, out_n};
 #else
@@ -762,12 +801,8 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
       hs[m++] = nx_tab[i].handle;
     }
   int r = poll(pf, m, ms);
-  if (r < 0 && errno == EINTR)
-    return (NetAnswer){NET_AGAIN, 0};
-  if (r < 0)
-    return nx_err(errno, 0);
-  if (r == 0)
-    return (NetAnswer){left < 1000000 ? NET_EXPIRED : NET_AGAIN, 0};
+  if (r <= 0)
+    return nx_quiet(r, out_n, left);
   for (nfds_t i = 0; i < m && out_n < max_ev; i++)
     if (pf[i].revents) {
       unsigned char mask = 0;
@@ -786,38 +821,22 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
         if (pf[i].revents & (POLLERR | POLLHUP | POLLNVAL))
           mask |= 4;
       }
-      ev[out_n * 8 + 0] = (unsigned char)(h & 0xff);
-      ev[out_n * 8 + 1] = (unsigned char)((h >> 8) & 0xff);
-      ev[out_n * 8 + 2] = (unsigned char)((h >> 16) & 0xff);
-      ev[out_n * 8 + 3] = (unsigned char)((h >> 24) & 0xff);
-      ev[out_n * 8 + 4] = mask;
-      ev[out_n * 8 + 5] = ev[out_n * 8 + 6] = ev[out_n * 8 + 7] = 0;
-      out_n++;
+      nx_told(ev, out_n++, h, mask);
     }
   return (NetAnswer){NET_OK, out_n};
 #endif
 }
-NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
-  (void)ctx;
-  NxSock *s;
+/* What is asked of one socket. */
+static NetAnswer nx_ctl_one(NxSock *s, uint64_t cmd, uint64_t arg) {
   switch (cmd) {
   case 0:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
     nx_close_slot(s);
     return (NetAnswer){NET_OK, 0};
   case 1:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
     return (NetAnswer){nx_ev_sync(s, (unsigned char)(arg & 3)) == 0 ? NET_OK
                                                                     : NET_FAILED,
                        0};
   case 2: {
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
     struct sockaddr_storage ss;
     socklen_t sl = sizeof ss;
     if (getsockname(s->fd, (struct sockaddr *)&ss, &sl) != 0)
@@ -828,9 +847,6 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
                     : ntohs(((struct sockaddr_in *)&ss)->sin_port)};
   }
   case 3: {
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
     if (!s->begun)
       return (NetAnswer){NET_OK, 0};
     struct pollfd pf = {s->fd, POLLOUT, 0};
@@ -849,11 +865,50 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
     return nx_err(e, 0);
   }
   case 4:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
     return shutdown(s->fd, SHUT_WR) == 0 ? (NetAnswer){NET_OK, 0}
                                          : nx_err(errno, 0);
+  case 7:
+    s->cancelled = 1;
+    nx_ev_wake();
+    return (NetAnswer){NET_OK, 0};
+  case 8: {
+    if (arg < 4096)
+      arg = 4096;
+    if (arg > 16777216)
+      arg = 16777216;
+    s->high_water = (uint32_t)arg;
+    s->hw_told = 0;
+    int sb = (int)arg;
+    (void)setsockopt(s->fd, SOL_SOCKET, SO_SNDBUF, &sb, sizeof sb);
+    return (NetAnswer){NET_OK, 0};
+  }
+  case 9:
+    return s->is_tls ? nx_tls_took(s, nx_tls_handshake(s), 1)
+                     : (NetAnswer){NET_OK, 0};
+  case 10:
+    if (s->is_tls)
+      nx_tls_shutdown(s);
+    return (NetAnswer){NET_OK, 0};
+  case 11:
+    return (NetAnswer){NET_OK, s->is_tls};
+  case 12:
+    return (NetAnswer){NET_OK, s->is_v6};
+  case 13:
+    return (NetAnswer){NET_OK, s->tls_dir};
+  case 16:
+    return (NetAnswer){NET_OK, nx_pending_bytes(s)};
+  case 21:
+    s->stream_bits = (unsigned char)(arg & 0xffu);
+    return (NetAnswer){NET_OK, 0};
+  case 22:
+    return (NetAnswer){NET_OK, s->stream_bits};
+  default:
+    return nx_wait_one(s, arg);
+  }
+}
+NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
+  (void)ctx;
+  switch (cmd) {
   case 5:
     if (nx_sig_armed)
       return (NetAnswer){NET_OK, 0};
@@ -875,67 +930,15 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
   case 6:
     return (NetAnswer){NET_OK, (nx_stop_flag || nx_cancel_flag) ? 1 : 0};
   case 7:
-    if (!h) {
-      nx_cancel_flag = 1;
-      nx_ev_wake();
-      return (NetAnswer){NET_OK, 0};
-    }
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    s->cancelled = 1;
+    if (h)
+      break;
+    nx_cancel_flag = 1;
     nx_ev_wake();
     return (NetAnswer){NET_OK, 0};
-  case 8: {
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    if (arg < 4096)
-      arg = 4096;
-    if (arg > 16777216)
-      arg = 16777216;
-    s->high_water = (uint32_t)arg;
-    s->hw_explicit = 1;
-    int sb = (int)arg;
-    (void)setsockopt(s->fd, SOL_SOCKET, SO_SNDBUF, &sb, sizeof sb);
-    return (NetAnswer){NET_OK, 0};
-  }
-  case 9:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return s->is_tls ? nx_tls_handshake(s) : (NetAnswer){NET_OK, 0};
-  case 10:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    if (s->is_tls)
-      nx_tls_shutdown(s);
-    return (NetAnswer){NET_OK, 0};
-  case 11:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return (NetAnswer){NET_OK, s->is_tls};
-  case 12:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return (NetAnswer){NET_OK, s->is_v6};
-  case 13:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return (NetAnswer){NET_OK, s->tls_dir};
   case 14:
     return (NetAnswer){NET_OK, nx_live};
   case 15:
     return (NetAnswer){NET_OK, NETX_SOCKETS};
-  case 16:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return (NetAnswer){NET_OK, nx_pending_bytes(s)};
   case 17:
     nx_conn_deadline = arg;
     return (NetAnswer){NET_OK, 0};
@@ -952,23 +955,12 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
     return (NetAnswer){NET_OK, nx_supervisor_is_worker()
                                    ? (uint64_t)(nx_supervisor_worker_id() + 1)
                                    : 0};
-  case 21:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    s->stream_bits = (unsigned char)(arg & 0xffu);
-    return (NetAnswer){NET_OK, 0};
-  case 22:
-    s = nx_get(h);
-    if (!s)
-      return (NetAnswer){NET_MISSING, 0};
-    return (NetAnswer){NET_OK, s->stream_bits};
-  case 23:
-    s = nx_get(h);
-    return s ? nx_wait_one(s, arg) : (NetAnswer){NET_MISSING, 0};
   default:
-    return (NetAnswer){NET_INVALID, 0};
+    if (cmd > 23)
+      return (NetAnswer){NET_INVALID, 0};
   }
+  NxSock *s = nx_get(h);
+  return s ? nx_ctl_one(s, cmd, arg) : (NetAnswer){NET_MISSING, 0};
 }
 NetAnswer nx_resolve(void *ctx, const unsigned char *hb, size_t hn,
                      unsigned char *out, size_t out_n) {

@@ -19,7 +19,7 @@ void netx_supervisor_runtime(FILE *out) {
       "if(eryx_adopted_fd>=0){close(eryx_adopted_fd);eryx_adopted_fd=-1;}\n"
       "}\n"
       "static void eryx_reset_after_fork(void){\n"
-      "eryx_tab=0;eryx_cap=0;eryx_live=0;eryx_ev=-1;eryx_sig_armed=0;"
+      "eryx_tab=0;eryx_cap=0;eryx_live=0;eryx_held=0;eryx_ev=-1;eryx_sig_armed=0;"
       "eryx_stop_flag=0;eryx_cancel_flag=0;eryx_conn_deadline=0;\n"
       "#if defined(__linux__)\neryx_wake=-1;\n#endif\n"
       "}\n"

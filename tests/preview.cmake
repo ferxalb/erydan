@@ -5,6 +5,18 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     ${PROJECT_SOURCE_DIR}/examples/edition/concurrent_api.ery)
   set_tests_properties(serve_conc PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
 
+  # More than the server takes at once: requests, bodies and clients.
+  add_executable(serve_burst_test tests/differential/serve_burst.c)
+  add_test(NAME serve_burst COMMAND serve_burst_test $<TARGET_FILE:erydan>)
+  set_tests_properties(serve_burst PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
+
+  # The examples that are servers and clients of their own, used as such.
+  add_executable(shortener_test tests/differential/shortener.c)
+  add_test(NAME shortener COMMAND shortener_test $<TARGET_FILE:erydan>
+    ${PROJECT_SOURCE_DIR}/examples/edition/shortener.ery
+    ${PROJECT_SOURCE_DIR}/examples/edition/load.ery)
+  set_tests_properties(shortener PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
+
   add_executable(stream_web_test tests/differential/stream_web.c)
   add_test(NAME stream_web COMMAND stream_web_test $<TARGET_FILE:erydan>
     ${PROJECT_SOURCE_DIR}/examples/edition/storage.ery)

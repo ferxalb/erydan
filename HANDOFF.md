@@ -36,6 +36,41 @@ Left to do:
 - tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 
+## Servers of `use web`
+
+Found by reading the code of the server and by programs that use it, each with a reproducer that fails before:
+
+| Defect | Test |
+| --- | --- |
+| **A body longer than the buffer for a route that is not there, or that a guard refuses, ended the server with E401.** Anybody who can reach a server can do this. It was tried on v0.0.1 too, which ends | `serve_burst` |
+| the same body in chunks was read as the next request | `serve_burst` |
+| a request behind the body of a streaming one was lost, with the connection left open | `serve_burst` |
+| a full server used a whole processor while another client waited | `serve_burst` |
+| clients were cut off after a handler that took longer than the timeout | `serve_burst` |
+| the mistake of one client with TLS could close the connection of another, by the queue of errors of OpenSSL | `serve_tls` |
+| bytes that TLS had already taken from the system waited until the timeout | `serve_tls` |
+| on Linux a wait said that a socket at its limit was writable, and the write said `Again`, without end: `netx_engines` failed by it on `Ubuntu 24 x86_64` | `netx`, `netx_engines` |
+| `bytes[i]` of a variable named `bytes` was read as a literal | `edition` |
+
+The last ten defects of tests/defects_netx.cmake, 798 to 807, break the rules for the server, TLS and the limit. Planted on `Ubuntu 24 x86_64`, each was noticed, one of them only after `serve_burst` was made stricter, and so was **763**, the one that run 52900508422 did not notice ([below](#the-checks-of-the-change-before-8)).
+
+| Check of this change | Host | Result |
+| --- | --- | --- |
+| every suite, ASan and UBSan, as in ci.yml | `Ubuntu 24 x86_64` | 136 of 137 passed. `infer` failed, since the new load generator was among the Classic examples. It was moved, and `infer`, `edition`, `format`, `serve_burst` and `shortener` passed again |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 94 suites passed |
+
+Not run: anything on macOS or arm64, and what `tooling/affected.cmake` names apart from the defects above. They have to pass on the last commit before a merge. runtime/netx/netx_core.c, netx_one.c and netx_tls.c and backend/c/netx_tls.c changed for macOS too and have not been compiled there.
+
+Left to do:
+
+- **`Expect: 100-continue` is not answered.** A client that waits for it sends its body after its own time, 1 s in many.
+- **A redirect has no reason phrase**, `HTTP/1.1 303 `, which is allowed.
+- **HTTPS on Linux needs the C backend** and OpenSSL. Native code there has no TLS.
+
+### Runners of macOS
+
+All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. None of the jobs has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS.
+
 ## Waits for one socket
 
 `recv_until` and the others like it asked the queue of all sockets for one of them. So they never expired while another socket stayed ready, used a whole processor meanwhile, ended when another socket was cancelled, and took SIGTERM away from the program, which went on running. Both runtimes did the same, and on macOS nothing remembered a signal once its event was taken.

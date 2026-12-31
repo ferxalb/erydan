@@ -25,6 +25,8 @@ set(suites
   project:full:10:native
   serve:full:20:native
   serve_conc:full:25:native
+  serve_burst:full:8:native
+  shortener:full:6:native
   stream_web:full:20:native
   json_models:full:10:native
   serve_tls:full:6:tls
@@ -85,6 +87,7 @@ set(suites
   netx_servers:fast:3:native
   serve_c:full:20:direct
   serve_conc_c:full:25:direct
+  serve_burst_c:full:10:direct
   sockets:full:6:all
   sockets_1:full:6:all
   reach:fast:1:all
@@ -206,11 +209,11 @@ endif()
 # Host-relevant local development profile (excludes arm64, Linux-only suites,
 # cross-target checks, exhaustive campaigns and large generated workloads).
 set(local_suites
-  core edition edition_web format project serve serve_conc stream_web json_models serve_tls minisign release release_notes publish get affected update installer protocol control memory resource compose hostile separate
+  core edition edition_web format project serve serve_conc serve_burst shortener stream_web json_models serve_tls minisign release release_notes publish get affected update installer protocol control memory resource compose hostile separate
   native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
-  netx_linux netx_engines netx_servers serve_c serve_conc_c
+  netx_linux netx_engines netx_servers serve_c serve_conc_c serve_burst_c
   guard infer context whole types modules flow driver native modules_native built_parts
   direct streams_programs access_programs network_programs ready
   library_programs tools x64_selection x64_native streams_probe turned bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)

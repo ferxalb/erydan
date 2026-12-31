@@ -1,0 +1,170 @@
+# Asks a server on this host again and again and says how fast it answers: many
+# connections with one request each under way, and the next one as soon as the
+# response is here whole.
+#
+#   ery build examples/edition/load.ery --native --app --allow-net --out load
+#   ./load PORT CONNECTIONS SECONDS /path
+use args
+use netx
+use text
+
+const ROOM = 16384
+const BUCKETS = 20000
+
+struct Totals
+    answers: UInt
+    others: UInt
+    bytes: UInt
+    broken: UInt
+end
+
+def number(index: UInt, least: UInt, most: UInt)
+    word = own(Byte, 20)
+    got = args.get(index, word)
+    if got.status != args.Status.Ok
+        return 0
+    end
+    n = text.parse_u64(word[..got.count])
+    if n.status != text.Status.Ok or n.value < least or n.value > most
+        return 0
+    end
+    n.value
+end
+
+# Where the response in `bytes` ends, 0 if it goes on, or its length and more if
+# it is none that this program can read.
+def end_of(bytes: Bytes)
+    head = text.find_bytes(bytes, "\r\n\r\n", 0)
+    if not head.ok
+        return 0
+    end
+    name = "\r\ncontent-length: "
+    at = 0
+    while at + name.len <= head.index
+        if text.starts_with_ascii_ci(bytes[at..], name)
+            from = at + name.len
+            to = text.find_byte(bytes, '\r', from)
+            size = text.parse_u64(bytes[from..to.index])
+            if size.status != text.Status.Ok or size.value > ROOM
+                return bytes.len + 1
+            end
+            all = head.index + 4 + size.value
+            if all > bytes.len
+                return 0
+            end
+            return all
+        end
+        at += 1
+    end
+    bytes.len + 1
+end
+
+def percentile(counts: UInt[], total: UInt, per_mille: UInt)
+    left = total * per_mille / 1000
+    for k in 0..counts.len
+        if counts[k] > left
+            return k * 10
+        end
+        left -= counts[k]
+    end
+    counts.len * 10
+end
+
+# The state of a connection is three words: its handle, how much of a response
+# is here, and when the request was sent. `place` finds it by the handle.
+def ask(state: mut UInt[], at: UInt, request: Bytes)
+    state[at + 1] = 0
+    state[at + 2] = netx.now()
+    netx.send_all_until(state[at], request, netx.deadline(5000)).status == netx.Status.Ok
+end
+
+def run(port: UInt, many: UInt, seconds: UInt, path: Bytes) -> Totals
+    totals = Totals(answers: 0, others: 0, bytes: 0, broken: 0)
+    request = "GET {Text(path)} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    state = own(UInt, many * 3)
+    place = own(UInt, 65536)
+    input = own(Byte, many * ROOM)
+    counts = own(UInt, BUCKETS)
+    events = own(Byte, 1024)
+    for k in 0..many
+        made = netx.connect_until("127.0.0.1", u16(port), 0, netx.deadline(5000))
+        if made.status != netx.Status.Ok
+            totals.broken += 1
+        else
+            state[k * 3] = made.count
+            place[made.count & 65535] = k
+            _ = netx.watch(made.count, netx.watch_read())
+        end
+    end
+    if totals.broken > 0
+        return totals
+    end
+    for k in 0..many
+        if not ask(state, k * 3, request)
+            totals.broken += 1
+        end
+    end
+    start = netx.now()
+    until = start + seconds * 1000000000
+    while netx.now() < until and totals.broken == 0
+        came = netx.wait(until, events)
+        ready = 0
+        if came.status == netx.Status.Ok
+            ready = came.count
+        end
+        for e in 0..ready
+            k = place[netx.event_handle(events, e) & 65535]
+            at = k * 3
+            from = k * ROOM
+            got = netx.recv(state[at], input[from + state[at + 1]..from + ROOM])
+            if got.status == netx.Status.Ok and got.count > 0
+                state[at + 1] += got.count
+                have = state[at + 1]
+                size = end_of(input[from..from + have])
+                if size == have
+                    bucket = (netx.now() - state[at + 2]) / 10000
+                    if bucket >= BUCKETS
+                        bucket = BUCKETS - 1
+                    end
+                    counts[bucket] += 1
+                    totals.answers += 1
+                    totals.bytes += size
+                    if input[from + 9] != '2' and input[from + 9] != '3'
+                        totals.others += 1
+                    end
+                    if not ask(state, at, request)
+                        totals.broken += 1
+                    end
+                else if size > 0 or have == ROOM
+                    totals.broken += 1
+                end
+            else if got.status != netx.Status.Again
+                totals.broken += 1
+            end
+        end
+    end
+    spent = (netx.now() - start) / 1000000
+    if totals.answers > 0 and spent > 0
+        print("{totals.answers * 1000 / spent} responses/s, {totals.bytes / 1000 / spent} MB/s")
+        print("p50 {percentile(counts, totals.answers, 500)} us, p99 {percentile(counts, totals.answers, 990)} us")
+    end
+    totals
+end
+
+def main()
+    port = number(0, 1, 65535)
+    many = number(1, 1, 256)
+    seconds = number(2, 1, 3600)
+    path = own(Byte, 1024)
+    named = args.get(3, path)
+    if port == 0 or many == 0 or seconds == 0 or named.status != args.Status.Ok or not path[..named.count].starts_with("/")
+        print_error("load PORT CONNECTIONS SECONDS /path")
+        return 2
+    end
+    totals = run(port, many, seconds, path[..named.count])
+    print("{totals.answers} responses, {totals.others} not 2xx or 3xx, {totals.broken} broken")
+    if totals.broken > 0 or totals.others > 0 or totals.answers == 0
+        return 1
+    end
+    0
+end

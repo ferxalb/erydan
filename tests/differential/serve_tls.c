@@ -1,6 +1,6 @@
 /* A server of the 2026 edition behind `listen_tls`, as clients with TLS see it:
    one that trusts its certificate, those that must not, one that speaks no TLS,
-   and a request that is under way when the server is told to end. The
+   one whose records come in parts beside it, and a request that is under way when the server is told to end. The
    certificates are made for one run and are of no use after it.
 
      serve_tls_test ERYDAN OPENSSL CURL
@@ -159,10 +159,12 @@ static void start(const char *erydan, const char *way, unsigned workers) {
   snprintf(t, sizeof t,
            "use web\nuse fs\n\n"
            "def hello(req)\n    web.json(hello: req.param(\"name\"))\nend\n\n"
+           "def size(req)\n    web.json(size: len(req.body()))\nend\n\n"
            "def main()\n    room = own(Byte, 16384)\n"
            "    got = fs.read_file(\"leaf.p12\", room)\n"
            "    app = web.server()\n    app.workers(%u)\n"
            "    app.get(\"/hello/:name\", hello)\n"
+           "    app.post(\"/size\", size)\n"
            "    app.listen_tls(%u, room[..got.count], \"once\")\nend\n",
            workers, port);
   put("app.ery", t);
@@ -182,6 +184,97 @@ static int plain(void) {
     return s;
   close(s);
   return -1;
+}
+/* What a client with TLS and the server say to each other goes through here. */
+typedef struct {
+  int in, out, near, far;
+} Relay;
+static Relay relays(void) {
+  Relay r;
+  struct sockaddr_in any = {.sin_family = AF_INET};
+  any.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t n = sizeof any;
+  const int s = socket(AF_INET, SOCK_STREAM, 0);
+  REQUIRE(s >= 0 && !bind(s, (struct sockaddr *)&any, sizeof any) &&
+          !listen(s, 1) && !getsockname(s, (struct sockaddr *)&any, &n));
+  char by[32];
+  snprintf(by, sizeof by, "127.0.0.1:%u", ntohs(any.sin_port));
+  client = begin((const char *const[]){openssl, "s_client", "-quiet",
+                                       "-verify_return_error", "-CAfile",
+                                       "ca.pem", "-connect", by, NULL},
+                 &r.in, &r.out);
+  struct pollfd f = {.fd = s, .events = POLLIN};
+  REQUIRE(poll(&f, 1, 10000) == 1);
+  r.near = accept(s, NULL, NULL);
+  r.far = plain();
+  close(s);
+  REQUIRE(r.near >= 0 && r.far >= 0);
+  return r;
+}
+/* Passes on what either says until both are silent for 300 ms, or until the
+   client has said `last`, which then is in `t`. */
+static void passes(const Relay *r, char *t, const char *last) {
+  static char b[ROOM * 4];
+  size_t n = 0;
+  *t = 0;
+  for (;;) {
+    struct pollfd f[] = {{.fd = r->near, .events = POLLIN},
+                         {.fd = r->far, .events = POLLIN},
+                         {.fd = r->out, .events = POLLIN}};
+    if (!poll(f, 3, last ? 3000 : 300)) {
+      REQUIRE(!last);
+      return;
+    }
+    for (int k = 0; k < 2; k++)
+      if (f[k].revents) {
+        const ssize_t got = recv(f[k].fd, b, sizeof b, 0);
+        REQUIRE(got > 0);
+        REQUIRE(send(f[!k].fd, b, (size_t)got, 0) == got);
+      }
+    if (f[2].revents) {
+      const ssize_t got = read(r->out, t + n, ROOM - 1 - n);
+      REQUIRE(got > 0);
+      t[n += (size_t)got] = 0;
+      if (last && strstr(t, last))
+        return;
+    }
+  }
+}
+static void parted(void) {
+  static char t[ROOM], b[ROOM * 4];
+  static const char ask[] = "GET /hello/Ada HTTP/1.1\r\nHost: a\r\n\r\n";
+  const Relay r = relays();
+  passes(&r, t, NULL);
+  /* The mistake of another client is not one of this, whose record is here in
+     part when the server reads it. */
+  const int s = plain();
+  REQUIRE(s >= 0 && send(s, ask, sizeof ask - 1, 0) == sizeof ask - 1);
+  take(s, t, NULL, 8000);
+  close(s);
+  REQUIRE(write(r.in, ask, sizeof ask - 1) == sizeof ask - 1);
+  ssize_t n = recv(r.near, b, sizeof b, 0);
+  REQUIRE(n > 9 && send(r.far, b, 9, 0) == 9);
+  nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+  REQUIRE(send(r.far, b + 9, (size_t)n - 9, 0) == n - 9);
+  passes(&r, t, "{\"hello\":\"Ada\"}");
+  /* Two requests that come together and are more than the server reads at once.
+     The rest is with TLS already, so the system does not tell of it. */
+  size_t all = (size_t)snprintf(b, sizeof b,
+                                "%sPOST /size HTTP/1.1\r\nHost: a\r\n"
+                                "Content-Length: 8120\r\n\r\n",
+                                ask);
+  memset(b + all, 120, 8120);
+  all += 8120;
+  REQUIRE(write(r.in, b, all) == (ssize_t)all);
+  nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+  passes(&r, t, "{\"size\":8120}");
+  REQUIRE(strstr(t, "{\"hello\":\"Ada\"}"));
+  close(r.near);
+  close(r.far);
+  close(r.in);
+  close(r.out);
+  end(client);
+  client = 0;
 }
 static void serves(const char *erydan, const char *kind, unsigned workers) {
   static char t[ROOM];
@@ -214,6 +307,8 @@ static void serves(const char *erydan, const char *kind, unsigned workers) {
   /* None of them did harm. */
   REQUIRE(!CURL(t, "--cacert", "ca.pem", address));
   REQUIRE(!strcmp(t, "{\"hello\":\"Ada\"}"));
+  if (workers == 1)
+    parted();
   /* Interrupted mid-request TLS connection leaves server healthy. */
   int min, mout;
   client = begin((const char *const[]){openssl, "s_client", "-quiet",

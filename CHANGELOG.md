@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Fixed: one request could end a server of `use web`.** A body longer than the buffer, for a route that does not exist or that `app.before` refuses, stopped the server with E401. One in chunks was read as the next request. Such a body now ends its connection after the response, and nobody else notices. v0.0.1 has this, so update servers that others can reach.
+- **Fixed in servers of `use web`:** a full server used a whole processor while one more client waited, a client was cut off after a handler that took longer than the timeout, and a request behind the body of a streaming request got no answer and no end of the connection.
+- **Fixed with TLS on Linux:** the mistake of one client could close the connection of another, and requests that came together could wait until the timeout.
+- **Fixed in `std::netx` on Linux:** a program that waited to write to a slow reader used a whole processor. `pending_bytes` there is now what has not been sent yet.
+- Requests that come together on one connection are answered with one write, about twice as many each second as before over HTTP and three times over HTTPS. See [results](benchmarks/results.md#servers-of-the-edition-on-linux).
+- In the 2026 edition a variable or parameter named `bytes` can be indexed. `bytes[i]` was read as a literal of bytes there.
+- New examples: [a link shortener](examples/edition/shortener.ery) and [a load generator](examples/edition/load.ery).
+- Archives for macOS are now built on macOS 26 and need it.
 - Running `ery` or `erydan` by itself opens a getting-started screen. The [bootstrap installer](docs/installation.md#quick-install) shows download and verification progress, prints a PATH command when needed and gives the first commands to run.
 
 ## v0.0.1

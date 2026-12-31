@@ -144,10 +144,6 @@ bool text_array(Parser *p, Span at, uint32_t *out) {
   }
   return true;
 }
-bool starts_bytes(const Parser *p) {
-  return p->modern && p->kind == TK_ID && word(p, "bytes") &&
-         p->tok.end < p->length && p->src[p->tok.end] == '[';
-}
 bool literal_alone(Parser *p) {
   if (!p->modern)
     return true;

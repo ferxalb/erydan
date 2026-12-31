@@ -139,6 +139,14 @@ static void storage(void) {
   GIVES(4, "signature = bytes[137, 80, 78, 71]\nreturn signature.len\n");
   STOPS(203, "256", "s = bytes[1, 256]\n");
   STOPS(208, "true", "s = bytes[1, true]\n");
+  /* A name of that spelling is what it is bound to, and only where it is. */
+  GIVES(27, "def f(bytes)\n    part = bytes[1..]\n    bytes[0] + part[1]\nend\n"
+            "def main()\n    data = [7, 8, 20]\n    f(data)\nend\n");
+  GIVES(9, "def f(bytes: Bytes)\n    UInt(bytes[1])\nend\n"
+           "def main()\n    f(bytes[4, 9])\nend\n");
+  GIVES(3, "bytes = bytes[1, 3]\nreturn UInt(bytes[1])\n");
+  STOPS(403, NULL, "def f(bytes: Bytes)\n    UInt(bytes[2])\nend\n"
+                   "def main()\n    f(bytes[4, 9])\nend\n");
   GIVES(1, "def has(b: Bytes, x: Byte)\n    b.contains(x)\nend\n"
            "def main()\n    s = bytes[1, 2, 3]\n    if has(s, 2)\n        1\n"
            "    else\n        0\n    end\nend\n");

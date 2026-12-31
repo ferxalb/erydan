@@ -79,8 +79,8 @@ static bool operation(const Inst *i, bool with_netx) {
   case NET_SEND:
   case NET_CLOSE:
     return true;
-  /* EryIR 13 scalable networking: supported natively where the verified
-     precompiled netx runtime and Mach-O witness validation are wired. */
+  /* EryIR 13 scalable networking: calls of a runtime that was compiled before,
+     which only a linker can add. */
   case NETX_BIND:
   case NETX_CONNECT:
   case NETX_ACCEPT:
@@ -119,6 +119,26 @@ bool in_profile(const Program *program, bool with_netx, Error *e) {
       if (!known(p, i->type) || (i->elem < BUFFER && !known(p, i->elem)))
         return outside(program, f, i->at, "value is outside the native profile",
                        e);
+    }
+  }
+  return true;
+}
+bool without_names(const Program *program, Error *e) {
+  const IR *p = &program->ir;
+  bool reached[PROGRAM_FUNCS] = {false};
+  reached[p->main_id] = true;
+  for (unsigned k = p->main_id + 1; k-- > 0;) {
+    const Function *f = &p->f[k];
+    for (unsigned j = f->first; reached[k] && j < f->end; j++) {
+      const Inst *i = &p->ins[j];
+      if (i->op == NETX_RESOLVE || i->op == NETX_TLS_CONFIG)
+        return outside(program, f, i->at,
+                       i->op == NETX_RESOLVE
+                           ? "names of hosts are outside this native target"
+                           : "TLS is outside this native target",
+                       e);
+      if (i->op == CALL)
+        reached[i->target] = true;
     }
   }
   return true;

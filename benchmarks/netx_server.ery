@@ -1,0 +1,85 @@
+import std::args
+import std::http
+import std::io
+import std::netx
+import std::text
+
+fn room() { 1024 }
+fn places() { 64 }
+
+fn number(index: u64) {
+    let mut word = array(u8, 20)
+    let got = args::get(index, word)
+    if got.status != args::Status::Ok { return 0 }
+    let n = text::parse_u64(word[..got.count])
+    if n.status != text::Status::Ok { return 0 }
+    n.value
+}
+
+fn announce(port: u64) {
+    let mut digits = array(u8, 20)
+    let shown = text::format_u64(port, digits)
+    let a = io::write_all(b"listening on 127.0.0.1:")
+    let b = io::write_all(digits[..shown.count])
+    let c = io::write_all(b"\n")
+    a.status == io::Status::Ok && b.status == io::Status::Ok && c.status == io::Status::Ok
+}
+
+fn place_of(handle: u64) { handle & 4095 }
+
+fn drop(handle: u64, have: mut u64[]) {
+    have[place_of(handle)] = 0
+    have[0] = have[0] + 1
+    netx::close(handle).count
+}
+
+fn serve(handle: u64, bytes: mut u8[], have: mut u64[], out: mut u8[]) {
+    let place = place_of(handle)
+    let from = place * room()
+    let got = netx::recv(handle, bytes[from + have[place]..from + room()])
+    if got.status == netx::Status::Again { return 0 }
+    if got.status != netx::Status::Ok { return drop(handle, have) }
+    have[place] = have[place] + got.count
+    let request = http::parse(bytes[from..from + have[place]])
+    if request.status == http::Status::Partial && have[place] < room() { return 0 }
+    if request.status != http::Status::Ok || request.body != 0 || request.head != have[place] {
+        return drop(handle, have)
+    }
+    have[place] = 0
+    let target = from + cast(u64, request.target)
+    let mut code = 404
+    if text::equals(bytes[target..from + cast(u64, request.target_end)], b"/health") { code = 200 }
+    let made = http::respond(out, code, b"Content-Type: application/json\r\n",
+        b"{\"status\":\"ok\"}\n", false, request.close)
+    let sent = netx::send_all_until(handle, out[..made.count], netx::deadline(1000))
+    if sent.status != netx::Status::Ok || request.close { return drop(handle, have) }
+    0
+}
+
+fn main() {
+    let listener = netx::listen(b"127.0.0.1", cast(u16, number(0)), 0)
+    if listener.status != netx::Status::Ok { return 1 }
+    if !announce(netx::port(listener.count).count) { return 2 }
+    let mut bytes = own(u8, places() * room() + room())
+    let mut have = own(u64, places() + 1)
+    let mut out = array(u8, 512)
+    let mut events = array(u8, 1024)
+    let last = number(1)
+    while have[0] < last {
+        let ready = netx::wait(netx::deadline(1000), events)
+        let mut i = 0
+        while ready.status == netx::Status::Ok && i < ready.count {
+            let handle = netx::event_handle(events, i)
+            if handle == listener.count {
+                let came = netx::accept(handle, 0)
+                if came.status == netx::Status::Ok && place_of(came.count) > places() {
+                    let gone = netx::close(came.count)
+                }
+            } else {
+                let served = serve(handle, bytes, have, out)
+            }
+            i = i + 1
+        }
+    }
+    0
+}

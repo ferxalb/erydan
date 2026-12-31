@@ -3,7 +3,7 @@
 | Module | Gives | Engines |
 | --- | --- | --- |
 | `std::net` | TCP over IPv4 for up to 64 sockets, which belong to bytes of a buffer, and a monotonic clock | all |
-| [`std::netx`](#many-connections) | TCP over IPv4 and IPv6 for up to 4,096 sockets, names of hosts and TLS | interpreter, C backend, and native for macOS on x86_64 and arm64. `x86_64-linux` refuses it with E504 |
+| [`std::netx`](#many-connections) | TCP over IPv4 and IPv6 for up to 4,096 sockets, names of hosts and TLS | all. Native code for `x86_64-linux` has [no names of hosts and no TLS](#native-code-on-linux) |
 | [`std::http`](#http) | the text of HTTP/1.1. It does no transfers | all |
 | [`std::web`](#web) | routes, parameters and answers in JSON over `std::http` | all |
 
@@ -215,12 +215,14 @@ In the interpreter an operation costs one unit, and one more for each 8 bytes, o
 
 ## Many connections
 
-`std::netx` is for servers and clients that need more than `std::net` has. A socket is a number, its **handle**, and not a byte of a buffer. The program closes it with `netx::close`. A handle that was closed is `Missing` from then on, also when its place has another socket. The end of a program and a trap close every socket. [examples/backend/api.ery](../../examples/backend/api.ery) is a server over HTTP and HTTPS.
+`std::netx` is for servers and clients that need more than `std::net` has. A socket is a number, its **handle**, and not a byte of a buffer. The program closes it with `netx::close`. A handle that was closed is `Missing` from then on, also when its place has another socket. For that a place serves 1,048,574 sockets and then no more, so one process can have about 4.29 thousand million in all, and `Exhausted` is the answer after that. The low 12 bits of a handle, `handle & 4095`, are the place, which no other open socket has, so a program can keep a table of 4,096 by it. It has to compare the whole handle too, since an event can be about the socket that was there before. The end of a program and a trap close every socket. [examples/backend/api.ery](../../examples/backend/api.ery) is a server over HTTP and HTTPS.
 
 ```sh
 erydan run program.ery --app --allow-net
-erydan build program.ery --backend c --app --allow-net --out program
+erydan build program.ery --host --app --allow-net --out program
 ```
+
+`--host` is machine code for the system that this runs on. Where [that has no native target](../internals/targets.md), and for names of hosts and TLS on Linux, `--backend c` stands in its place.
 
 | Function | Does |
 | --- | --- |
@@ -244,6 +246,16 @@ erydan build program.ery --backend c --app --allow-net --out program
 * **`Again` from a transfer** has in `count` what to watch for, where the socket knows it. With TLS a `recv` may have to write first.
 * **The end.** After `enable_signals()` SIGINT and SIGTERM do not end the program. A wait gives `ev_shutdown()` instead, with the handle 0. `cancel_all()` wakes a wait with `ev_cancel()`, `cancel(handle)` makes every later transfer of that socket `Closed`, and `shutdown_requested()` asks without waiting.
 * **Backpressure.** `set_high_water(handle, bytes)` (clamped to `[4096, 16777216]`) limits writes using `pending_bytes` (`SO_NWRITE` on macOS, `TIOCOUTQ` on Linux), returning `Again` with write-readiness (`2`) when queued bytes reach the limit. The system is asked only when what was written since the last answer could reach it, and before every write with TLS. The limit holds either way, preserving in-flight TLS record flushes, and setting `SO_SNDBUF` to align kernel readiness.
+
+### Native code on Linux
+
+A native program for `x86_64-linux` has no C library, and so nothing that looks names up and no TLS. All else is as in the other engines.
+
+* A program whose `main` can reach `netx::resolve`, `tls_set_ca`, `tls_set_identity` or `tls_reset_ca` is refused with E504, whether or not it gets to the call.
+* A host is known only as the program runs, so one that is no address is `Failed`. An address is four decimal numbers without zeros in front, or IPv6 without a zone. A connection with `flag_tls()` is `Failed`, and a listener with it `Invalid`, as wherever there is no TLS.
+* `--no-linker` is E504, since the runtime of the sockets is an archive that a linker adds.
+
+Without a backend named, `ery run` and `ery build` take native code if `main` reaches no connection, no `resolve` and no setting of TLS, and every listener is given an address that the source states as a literal of one of these forms: `b""`, `b"::"`, `b"::1"` or four decimal numbers up to 255 without zeros in front, as in `b"127.0.0.1"`. Another address of IPv6 is good for `--host` but not for this choice. Any other program gets the C backend and a note that says so.
 
 The statuses are those of `std::net` by name, with the same meaning. Their numbers differ, so compare them by name.
 

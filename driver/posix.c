@@ -354,9 +354,19 @@ static unsigned char *load(const char *path, size_t most, size_t *n) {
   *n = size;
   return bytes;
 }
-#if defined(HOST_MACOS_TOOLCHAIN) && defined(HOST_NETX)
+#if (defined(HOST_MACOS_TOOLCHAIN) && defined(HOST_NETX)) || defined(HOST_LD)
+#ifdef HOST_LD
+#define NETX_ARCHIVE "libery_netx_linux.a"
+#else
+#define NETX_ARCHIVE "libery_netx.a"
+#endif
+/* The directory of the runtimes from that of the driver, both as installed.
+   cmake/install.cmake says it where a system has lib64 or another name. */
+#ifndef NETX_LIBDIR
+#define NETX_LIBDIR "../lib/erydan"
+#endif
 /* The runtime of std::netx: beside the driver as it was built, or in
-   ../lib/erydan from where it was installed. No path of a build tree is in the
+   NETX_LIBDIR from where it was installed. No path of a build tree is in the
    driver. */
 bool netx_runtime(char out[4096]) {
   char real[4096];
@@ -366,8 +376,8 @@ bool netx_runtime(char out[4096]) {
   if (!slash)
     return false;
   *slash = 0;
-  static const char *const places[] = {"libery_netx.a",
-                                       "../lib/erydan/libery_netx.a"};
+  static const char *const places[] = {NETX_ARCHIVE,
+                                       NETX_LIBDIR "/" NETX_ARCHIVE};
   for (unsigned k = 0; k < 2; k++) {
     const int length = snprintf(out, 4096, "%s/%s", real, places[k]);
     if (length > 0 && length < 4096 && !access(out, R_OK))
@@ -559,17 +569,28 @@ Linked link_native(const Object *o, const char *out, bool with_netx) {
   char **args = args_plain;
 #endif
 #else
-  (void)with_netx;
-  char ld_path[4096];
-  if (!resolve_ld(ld_path)) {
+  char ld_path[4096], runtime[4096];
+  if (!resolve_ld(ld_path) || (with_netx && !netx_runtime(runtime))) {
     scratch_close(&s);
     return LINK_FAILED;
   }
-  char *args[] = {
-      ld_path, "-m",          "elf_x86_64", "-static",       "-nostdlib",
-      "-z",    "noexecstack", "-z",         "separate-code", "--build-id=none",
-      "-e",    "_start",      "-o",         "program",       "unit.o",
-      NULL};
+  char *args[] = {ld_path,
+                  "-m",
+                  "elf_x86_64",
+                  "-static",
+                  "-nostdlib",
+                  "-z",
+                  "noexecstack",
+                  "-z",
+                  "separate-code",
+                  "--build-id=none",
+                  "-e",
+                  "_start",
+                  "-o",
+                  "program",
+                  "unit.o",
+                  with_netx ? runtime : NULL,
+                  NULL};
 #endif
   size_t n;
   unsigned char *image = NULL;

@@ -1,0 +1,22 @@
+import std::netx
+
+fn status(r: netx::Result) { cast(u64, cast(u8, r.status)) }
+
+fn main() {
+    let first = netx::listen(b"127.0.0.1", 0u16, 0)
+    if status(first) != 0 { return 1 }
+    let old = first.count
+    if status(netx::close(old)) != 0 { return 2 }
+    let mut k = 0
+    while k < 1048580 {
+        let l = netx::listen(b"127.0.0.1", 0u16, 0)
+        if status(l) != 0 { return 3 }
+        if l.count == old { return 4 }
+        if l.count >> 12 == 0xfffff { return 8 }
+        if status(netx::port(old)) != 8 { return 5 }
+        if status(netx::close(l.count)) != 0 { return 6 }
+        k = k + 1
+    }
+    if netx::live_count() != 0 { return 7 }
+    42
+}

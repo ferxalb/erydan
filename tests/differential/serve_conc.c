@@ -1,5 +1,5 @@
 /* Focused test for supervised multi-worker HTTP reliability and recovery:
-     serve_conc_test ERYDAN CONCURRENT_API_ERY
+     serve_conc_test ERYDAN CONCURRENT_API_ERY [BACKEND]
    Tests at most 2 workers locally with hard timeouts and guaranteed cleanup:
    concurrent execution, handler trap isolation & recovery, bounded restart
    limit, slow reader/disconnect, graceful SIGTERM drain, supervisor SIGKILL
@@ -27,6 +27,11 @@
 
 enum { ROOM = 8192 };
 static pid_t server;
+#ifdef __x86_64__
+static const char *backend; /* or none for native code */
+#else
+static const char *backend = "c";
+#endif
 static char directory[] = P_tmpdir "/ery-conc-XXXXXX";
 static char app_path[512];
 static unsigned short port;
@@ -142,8 +147,12 @@ static void start_server(const char *erydan, int *out_fd, int *err_fd,
     execl(erydan, erydan, "build", app_path, "--edition", "2026", "--host",
           "--app", "--allow-net", "--out", bin_path, (char *)NULL);
 #else
-    execl(erydan, erydan, "build", app_path, "--edition", "2026", "--backend",
-          "c", "--app", "--allow-net", "--out", bin_path, (char *)NULL);
+    if (backend)
+      execl(erydan, erydan, "build", app_path, "--edition", "2026", "--backend",
+            backend, "--app", "--allow-net", "--out", bin_path, (char *)NULL);
+    else
+      execl(erydan, erydan, "build", app_path, "--edition", "2026", "--native",
+            "--app", "--allow-net", "--out", bin_path, (char *)NULL);
 #endif
     _exit(127);
   }
@@ -305,7 +314,9 @@ static void probe_perf(const char *label, const char *erydan, const char *src,
 }
 
 int main(int argc, char **argv) {
-  REQUIRE(argc == 3);
+  REQUIRE(argc == 3 || argc == 4);
+  if (argc == 4)
+    backend = argv[3];
   const char *erydan = argv[1];
   const char *src = argv[2];
   signal(SIGPIPE, SIG_IGN);

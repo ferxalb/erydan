@@ -42,6 +42,13 @@ enum {
   FILE_NAME_BYTES = 255,  /* one component of a path */
   SOCKETS = 64,           /* connections and listeners at once (std::net) */
   NETX_SOCKETS = 4096,    /* scalable socket table (std::netx) */
+  /* A handle of std::netx is the generation of a place in that table above its
+     index. A place that has had its last generation is not used again, so that
+     a handle that was closed never names another socket. The generation of all
+     ones is not given: with the last index it would be UINT32_MAX, which the
+     events of the runtime have for the end of a supervised worker. */
+  NETX_INDEX_BITS = 12,
+  NETX_LAST_GENERATION = 0xffffe,
   SOCKET_BYTES = 1024,    /* the most of a buffer that can hold sockets */
   STANDARD_MODULES = 14,  /* of the standard library */
   ROUTES = 48,            /* that one server registers (2026 edition) */
@@ -308,6 +315,11 @@ bool reaches_effect(const Program *, Effect);
 bool uses_network(const Program *);
 /* Whether it uses std::netx (scalable sockets, DNS, IPv6, TLS). */
 bool uses_netx(const Program *);
+/* Whether main can reach what std::netx has only with the names of hosts and
+   the TLS of a system: a connection, a resolution, a TLS setting, or a listener
+   whose host is not a literal address. A connection counts whatever its host
+   is. */
+bool needs_names(const Program *);
 /* Runs a program. One that uses anything of the host is refused before it
    starts, as nothing here permits that. */
 bool evaluate(const Program *, uint64_t *, Error *);
@@ -385,7 +397,9 @@ bool emit_library(const Program *, const Target *, const Source *root, Object *,
    written is no header. */
 bool emit_header(const Program *, const Source *root, FILE *, Error *);
 /* Whether an executable file holds exactly the code of that object, linked at
-   its entry, and no other code, writable memory or loader. */
+   its entry, and no other code, writable memory or loader. If the object calls
+   the runtime of std::netx, the file has that as well, and each call goes to the
+   function of its name. */
 bool matches_object(const Object *, const unsigned char *image, size_t);
 /* Whether a dynamic library of macOS holds exactly the code of that object of
    emit_library, offers exactly its symbols, is named `install` and runs nothing

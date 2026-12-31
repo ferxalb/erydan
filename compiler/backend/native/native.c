@@ -294,8 +294,10 @@ static bool emit(const Program *program, const Target *target, Mode mode,
     return false;
   }
   const bool arm64 = target->isa == ISA_AARCH64;
-  const bool with_netx = target->system == OS_MACOS;
-  if (!in_profile(program, with_netx, e))
+  /* Its runtime comes from a linker, so a file without one cannot have it. */
+  const bool with_netx = !image;
+  if (!in_profile(program, with_netx, e) ||
+      (target->system == OS_LINUX && !root && !without_names(program, e)))
     return false;
   Exports x = {.root = root};
   if (root) {

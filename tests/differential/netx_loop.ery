@@ -1,0 +1,241 @@
+import std::netx
+
+fn pairs() { 200 }
+fn volume() { 24000 }
+
+fn soon() { netx::deadline(20000) }
+
+fn is_ok(r: netx::Result) { r.status == netx::Status::Ok }
+
+fn byte_at(k: u64) { cast(u8, (k * 7 + k / 251) & 0xff) }
+
+fn make(host: u8[], port: u16, flags: u64) {
+    let c = netx::connect_until(host, port, flags, soon())
+    if !is_ok(c) || !is_ok(netx::watch(c.count, netx::watch_read())) { return 0 }
+    c.count
+}
+
+fn take(listener: u64) {
+    let until = soon()
+    while netx::now() < until {
+        let a = netx::accept(listener, 0)
+        if is_ok(a) { return a.count }
+        if a.status != netx::Status::Again { return 0 }
+    }
+    0
+}
+
+fn stream(from: u64, to: u64) {
+    let mut out = own(u8, 8192)
+    let mut into = own(u8, 4096)
+    let mut sent = 0
+    let mut got = 0
+    let mut full = 0
+    let mut parts = 0
+    let until = soon()
+    let limited = netx::set_high_water(from, 4096)
+    if !is_ok(limited) { return 1 }
+    while got < volume() {
+        if netx::now() >= until { return 2 }
+        let mut blocked = sent == volume()
+        if !blocked {
+            let mut n = volume() - sent
+            if n > len(out) { n = len(out) }
+            let mut k = 0
+            while k < n {
+                out[k] = byte_at(sent + k)
+                k = k + 1
+            }
+            let s = netx::send(from, out[..n])
+            if s.status == netx::Status::Again {
+                full = full + 1
+                blocked = true
+            } else {
+                if !is_ok(s) || s.count == 0 || s.count > n { return 3 }
+                if s.count < n { parts = parts + 1 }
+                sent = sent + s.count
+            }
+        }
+        if blocked {
+            let r = netx::recv(to, into)
+            if r.status != netx::Status::Again {
+                if !is_ok(r) || r.count == 0 { return 4 }
+                let mut k = 0
+                while k < r.count {
+                    if into[k] != byte_at(got + k) { return 5 }
+                    k = k + 1
+                }
+                got = got + r.count
+            }
+        }
+    }
+    if full + parts == 0 { return 6 }
+    if !is_ok(netx::shutdown_write(from)) { return 7 }
+    if netx::recv_until(to, into, soon()).status != netx::Status::End { return 8 }
+    if !is_ok(netx::send_all_until(to, b"late", soon())) { return 9 }
+    let last = netx::recv_until(from, into, soon())
+    if !is_ok(last) || last.count != 4 || into[3] != 101u8 { return 10 }
+    0
+}
+
+fn crowd(listener: u64, port: u16) {
+    let mut ours = own(u64, pairs())
+    let mut theirs = own(u64, pairs())
+    let spare = netx::listen(b"127.0.0.1", 0u16, 0)
+    if !is_ok(spare) { return 16 }
+    let mut k = 0
+    while k < pairs() {
+        ours[k] = make(b"127.0.0.1", port, 0)
+        if ours[k] == 0 { return 1 }
+        theirs[k] = take(listener)
+        if theirs[k] == 0 { return 2 }
+        k = k + 1
+    }
+    if netx::live_count() != 2 * pairs() + 2 { return 3 }
+    k = 0
+    while k < pairs() {
+        let mut one = array(u8, 2)
+        one[0] = cast(u8, k)
+        one[1] = cast(u8, k >> 8)
+        if netx::send(ours[k], one).count != 2 { return 4 }
+        k = k + 1
+    }
+    let mut events = own(u8, 1024)
+    let mut buffer = array(u8, 8)
+    let mut heard = 0
+    let mut sum = 0
+    let until = soon()
+    while heard < pairs() {
+        let w = netx::wait(until, events)
+        if !is_ok(w) || w.count == 0 || w.count > 128 { return 5 }
+        let mut i = 0
+        while i < w.count {
+            let h = netx::event_handle(events, i)
+            if netx::event_mask(events, i) & netx::ev_read() == 0u8 { return 6 }
+            let r = netx::recv(h, buffer)
+            if !is_ok(r) || r.count != 2 { return 7 }
+            sum = sum + cast(u64, buffer[0]) + 256 * cast(u64, buffer[1])
+            heard = heard + 1
+            i = i + 1
+        }
+    }
+    if sum != 19900 { return 8 }
+    k = 0
+    while k < pairs() {
+        if !is_ok(netx::close(ours[k])) { return 9 }
+        k = k + 2
+    }
+    let mut ended = 0
+    while ended < pairs() / 2 {
+        let w = netx::wait(until, events)
+        if !is_ok(w) { return 10 }
+        let mut i = 0
+        while i < w.count {
+            let h = netx::event_handle(events, i)
+            if netx::recv(h, buffer).status != netx::Status::End { return 11 }
+            if !is_ok(netx::close(h)) { return 12 }
+            ended = ended + 1
+            i = i + 1
+        }
+    }
+    if netx::wait(netx::deadline(20), events).status != netx::Status::Expired { return 13 }
+    k = 1
+    while k < pairs() {
+        if !is_ok(netx::close(ours[k])) || !is_ok(netx::close(theirs[k])) { return 14 }
+        k = k + 2
+    }
+    if !is_ok(netx::close(spare.count)) || netx::live_count() != 1 { return 15 }
+    0
+}
+
+fn mistakes(listener: u64, port: u16) {
+    let mut buffer = array(u8, 8)
+    if netx::recv(0, buffer).status != netx::Status::Missing { return 1 }
+    if netx::send(0xffffffffffffffff, buffer).status != netx::Status::Missing { return 2 }
+    if netx::accept(listener, 0).status != netx::Status::Again { return 3 }
+    if netx::listen(b"127.0.0.1", port, 0).status != netx::Status::InUse { return 4 }
+    if netx::listen_tls(b"127.0.0.1", 0u16).status != netx::Status::Invalid { return 5 }
+    let other = netx::listen(b"127.0.0.1", 0u16, 0)
+    let free = cast(u16, netx::port(other.count).count)
+    if !is_ok(netx::close(other.count)) { return 6 }
+    if netx::close(other.count).status != netx::Status::Missing { return 7 }
+    if netx::connect_until(b"127.0.0.1", free, 0, soon()).status != netx::Status::Refused { return 8 }
+    if netx::connect_until(b"127.0.0.1", free, 0, 0).status != netx::Status::Expired { return 9 }
+    if netx::connect(b"127.0.0.1", port, 12).status == netx::Status::Ok { return 10 }
+    let c = make(b"127.0.0.1", port, netx::flag_ipv4())
+    let a = take(listener)
+    if c == 0 || a == 0 { return 11 }
+    if !is_ok(netx::cancel(c)) { return 12 }
+    let woken = netx::wait(soon(), buffer)
+    if woken.count != 1 || netx::event_mask(buffer, 0) != netx::ev_cancel() { return 19 }
+    if netx::send(c, b"x").status != netx::Status::Closed { return 13 }
+    if !is_ok(netx::close(c)) { return 14 }
+    if netx::recv_until(a, buffer, soon()).status != netx::Status::End { return 15 }
+    let mut k = 0
+    let mut said = netx::Status::Ok
+    while k < 1000 && (said == netx::Status::Ok || said == netx::Status::Again) {
+        said = netx::send(a, b"nobody").status
+        if netx::wait(netx::deadline(1), buffer).count > 1 { return 16 }
+        k = k + 1
+    }
+    if said != netx::Status::Closed { return 17 }
+    if !is_ok(netx::close(a)) || netx::live_count() != 1 { return 18 }
+    0
+}
+
+fn over_ipv6() {
+    let l = netx::listen(b"::1", 0u16, netx::flag_ipv6())
+    if !is_ok(l) { return 0 }
+    if !netx::is_ipv6(l.count) { return 1 }
+    let c = make(b"::1", cast(u16, netx::port(l.count).count), 0)
+    let a = take(l.count)
+    if c == 0 || a == 0 || !netx::is_ipv6(a) { return 2 }
+    if netx::send(c, b"six").count != 3 { return 3 }
+    let mut buffer = array(u8, 8)
+    if netx::recv_until(a, buffer, soon()).count != 3 { return 4 }
+    if !is_ok(netx::close(c)) || !is_ok(netx::close(a)) || !is_ok(netx::close(l.count)) { return 5 }
+    0
+}
+
+fn limit() {
+    let mut last = 0
+    let mut full = false
+    while !full {
+        let l = netx::listen(b"127.0.0.1", 0u16, 0)
+        if is_ok(l) { last = l.count } else {
+            if l.status != netx::Status::Exhausted { return 1 }
+            full = true
+        }
+    }
+    let most = netx::live_count()
+    if most + 1 < netx::capacity() { return 90 }
+    if most > netx::capacity() { return 2 }
+    if !is_ok(netx::close(last)) { return 3 }
+    let again = netx::listen(b"127.0.0.1", 0u16, 0)
+    if !is_ok(again) || again.count == last { return 4 }
+    if netx::port(last).status != netx::Status::Missing { return 5 }
+    0
+}
+
+fn main() {
+    if netx::capacity() != 4096 || netx::live_count() != 0 { return 1 }
+    let l = netx::listen(b"127.0.0.1", 0u16, 0)
+    if !is_ok(l) { return 2 }
+    let port = cast(u16, netx::port(l.count).count)
+    if port == 0u16 { return 3 }
+    let c = make(b"127.0.0.1", port, 0)
+    let a = take(l.count)
+    let streamed = stream(c, a)
+    if streamed != 0 { return 10 + streamed }
+    if !is_ok(netx::close(c)) || !is_ok(netx::close(a)) { return 4 }
+    let crowded = crowd(l.count, port)
+    if crowded != 0 { return 30 + crowded }
+    let wrong = mistakes(l.count, port)
+    if wrong != 0 { return 50 + wrong }
+    let sixth = over_ipv6()
+    if sixth != 0 { return 70 + sixth }
+    let full = limit()
+    if full == 90 { return 41 }
+    if full != 0 { return 80 + full }
+    42
+}

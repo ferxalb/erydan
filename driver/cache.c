@@ -80,7 +80,7 @@ static const char *runtime_of(const Program *p, Backend actual) {
 #ifdef HOST_MACOS_TOOLCHAIN
   return uses_netx(p) ? "libery_netx.a" : "libSystem";
 #else
-  return "linux-static";
+  return uses_netx(p) ? "libery_netx_linux.a" : "linux-static";
 #endif
 }
 static const char *verification_of(Backend actual) {
@@ -133,7 +133,8 @@ static bool resolve_backend(const Program *p, const Plan *plan, Backend *actual,
     return true;
   }
 #if defined(HOST_LD)
-  if (uses_netx(p)) {
+  /* Names of hosts and TLS are only in the C of this system. */
+  if (uses_netx(p) && needs_names(p)) {
     *actual = BACKEND_C;
     *fallback = true;
     return true;

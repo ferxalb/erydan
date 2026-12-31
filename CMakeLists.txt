@@ -146,6 +146,18 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     set(direct ON)
     target_compile_definitions(erydan PRIVATE HOST_LD="${CMAKE_LINKER}"
       HOST_TARGET="x86_64-linux")
+    # The runtime of std::netx that such a program is linked with. It has no C
+    # library, so nothing in it may ask for one: neither what a distribution adds
+    # to every compile nor a sanitizer.
+    add_library(ery_netx_linux STATIC ${sources_netx_linux})
+    target_include_directories(ery_netx_linux PRIVATE include runtime/netx)
+    target_compile_options(ery_netx_linux PRIVATE -ffreestanding -fno-pic
+      -fno-stack-protector -fcf-protection=none -fno-asynchronous-unwind-tables
+      -U_FORTIFY_SOURCE)
+    if(SANITIZE)
+      target_compile_options(ery_netx_linux PRIVATE -fno-sanitize=all)
+    endif()
+    add_dependencies(erydan ery_netx_linux)
   endif()
   # On macOS the linker and SDK are resolved on the destination host via xcrun
   # rather than baking build-machine paths into the binary.
@@ -963,6 +975,9 @@ endif()
 if(BUILD_TESTING)
   include(tests/preview.cmake)
   include(tests/updates.cmake)
+  if(UNIX AND NOT CMAKE_CROSSCOMPILING)
+    include(tests/netx_linux.cmake)
+  endif()
   # Last: it checks that every suite above is listed, and states how each runs.
   include(tests/profiles.cmake)
 endif()

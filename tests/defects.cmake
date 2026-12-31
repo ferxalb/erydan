@@ -44,8 +44,8 @@ step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAK
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
 set(code bulk bulk_read form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
-set(served std_edges streams access network http network_programs streams_programs access_programs)
-set(netx netx)
+set(served std_edges netx_servers streams access network http network_programs streams_programs access_programs)
+set(netx netx netx_engines netx_servers)
 set(wasm wasm command wasm_host wasm_modules) # the last two need an engine
 find_program(NODE node)
 if(NOT NODE)
@@ -56,12 +56,14 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test
+  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test spared_test image_test http_test network_client netx_test netx_servers_test
   wasm_test wasm_generated command_test stage)
-list(PREPEND code macho darwin arm64 inline) # they take a second or two
+list(PREPEND code macho darwin arm64 inline netx_engines) # they take a second or two
+list(PREPEND direct netx_engines)
 list(APPEND targets macho_test darwin_test arm64_test inline_test)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-  list(APPEND targets access_faults starved)
+  list(PREPEND netx netx_linux)
+  list(APPEND targets access_faults starved elf_netx_test netx_linux_test ery_netx_unoptimized erydan_lib64)
 else() # these need that system, and a defect that only they notice survives here
   list(REMOVE_ITEM code oom mutants_files mutants_types mutants_owners)
   list(REMOVE_ITEM targets oom_test mutant_test)
@@ -588,11 +590,11 @@ plant(${f} "if (t->text[past] != (arm64 ? 0 : 0xcc))" "if (false)")
 plant(${f} "l->target != t->main_id ||" "")
 set(f compiler/backend/check/object.c)
 plant(${f} "at != l->at" "false")
-plant(${f} "at != l->at || target != to" "at != l->at || (target != to && false)")
+plant(${f} "l->target, &to) || target != to" "l->target, &to) || (target != to && false)")
 plant(${f} "if (get(f, at++, 1) != 0xcc)" "if (!f || !at)")
 plant(${f} "if (flags & PT_RUNS)
         return false;" "")
-plant(${f} "stored != taken" "false")
+plant(${f} "stored != taken ||" "false ||")
 plant(${f} "(flags | PT_RUNS) != (PT_READ | PT_RUNS)" "false")
 plant(${f} "offset % PAGE != address % PAGE" "offset % PAGE > address % PAGE")
 plant(${f} "page < FIRST" "false")
@@ -605,7 +607,7 @@ plant(${f} "get(&f, code + at, 4) != ((target - at - 4) & UINT32_MAX)" "false")
 plant(${f} "&& same(&o, &f, code, done, o.text.size)" "")
 # The untrusted side, where the witness or a run has to say so.
 set(f compiler/backend/native/native.c)
-plant(${f} "if (!in_profile(program, with_netx, e))" "if (!in_profile(program, with_netx, e) && !program)")
+plant(${f} "if (!in_profile(program, with_netx, e) ||" "if ((!in_profile(program, with_netx, e) && !program) ||")
 plant(${f} "target->system != OS_LINUX" "false")
 plant(${f} "    w->every_check = true;" "    w->every_check = false;")
 plant(${f} "  if (refused && (w->leaves_out || w->nsteady)) {" "  if (w->leaves_out) {")
@@ -993,5 +995,6 @@ plant(${f} "(f->callable_bits[g->callable_off + w] >> (ord & 63) & 1)" "true")
 # the numbers before stay.
 set(f compiler/backend/c/emit.c)
 plant(${f} "i->op == INDEX ? value : (used & USE_P) != 0;" "i->op == INDEX || (used & USE_P) != 0;")
+include("${CMAKE_CURRENT_LIST_DIR}/defects_netx.cmake")
 
 finish()

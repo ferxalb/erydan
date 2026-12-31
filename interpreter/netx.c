@@ -66,10 +66,14 @@ bool host_netx(Machine *m, const Inst *i, unsigned at) {
                     m->v[i->arg[2]]));
     return true;
   }
-  case NETX_ACCEPT:
-    m->v[at] = netx_check_handle(
-        nx->accept(nx->context, m->v[i->arg[0]], m->v[i->arg[1]]));
+  case NETX_ACCEPT: {
+    const NetAnswer said =
+        nx->accept(nx->context, m->v[i->arg[0]], m->v[i->arg[1]]);
+    /* `Again` says what to watch for, as that of a transfer does. */
+    m->v[at] = said.outcome == NET_AGAIN ? netx_check_count(said, 0)
+                                         : netx_check_handle(said);
     return true;
+  }
   case NETX_RECV: {
     const Ref *buf = &m->r[i->arg[1]];
     if (!spend(m, buf->n / 8 + (buf->n % 8 != 0), i->at))

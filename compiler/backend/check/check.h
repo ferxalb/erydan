@@ -240,7 +240,9 @@ bool witness_exports(const Text *);
 bool witness_entry_arm64(const Text *, uint32_t k, uint32_t *link);
 /* Whether these bytes are a static executable whose only executable
    bytes are the text of that object with every link resolved, which starts at
-   its entry, and in which nothing is both writable and executable. */
+   its entry, and in which nothing is both writable and executable. If the
+   object calls the runtime of std::netx, the file has other code and memory
+   beside that text, and each such call goes to the function of its name. */
 bool witness_image(const unsigned char *object, size_t, const unsigned char *,
                    size_t);
 /* The same for one that was made without a linker, of which there is only one

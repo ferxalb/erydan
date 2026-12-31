@@ -199,6 +199,9 @@ void infer_facts(Work *);
 /* profile.c. The first thing in the program that the backend does not take, as
    a diagnostic, or true. */
 bool in_profile(const Program *, bool with_netx, Error *);
+/* Whether main reaches neither names of hosts nor the settings of TLS, which
+   the runtime of std::netx for Linux does not have. */
+bool without_names(const Program *, Error *);
 /* Whether the program needs the state of the runtime. */
 bool allocates(const IR *);
 /* live.c */
@@ -274,6 +277,9 @@ bool x64_library_runtime(Code *, System, uint32_t *entry,
 /* elf.c and macho.c. The object of each system. */
 /* elf.c. What the local names of an object are made of. */
 extern const char *const routine_name[];
+enum { NETX_CALLS = 9 };
+uint32_t netx_called(const Text *, uint32_t rank[NETX_CALLS],
+                     const char *name[NETX_CALLS]);
 unsigned digits(uint32_t);
 unsigned write_number(char *to, uint32_t v); /* how many bytes it took */
 bool write_elf(const Text *, unsigned char **out, size_t *size);

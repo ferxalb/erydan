@@ -595,9 +595,9 @@ static int targets(void) {
   return 0;
 }
 /* Whether a program with std::netx can be made, by the way that `run` and
-   `build` take here without a backend named: macOS links an archive that
-   stands beside the compiler, and elsewhere the C compiler has to build it,
-   with the TLS library if this driver was configured with one. */
+   `build` take here without a backend named: a native program links an archive
+   that stands beside the compiler, and where there is none the C compiler has
+   to build it, with the TLS library if this driver was configured with one. */
 static bool network_here(const char *program) {
 #ifdef HOST_MACOS_TOOLCHAIN
   char runtime[4096];
@@ -611,8 +611,11 @@ static bool network_here(const char *program) {
   Error e;
   Program *p = compile_modules(s, 1, &e);
   const bool made =
-      p && make_program(p, &(Plan){.backend = BACKEND_C, .net = true}, NULL,
-                        program, NULL, &e);
+      p && make_program(
+               p,
+               &(Plan){.backend = native_here() ? BACKEND_NATIVE : BACKEND_C,
+                       .net = true},
+               NULL, program, NULL, &e);
   if (made)
     unlink(program);
   release(p);

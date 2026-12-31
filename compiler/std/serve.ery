@@ -37,42 +37,56 @@ fn clamped_timeout(ms: u64) {
     ms
 }
 
-fn opened(server: site::Server, port: u64, flags: u64, has_tls: bool, identity: u8[], password: u8[]) {
-    if port > 65535 { return unopened(2, b"a port is at most 65535\n") }
+struct Begun { code: u64, worker: bool }
+
+fn stopped(code: u64, message: u8[]) {
+    if len(message) > 0 { console::err(message) }
+    Begun { code: code, worker: false }
+}
+
+fn places_of(server: site::Server) {
+    let share = (server.connections + server.workers - 1) / server.workers
+    if share > 1024 { return 1024 }
+    share
+}
+
+fn buffers_of(server: site::Server) {
+    let pool = 960000 / (server.input + server.output)
+    let share = places_of(server)
+    if pool > share { return share }
+    pool
+}
+
+fn begun(server: site::Server, port: u64, flags: u64) {
+    if port > 65535 { return stopped(2, b"a port is at most 65535\n") }
     if server.workers == 0 || server.workers > 64 {
-        return unopened(2, b"workers must be between 1 and 64\n")
+        return stopped(2, b"workers must be between 1 and 64\n")
     }
     if server.connections == 0 || server.connections > 4096 || server.input < 1024 || server.input > 262144
         || server.output < 1024 || server.output > 262144
         || server.input + server.output > 524288 {
-        return unopened(2, b"the limits of the server do not fit\n")
+        return stopped(2, b"the limits of the server do not fit\n")
     }
-    let mut per_worker = (server.connections + server.workers - 1) / server.workers
-    if per_worker > 1024 { per_worker = 1024 }
-    let mut pool = 960000 / (server.input + server.output)
-    if pool > per_worker { pool = per_worker }
-    if pool == 0 { return unopened(2, b"the limits of the server do not fit\n") }
-    let tmo = clamped_timeout(server.timeout_ms)
-    let ig_tmo = netx::set_timeout_ms(tmo)
+    if buffers_of(server) == 0 { return stopped(2, b"the limits of the server do not fit\n") }
+    let ig_tmo = netx::set_timeout_ms(clamped_timeout(server.timeout_ms))
     let sup = netx::supervise(server.workers, port, flags, server.public)
     if sup.status != netx::Status::Ok {
-        return unopened(3, b"multi-worker supervisor failed to start\n")
+        return stopped(3, b"multi-worker supervisor failed to start\n")
     }
-    if sup.count == 2 { return unopened(99, b"") }
-    let is_worker = sup.count == 1
-    if has_tls {
-        let known = netx::tls_set_identity(identity, password)
-        if known.status == netx::Status::Failed {
-            return unopened(3, b"TLS identity import requires in-memory import support (macOS 15+); refusing login keychain persistence\n")
-        }
-        if known.status != netx::Status::Ok {
-            return unopened(3, b"the identity of the server is not valid\n")
-        }
-    }
+    if sup.count == 2 { return stopped(99, b"") }
+    Begun { code: 0, worker: sup.count == 1 }
+}
+
+fn listening(public: bool, port: u64, flags: u64) {
+    if public { return netx::listen(b"0.0.0.0", cast(u16, port), flags) }
+    netx::listen(b"127.0.0.1", cast(u16, port), flags)
+}
+
+fn opened(server: site::Server, port: u64, flags: u64, is_worker: bool) {
+    let per_worker = places_of(server)
+    let pool = buffers_of(server)
     let signals = netx::enable_signals()
-    let mut address = core::copied(b"127.0.0.1")
-    if server.public { address = core::copied(b"0.0.0.0") }
-    let bound = netx::listen(address, cast(u16, port), flags)
+    let bound = listening(server.public, port, flags)
     if bound.status != netx::Status::Ok { return unopened(3, b"the port cannot be opened\n") }
     let actual = netx::port(bound.count)
     let mut state = own(u64, 4128 + per_worker * 10 + pool)
@@ -80,7 +94,7 @@ fn opened(server: site::Server, port: u64, flags: u64, has_tls: bool, identity: 
     state[2] = per_worker
     state[3] = server.input
     state[4] = server.output
-    state[15] = tmo * 1000000
+    state[15] = clamped_timeout(server.timeout_ms) * 1000000
     state[24] = pool
     state[25] = server.max_body
     if flags != 0 { state[12] = 1 }
@@ -93,11 +107,22 @@ fn opened(server: site::Server, port: u64, flags: u64, has_tls: bool, identity: 
 }
 
 pub fn open(server: site::Server, port: u64) {
-    opened(server, port, 0, false, b"", b"")
+    let start = begun(server, port, 0)
+    if start.code != 0 { return unopened(start.code, b"") }
+    opened(server, port, 0, start.worker)
 }
 
 pub fn open_tls(server: site::Server, port: u64, identity: u8[], password: u8[]) {
-    opened(server, port, netx::flag_tls(), true, identity, password)
+    let start = begun(server, port, netx::flag_tls())
+    if start.code != 0 { return unopened(start.code, b"") }
+    let known = netx::tls_set_identity(identity, password)
+    if known.status == netx::Status::Failed {
+        return unopened(3, b"TLS identity import requires in-memory import support (macOS 15+); refusing login keychain persistence\n")
+    }
+    if known.status != netx::Status::Ok {
+        return unopened(3, b"the identity of the server is not valid\n")
+    }
+    opened(server, port, netx::flag_tls(), start.worker)
 }
 
 fn watch(c: mut u64[], want: u64) {
@@ -263,11 +288,13 @@ fn receive(c: mut u64[], input: mut u8[]) {
     Flow { done: true, stays: true }
 }
 
+fn known(handle: u64) { 32 + (handle & 4095) }
+
 fn drop_place(state: mut u64[], place: u64) {
     release_buf(state, place)
     let at = slot(place)
     let handle = state[at]
-    state[32 + (handle & 4095)] = 0
+    state[known(handle)] = 0
     let ignored = netx::close(handle)
     let mut i = 0
     while i < 10 {
@@ -344,7 +371,7 @@ fn welcome(state: mut u64[], input: mut u8[], output: mut u8[]) {
         state[at + 7] = netx::watch_read()
         state[at + 8] = 0
         state[at + 9] = 0
-        state[32 + (came.count & 4095)] = place + 1
+        state[known(came.count)] = place + 1
         state[8] = state[8] + 1
         if state[12] != 0 { let begun = proceed(state, input, output, place, false) }
     }
@@ -385,7 +412,7 @@ pub fn next(state: mut u64[], input: mut u8[], output: mut u8[], events: mut u8[
             } else if handle == state[1] {
                 if state[9] == 0 { welcome(state, input, output) }
             } else {
-                let place = state[32 + (handle & 4095)]
+                let place = state[known(handle)]
                 if place != 0 && state[slot(place - 1)] == handle {
                     if proceed(state, input, output, place - 1, true) { return true }
                 }

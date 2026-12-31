@@ -8,6 +8,8 @@
 # exist twice. c_writers
 # and ery_writers are the two forms of those: `stage` links the first and the
 # driver the second. wasm, cli, cli_unix, cli_posix and netx are what they say.
+# netx_linux is the runtime of std::netx for native programs of x86_64-linux, which
+# has no C library. Only CMake builds for Linux.
 # Settings that both builds use are here too. `cflags` warnings are those of
 # every C source. A line that begins with `macos` holds on macOS only.
 cflags -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow
@@ -167,6 +169,11 @@ source netx runtime/netx/netx_dns.c
 source netx runtime/netx/netx_supervisor.c
 source netx runtime/netx/netx_tls.c
 source netx runtime/netx/netx_abi.c
+source netx_linux runtime/netx/netx_core.c
+source netx_linux runtime/netx/netx_supervisor.c
+source netx_linux runtime/netx/netx_tls.c
+source netx_linux runtime/netx/netx_abi.c
+source netx_linux runtime/netx/netx_linux.c
 part driver/sha256.c revision sha256
 part driver/archive.c archive
 part driver/inspect.c inspect

@@ -212,8 +212,15 @@ static int nx_ev_sync(NxSock *s, unsigned char want) {
   s->watch = want;
   return 0;
 }
+/* The two ends of a handle, whose layout is in ery.h. */
+static uint32_t nx_index(uint64_t h) {
+  return (uint32_t)(h & ((1u << NETX_INDEX_BITS) - 1));
+}
+static uint32_t nx_handle(uint32_t gen, uint32_t index) {
+  return (gen << NETX_INDEX_BITS) | index;
+}
 static NxSock *nx_get(uint64_t h) {
-  uint32_t slot = (uint32_t)(h & 0xffffu);
+  const uint32_t slot = nx_index(h);
   if (!h || h > UINT32_MAX || !slot || slot >= nx_cap)
     return NULL;
   return nx_tab[slot].active && nx_tab[slot].handle == (uint32_t)h
@@ -272,12 +279,10 @@ void nx_cleanup(void *ctx) {
 }
 static NxSock *nx_alloc_slot(void) {
   for (uint32_t i = 1; i < nx_cap; i++)
-    if (!nx_tab[i].active) {
+    if (!nx_tab[i].active && nx_tab[i].gen < NETX_LAST_GENERATION) {
       NxSock *s = &nx_tab[i];
-      s->gen = (s->gen & 0xfffeu) + 1u;
-      if (!s->gen)
-        s->gen = 1;
-      s->handle = (s->gen << 16) | i;
+      s->gen++;
+      s->handle = nx_handle(s->gen, i);
       s->fd = -1;
       s->active = 1;
       s->high_water = 65536;
@@ -300,7 +305,7 @@ static NxSock *nx_alloc_slot(void) {
   nx_cap = nc;
   NxSock *s = &nx_tab[i];
   s->gen = 1;
-  s->handle = (s->gen << 16) | i;
+  s->handle = nx_handle(s->gen, i);
   s->fd = -1;
   s->active = 1;
   s->high_water = 65536;
@@ -559,6 +564,8 @@ NetAnswer nx_accept(void *ctx, uint64_t lh, uint64_t flags) {
     close(fd);
     return nx_err(e, 0);
   }
+  /* The table may move for one more, and the listener with it. */
+  const bool with_tls = ls->listen_tls || (flags & 1);
   NxSock *cs = nx_alloc_slot();
   if (!cs) {
     close(fd);
@@ -566,7 +573,7 @@ NetAnswer nx_accept(void *ctx, uint64_t lh, uint64_t flags) {
   }
   cs->fd = fd;
   cs->is_v6 = (unsigned char)(ss.ss_family == AF_INET6);
-  if (ls->listen_tls || (flags & 1)) {
+  if (with_tls) {
     cs->is_tls = 1;
     if (nx_tls_attach(cs, 1, NULL, 0) != 0) {
       nx_close_slot(cs);

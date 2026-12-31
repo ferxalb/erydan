@@ -3,7 +3,7 @@
    wait, more of them than have a place, and the end at a signal. The expected
    bytes are written here.
 
-     serve_test ERYDAN API.ery */
+     serve_test ERYDAN API.ery [BACKEND] */
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
@@ -23,6 +23,7 @@
 #include <unistd.h>
 enum { ROOM = 32768, PLACES = 48 };
 static pid_t server;
+static const char *backend; /* or what is taken without one named */
 static char directory[] = P_tmpdir "/ery-serve-XXXXXX", source[64];
 static unsigned short port;
 static void clean(void) {
@@ -266,7 +267,8 @@ static void start(const char *erydan, const char *api) {
     dup2(out[1], 1);
     close(out[0]);
     close(out[1]);
-    execl(erydan, erydan, "run", source, "--allow-net", (char *)NULL);
+    execl(erydan, erydan, "run", source, "--allow-net",
+          backend ? "--backend" : (char *)NULL, backend, (char *)NULL);
     _exit(127);
   }
   close(out[1]);
@@ -283,7 +285,8 @@ static void start(const char *erydan, const char *api) {
   REQUIRE(strstr(text, "listening"));
 }
 int main(int argc, char **argv) {
-  REQUIRE(argc == 3);
+  REQUIRE(argc == 3 || argc == 4);
+  backend = argv[3];
   signal(SIGPIPE, SIG_IGN);
   atexit(clean);
   start(argv[1], argv[2]);

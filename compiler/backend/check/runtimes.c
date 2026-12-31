@@ -465,12 +465,10 @@ bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
     const Link *l = &t->links[k];
     if (LINK_EXTERNAL(0) - l->target < EXTERNALS) {
       const uint32_t ext = LINK_EXTERNAL(0) - l->target;
-      if (t->system != OS_MACOS)
-        return false;
-      if (is_external_netx(ext)) {
-        if (l->at >= t->entry)
-          return false;
-      } else if (l->at < t->entry)
+      /* Only functions call the runtime of std::netx. On Linux nothing else is
+         outside: a runtime there asks the kernel itself. */
+      if (is_external_netx(ext) ? l->at >= t->entry
+                                : t->system != OS_MACOS || l->at < t->entry)
         return false;
     } else if (l->at >= t->entry) {
       if (library || l->target != t->main_id ||

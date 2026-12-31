@@ -23,6 +23,7 @@ enum {
   R_X86_64_PLT32 = 4
 };
 enum { TEXT = 1, RELOCATIONS, SYMBOLS, STRINGS, NAMES, NOTE };
+enum { UNDEFINED = 0x10 }; /* a global symbol of no type */
 static const char names[] =
     "\0.text\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack";
 enum {
@@ -43,6 +44,30 @@ const char *const routine_name[] = {
     "ery_receive",     "ery_send",     "ery_close",    "ery_return"};
 _Static_assert(sizeof routine_name / sizeof *routine_name == ROUTINES,
                "a name for each routine");
+/* What an object can ask of the runtime of std::netx, by its external. */
+static const char *const netx_name[NETX_CALLS] = {
+    "ery_netx_bind", "ery_netx_connect",    "ery_netx_accept",
+    "ery_netx_recv", "ery_netx_send",       "ery_netx_wait",
+    "ery_netx_ctl",  "ery_netx_tls_config", "ery_netx_resolve"};
+_Static_assert(EXTERNAL_NETX_RESOLVE - EXTERNAL_NETX_BIND == NETX_CALLS - 1,
+               "a name for each call");
+/* Which of them the links of a text name, and the place of each among those. */
+uint32_t netx_called(const Text *t, uint32_t rank[NETX_CALLS],
+                     const char *name[NETX_CALLS]) {
+  bool called[NETX_CALLS] = {false};
+  uint32_t n = 0;
+  for (uint32_t k = 0; k < t->nlinks; k++) {
+    const uint32_t external = LINK_EXTERNAL(0) - t->links[k].target;
+    if (is_external_netx(external))
+      called[external - EXTERNAL_NETX_BIND] = true;
+  }
+  for (uint32_t k = 0; k < NETX_CALLS; k++)
+    if (called[k]) {
+      rank[k] = n;
+      name[n++] = netx_name[k];
+    }
+  return n;
+}
 unsigned digits(uint32_t v) {
   unsigned n = 1;
   while (v /= 10)
@@ -57,6 +82,18 @@ unsigned write_number(char *to, uint32_t v) {
 }
 #endif
 static uint64_t aligned(uint64_t n) { return (n + 15) & ~UINT64_C(15); }
+/* The place in the table of symbols of what a link calls: a function, a routine
+   of this text, or what the linker has to find. */
+static uint32_t symbol_of(const Text *t, uint32_t target, uint32_t named,
+                          uint32_t globals, const uint32_t rank[ROUTINES],
+                          const uint32_t called[NETX_CALLS]) {
+  const uint32_t external = LINK_EXTERNAL(0) - target;
+  if (target < t->nf)
+    return target + 1;
+  return is_external_netx(external) ? t->nf + 1 + named + globals +
+                                          called[external - EXTERNAL_NETX_BIND]
+                                    : t->nf + 1 + rank[UINT32_MAX - target];
+}
 static bool flush_syms(uint64_t *rows, uint32_t *count, unsigned char **at,
                        unsigned char *limit) {
   if (!*count)
@@ -78,7 +115,7 @@ static bool push_sym(uint64_t *rows, uint32_t *count, unsigned char **at,
   uint64_t *r = &rows[*count * 5];
   r[0] = name;
   r[1] = info;
-  r[2] = name ? TEXT : 0;
+  r[2] = info && info != UNDEFINED ? TEXT : 0;
   r[3] = value;
   r[4] = size;
   (*count)++;
@@ -102,7 +139,12 @@ bool write_elf(const Text *t, unsigned char **out, size_t *size) {
     }
   for (uint32_t k = 0; k < t->nf; k++)
     strings += STEM + digits(k) + 1;
-  const uint64_t symbols = (uint64_t)t->nf + named + 1 + globals,
+  uint32_t called[NETX_CALLS] = {0};
+  const char *outside[NETX_CALLS];
+  const uint32_t undefined = netx_called(t, called, outside);
+  for (uint32_t k = 0; k < undefined; k++)
+    strings += strlen(outside[k]) + 1;
+  const uint64_t symbols = (uint64_t)t->nf + named + 1 + globals + undefined,
                  links = (uint64_t)t->nlinks * RELA;
   const uint64_t text_at = EHDR, links_at = aligned(text_at + t->size),
                  symbols_at = aligned(links_at + links),
@@ -129,9 +171,7 @@ bool write_elf(const Text *t, unsigned char **out, size_t *size) {
     for (uint32_t j = 0; j < some; j++) {
       const Link *l = &t->links[k + j];
       rows[3 * j] = l->at;
-      rows[3 * j + 1] = l->target < t->nf
-                            ? l->target + 1
-                            : t->nf + 1 + rank[UINT32_MAX - l->target];
+      rows[3 * j + 1] = symbol_of(t, l->target, named, globals, rank, called);
       rows[3 * j + 2] = R_X86_64_PLT32;
     }
     const uint32_t need = some * RELA;
@@ -178,6 +218,13 @@ bool write_elf(const Text *t, unsigned char **out, size_t *size) {
     ok = push_sym(rows, &buffered, &cursor, sym_limit, name, 0x12, t->entry,
                   t->routine[ROUTINE_TRAP] - t->entry);
     memcpy(text + name, entry, sizeof entry);
+    name += sizeof entry;
+  }
+  for (uint32_t k = 0; ok && k < undefined; k++) {
+    const size_t n = strlen(outside[k]) + 1;
+    ok = push_sym(rows, &buffered, &cursor, sym_limit, name, UNDEFINED, 0, 0);
+    memcpy(text + name, outside[k], n);
+    name += (uint32_t)n;
   }
   if (!ok || !flush_syms(rows, &buffered, &cursor, sym_limit)) {
     free(bytes);
@@ -189,7 +236,7 @@ bool write_elf(const Text *t, unsigned char **out, size_t *size) {
       NAME_TEXT,     1, 6,    text_at,    t->size,       0,         0,          16,   0,
       NAME_RELA,     4, 0x40, links_at,   links,         SYMBOLS,   TEXT,       8,    RELA,
       NAME_SYMTAB,   2, 0,    symbols_at, symbols * SYM, STRINGS,
-      (uint32_t)symbols - globals,                         8,         SYM,
+      (uint32_t)symbols - globals - undefined,             8,         SYM,
       NAME_STRTAB,   3, 0,    strings_at, strings,       0,         0,          1,    0,
       NAME_SHSTRTAB, 3, 0,    names_at,   sizeof names,  0,         0,          1,    0,
       NAME_NOTE,     1, 0,    table_at,   0,             0,         0,          1,    0};

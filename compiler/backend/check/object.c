@@ -18,6 +18,7 @@ enum {
 };
 enum { PROGBITS = 1, SYMTAB = 2, STRTAB = 3, RELOCATIONS = 4 };
 enum { WRITABLE = 1, ALLOCATED = 2, RUNS = 4, INFO_LINK = 0x40 };
+enum { NETX_CALLS = EXTERNAL_NETX_RESOLVE - EXTERNAL_NETX_BIND + 1 };
 enum { PT_RUNS = 1, PT_READ = 4 };
 typedef struct {
   const unsigned char *at;
@@ -53,6 +54,8 @@ static Section section(const File *f, uint64_t table, unsigned k) {
 typedef struct {
   File f;
   Section text, links, symbols;
+  uint32_t outside; /* the last symbols, which the linker has to find */
+  uint32_t external[NETX_CALLS]; /* and what each of them is */
   uint32_t text_index;
 } Relocatable;
 static bool named(const File *f, const Section *names, uint64_t at,
@@ -60,6 +63,34 @@ static bool named(const File *f, const Section *names, uint64_t at,
   size_t n = strlen(want) + 1;
   return at <= names->size && n <= names->size - at &&
          !memcmp(f->at + names->offset + at, want, n);
+}
+/* What code can call that is not in its object: the runtime of std::netx, by
+   these names and no others. The writers have a list of their own. */
+static const char *const outside_name[NETX_CALLS] = {
+    "ery_netx_bind", "ery_netx_connect",    "ery_netx_accept",
+    "ery_netx_recv", "ery_netx_send",       "ery_netx_wait",
+    "ery_netx_ctl",  "ery_netx_tls_config", "ery_netx_resolve"};
+/* The symbols that are not defined stand behind all others, each once and in
+   the order above. One that is anything else is taken for a symbol of the text
+   and is refused as that. */
+static bool find_outside(Relocatable *o, const Section *names) {
+  const File *f = &o->f;
+  const uint64_t n = o->symbols.size / SYM;
+  uint64_t first = n;
+  while (first > 1 && !get(f, o->symbols.offset + (first - 1) * SYM + 6, 2))
+    first--;
+  uint32_t next = 0; /* it only goes on, so there are no more than names */
+  for (uint64_t k = first; k < n; k++) {
+    const uint64_t at = o->symbols.offset + k * SYM;
+    while (next < NETX_CALLS &&
+           !named(f, names, get(f, at, 4), outside_name[next]))
+      next++;
+    if (next == NETX_CALLS || get(f, at + 4, 2) != 0x10 || get(f, at + 8, 8) ||
+        get(f, at + 16, 8))
+      return false;
+    o->external[o->outside++] = EXTERNAL_NETX_BIND + next++;
+  }
+  return true;
 }
 static bool open_object(Relocatable *o, const unsigned char *bytes,
                         size_t size) {
@@ -113,10 +144,11 @@ static bool open_object(Relocatable *o, const unsigned char *bytes,
   }
   return stack && texts == 1 && tables == 1 && symbols && relocations &&
          o->links.link == symbols && o->links.info == o->text_index &&
-         o->symbols.link < count && all[o->symbols.link].type == STRTAB;
+         o->symbols.link < count && all[o->symbols.link].type == STRTAB &&
+         find_outside(o, &all[o->symbols.link]);
 }
-/* Where a symbol of the text lies. The first symbol is empty and no other may
-   be undefined, so nothing from outside can be linked in. */
+/* Where a symbol of the text lies. The first symbol is empty, and none that the
+   linker has to find is taken for one. */
 static bool symbol(const Relocatable *o, uint64_t k, uint64_t *value) {
   if (!k || k >= o->symbols.size / SYM)
     return false;
@@ -124,10 +156,10 @@ static bool symbol(const Relocatable *o, uint64_t k, uint64_t *value) {
   *value = get(&o->f, at + 8, 8);
   return get(&o->f, at + 6, 2) == o->text_index && *value < o->text.size;
 }
-/* The last `globals` symbols are global and all others local, and each is a
-   function. `value` is where the last one lies. */
+/* The last `globals` symbols of the text are global and all others local, and
+   each is a function. `value` is where the last one lies. */
 static bool symbols(const Relocatable *o, uint32_t globals, uint64_t *value) {
-  uint64_t n = o->symbols.size / SYM;
+  uint64_t n = o->symbols.size / SYM - o->outside;
   if (n < 1 + (uint64_t)globals || o->symbols.info != n - globals)
     return false;
   for (uint64_t k = 1; k < n; k++) {
@@ -144,6 +176,8 @@ static bool start(const Relocatable *o, uint64_t *value) {
 /* The global symbols are the entries of a library, each with its name. */
 static bool exports(const Relocatable *o, const Text *t) {
   uint64_t value, n = o->symbols.size / SYM;
+  if (o->outside)
+    return false;
   if (!symbols(o, t->nexported, &value))
     return false;
   const uint64_t table = get(&o->f, 40, 8);
@@ -164,14 +198,18 @@ static bool exports(const Relocatable *o, const Text *t) {
   }
   return true;
 }
-/* The k-th relocation: a call, whose field is filled with S - P - 4. */
+/* The k-th relocation: a call, whose field is filled with S - P - 4. `external`
+   is what it calls outside of the text, or EXTERNALS and `target` is where. */
 static bool relocation(const Relocatable *o, uint64_t k, uint64_t *at,
-                       uint64_t *target) {
+                       uint64_t *target, uint32_t *external) {
   uint64_t r = o->links.offset + k * RELA;
   *at = get(&o->f, r, 8);
+  const uint64_t s = get(&o->f, r + 12, 4), n = o->symbols.size / SYM;
+  const bool outside = s < n && n - s <= o->outside;
+  *external = outside ? o->external[s - (n - o->outside)] : EXTERNALS;
   return get(&o->f, r + 8, 4) == PLT32 &&
          get(&o->f, r + 16, 8) == UINT64_MAX - 3 &&
-         symbol(o, get(&o->f, r + 12, 4), target) && *at < o->text.size &&
+         (outside || symbol(o, s, target)) && *at < o->text.size &&
          o->text.size - *at >= 4;
 }
 bool witness_object(const Text *t, const unsigned char *bytes, size_t size) {
@@ -190,8 +228,12 @@ bool witness_object(const Text *t, const unsigned char *bytes, size_t size) {
     return false;
   for (uint32_t k = 0; k < t->nlinks; k++) {
     const Link *l = &t->links[k];
-    if (!witness_target(t, routine, l->target, &to) ||
-        !relocation(&o, k, &at, &target) || at != l->at || target != to)
+    uint32_t external;
+    if (!relocation(&o, k, &at, &target, &external) || at != l->at)
+      return false;
+    if (is_external_netx(external)
+            ? l->target != LINK_EXTERNAL(external)
+            : !witness_target(t, routine, l->target, &to) || target != to)
       return false;
   }
   return true;
@@ -227,6 +269,158 @@ static bool mappable(uint64_t offset, uint64_t address, uint64_t taken,
   *past = address + taken;
   return true;
 }
+/* Where the file says that a function lies that every part of it may call. The
+   name has to be there once. */
+static bool global_function(const File *f, const Section *symbols,
+                            const Section *names, const char *want,
+                            uint64_t *address) {
+  unsigned found = 0;
+  for (uint64_t at = symbols->offset; at < symbols->offset + symbols->size;
+       at += SYM)
+    if (get(f, at + 4, 1) >> 4 && named(f, names, get(f, at, 4), want)) {
+      if (get(f, at + 4, 1) != 0x12 || !get(f, at + 6, 2))
+        return false;
+      *address = get(f, at + 8, 8);
+      found++;
+    }
+  return found == 1;
+}
+/* The names of a linked file, for the calls of the runtime. A section that asks
+   somebody to finish the file, or to run something before its entry, says that
+   this is not the whole program. */
+static bool names_of(const File *f, Section *symbols, Section *names) {
+  enum { MOST = 64, HAS_THREADS = 0x400 };
+  const uint64_t table = get(f, 40, 8), count = get(f, 60, 2);
+  unsigned found = 0;
+  if (!count || count > MOST || get(f, 58, 2) != SHDR ||
+      !within(f, table, count * SHDR))
+    return false;
+  for (unsigned k = 0; k < count; k++) {
+    const Section s = section(f, table, k);
+    /* Notes and memory that begins empty are the other kinds there may be. */
+    if ((s.type > STRTAB && s.type != 7 && s.type != 8) ||
+        s.flags & HAS_THREADS)
+      return false;
+    if (s.type != SYMTAB)
+      continue;
+    if (s.entry != SYM || s.size % SYM || !within(f, s.offset, s.size) ||
+        s.link >= count)
+      return false;
+    *symbols = s;
+    *names = section(f, table, (unsigned)s.link);
+    if (names->type != STRTAB || !within(f, names->offset, names->size))
+      return false;
+    found++;
+  }
+  return found == 1;
+}
+/* That each section which the program has in memory lies in one segment that
+   the kernel maps, at the same distance from its beginning in the file and with
+   the permissions that the section needs. Memory that begins empty is not in
+   the file. The headers of the file were bounded before. */
+static bool all_mapped(const File *f) {
+  enum { SEGMENT = 1, PT_WRITE = 2, EMPTY = 8 };
+  const uint64_t segments = get(f, 32, 8), count = get(f, 56, 2),
+                 sections = get(f, 40, 8), many = get(f, 60, 2);
+  for (unsigned k = 0; k < many; k++) {
+    const Section s = section(f, sections, k);
+    if (!(s.flags & ALLOCATED))
+      continue;
+    const uint64_t needs = PT_READ | (s.flags & WRITABLE ? PT_WRITE : 0) |
+                           (s.flags & RUNS ? PT_RUNS : 0);
+    bool mapped = false;
+    for (unsigned j = 0; j < count && !mapped; j++) {
+      const uint64_t at = segments + (uint64_t)j * PHDR;
+      const uint64_t offset = get(f, at + 8, 8), address = get(f, at + 16, 8),
+                     held = get(f, at + (s.type == EMPTY ? 40 : 32), 8),
+                     from = s.address - address;
+      mapped = get(f, at, 4) == SEGMENT &&
+               (get(f, at + 4, 4) & needs) == needs && s.address >= address &&
+               from <= held && s.size <= held - from &&
+               (s.type == EMPTY ||
+                (s.offset >= offset && s.offset - offset == from));
+    }
+    if (!mapped)
+      return false;
+  }
+  return true;
+}
+/* The same for a program with the runtime of std::netx, which is code of its
+   own beside that of the object and has memory that it writes. That code is
+   trusted and not read. What is shown is that the text of the object is there
+   unchanged and is entered at its start, that each of its calls goes to the
+   function of that name, outside of the text, that nothing is both written and
+   run, that what the runtime keeps in memory is mapped, and that the kernel
+   alone loads the file. */
+static bool netx_image(const Relocatable *o, uint64_t begin, const File *f) {
+  enum { SEGMENT = 1, NOTE = 4, TABLE = 6, PT_WRITE = 2 };
+  Section names = {0}, table_of = {0};
+  const uint64_t table = get(f, 32, 8), count = get(f, 56, 2),
+                 entry = get(f, 24, 8);
+  if (!count || count > SEGMENTS || !within(f, table, count * PHDR) ||
+      !names_of(f, &table_of, &names))
+    return false;
+  uint64_t past = 0, code = 0, home = 0, length = 0;
+  unsigned running = 0, written = 0, stacks = 0;
+  for (unsigned k = 0; k < count; k++) {
+    const uint64_t at = table + (uint64_t)k * PHDR, type = get(f, at, 4),
+                   flags = get(f, at + 4, 4), offset = get(f, at + 8, 8),
+                   address = get(f, at + 16, 8), stored = get(f, at + 32, 8),
+                   taken = get(f, at + 40, 8);
+    if (type == UINT32_C(0x6474e551)) { /* PT_GNU_STACK, which never runs */
+      stacks += flags & PT_RUNS ? 2 : 1;
+      continue;
+    }
+    if (type == NOTE || type == TABLE || type == UINT32_C(0x6474e553))
+      continue;
+    if (type != SEGMENT || !within(f, offset, stored) || stored > taken ||
+        !mappable(offset, address, taken, &past) || !(flags & PT_READ) ||
+        flags > (PT_READ | PT_WRITE | PT_RUNS))
+      return false;
+    if (flags & PT_WRITE) {
+      written += flags & PT_RUNS ? 2 : 1;
+      continue;
+    }
+    if (stored != taken)
+      return false;
+    if (!(flags & PT_RUNS))
+      continue;
+    code = offset;
+    home = address;
+    length = taken;
+    running++;
+  }
+  if (running != 1 || written > 1 || stacks != 1 || entry < home ||
+      entry - home < begin || !all_mapped(f))
+    return false;
+  /* The linker may put the text anywhere in that segment. */
+  const uint64_t text = entry - home - begin;
+  if (text % 16 || text > length || o->text.size > length - text ||
+      o->text.size > INT32_MAX)
+    return false;
+  uint64_t done = 0, at, target;
+  uint32_t external;
+  for (uint64_t k = 0; k < o->links.size / RELA; k++) {
+    if (!relocation(o, k, &at, &target, &external) || at < done ||
+        !same(o, f, code + text, done, at))
+      return false;
+    if (is_external_netx(external)) {
+      uint64_t address;
+      if (!global_function(f, &table_of, &names,
+                           outside_name[external - EXTERNAL_NETX_BIND],
+                           &address) ||
+          address < home || address - home >= length)
+        return false;
+      target = address - home - text; /* below 0 if it is before the text */
+      if (target < o->text.size)
+        return false;
+    }
+    if (get(f, code + text + at, 4) != ((target - at - 4) & UINT32_MAX))
+      return false;
+    done = at + 4;
+  }
+  return same(o, f, code + text, done, o->text.size);
+}
 bool witness_image(const unsigned char *object, size_t object_size,
                    const unsigned char *bytes, size_t size) {
   enum { SEGMENT = 1, NOTE = 4, TABLE = 6 };
@@ -236,6 +430,8 @@ bool witness_image(const unsigned char *object, size_t object_size,
   if (!open_object(&o, object, object_size) || !start(&o, &begin) ||
       !header(&f, EXECUTABLE) || get(&f, 54, 2) != PHDR)
     return false;
+  if (o.outside)
+    return netx_image(&o, begin, &f);
   uint64_t table = get(&f, 32, 8), count = get(&f, 56, 2),
            entry = get(&f, 24, 8);
   if (!count || count > SEGMENTS || !within(&f, table, count * PHDR))
@@ -272,8 +468,9 @@ bool witness_image(const unsigned char *object, size_t object_size,
   if (running != 1 || stacks != 1)
     return false;
   uint64_t done = 0, at, target;
+  uint32_t external; /* none, since the object asks for nothing outside */
   for (uint64_t k = 0; k < o.links.size / RELA; k++) {
-    if (!relocation(&o, k, &at, &target) || at < done ||
+    if (!relocation(&o, k, &at, &target, &external) || at < done ||
         !same(&o, &f, code, done, at) ||
         get(&f, code + at, 4) != ((target - at - 4) & UINT32_MAX))
       return false;

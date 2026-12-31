@@ -179,6 +179,44 @@ static void check_synthetic_elf(uint32_t size, uint32_t nf, uint32_t nlinks,
   free(links);
 }
 
+/* Calls of the runtime of std::netx: each of the nine alone, all of them more
+   than once and out of order, and beside a library's exports. */
+static void check_external_elf(void) {
+  enum { CALLS = EXTERNAL_NETX_RESOLVE - EXTERNAL_NETX_BIND + 1, LINKS = 600 };
+  static unsigned char code[LINKS * 8];
+  static Link links[LINKS];
+  uint32_t starts[2] = {0, 32}, ends[2] = {sizeof code - 16, 64};
+  Text t = {.text = code,
+            .size = sizeof code,
+            .nf = 1,
+            .start = starts,
+            .end = ends,
+            .links = links};
+  t.routine[ROUTINE_TRAP] = sizeof code - 16;
+  for (uint32_t k = 0; k < CALLS; k++) {
+    links[0] = (Link){.at = 4, .target = LINK_EXTERNAL(EXTERNAL_NETX_BIND + k)};
+    t.nlinks = 1;
+    check_elf_pair(&t);
+  }
+  for (uint32_t k = 0; k < LINKS; k++)
+    links[k] = (Link){
+        .at = 8 * k,
+        .target = k % 5   ? LINK_EXTERNAL(EXTERNAL_NETX_RESOLVE - k * 7 % CALLS)
+                  : k % 2 ? 0
+                          : UINT32_MAX - ROUTINE_TRAP};
+  t.nlinks = LINKS;
+  check_elf_pair(&t);
+  const char src[] = "export fn alpha(a:u64)->u64{a}";
+  Function f = {.name = {.start = 10, .end = 15}};
+  IR ir = {.f = &f, .nf = 1};
+  uint32_t exported[1] = {0};
+  t.p = &ir;
+  t.source = (const unsigned char *)src;
+  t.exported = exported;
+  t.nexported = 1;
+  check_elf_pair(&t);
+}
+
 static void check_refusals(void) {
   unsigned char small_hdr[175] = {0};
   uint64_t out = 0;
@@ -266,6 +304,7 @@ int main(void) {
   check_synthetic_elf(8192, 300, 600, ROUTINES);
 
   check_synthetic_exported_elf();
+  check_external_elf();
   check_program("fn main()->u64{7}", MODE_RESULT, false);
   check_program("import std::io fn main(){io::write(b\"a\").count}",
                 MODE_APPLICATION, false);

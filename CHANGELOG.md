@@ -8,6 +8,7 @@
 - **Fixed in `std::netx` on Linux:** a program that waited to write to a slow reader used a whole processor. `pending_bytes` there is now what has not been sent yet.
 - Requests that come together on one connection are answered with one write, about twice as many each second as before over HTTP and three times over HTTPS. See [results](benchmarks/results.md#servers-of-the-edition-on-linux).
 - In the 2026 edition a variable or parameter named `bytes` can be indexed. `bytes[i]` was read as a literal of bytes there.
+- On x86_64 programs that make many small buffers run faster: one of up to 512 bytes is made and released in about half the time. See [results](benchmarks/results.md#small-buffers-on-linux).
 - New examples: [a link shortener](examples/edition/shortener.ery) and [a load generator](examples/edition/load.ery).
 - Archives for macOS are now built on macOS 26 and need it.
 - Running `ery` or `erydan` by itself opens a getting-started screen. The [bootstrap installer](docs/installation.md#quick-install) shows download and verification progress, prints a PATH command when needed and gives the first commands to run.

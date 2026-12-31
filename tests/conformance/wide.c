@@ -574,6 +574,63 @@ static void graft(void *context, unsigned function, Claim *made) {
   accepted = witness_function(w, 0, &claim);
   witness_close(w);
 }
+static uint32_t place_of(const Part *in, uint32_t at, const unsigned char *what,
+                         uint32_t n) {
+  while (at + n <= in->size && memcmp(in->code + at, what, n))
+    at++;
+  REQUIRE(at + n <= in->size);
+  return at;
+}
+/* Other bytes at a place in the round, with the two jumps over it and the one
+   back as long as they have to be then. */
+static void splice(uint32_t at, uint32_t less, const unsigned char *in,
+                   uint32_t n) {
+  static const unsigned char jump[3][2] = {{0x0f, 0x85}, {0x0f, 0x87}, {0x0f, 0x86}};
+  for (unsigned k = 0; k < 3; k++) {
+    const uint32_t from = place_of(&part, k < 2 ? 0 : at + less, jump[k], 2) + 2;
+    uint32_t far;
+    REQUIRE(k == 2 || from + 4 <= at);
+    memcpy(&far, part.code + from, 4);
+    far += k < 2 ? n - less : less - n;
+    memcpy(part.code + from, &far, 4);
+  }
+  REQUIRE(part.size - less + n <= sizeof part.code);
+  memmove(part.code + at + n, part.code + at + less, part.size - at - less);
+  if (n)
+    memcpy(part.code + at, in, n);
+  part.size += n - less;
+}
+static bool takes(Program *p) {
+  Error e;
+  Object object;
+  Observer o = {.context = &p->ir, .claimed = graft};
+  REQUIRE(emit_observed(p, find_target("x86_64-linux"), &object, &e, &o));
+  free_object(&object);
+  return accepted;
+}
+/* What holds for both kinds of loop. The round may do what changes nothing, as
+   movdqa xmm1, xmm0 at its end, but not double a constant for the next one, as
+   paddb xmm4, xmm4. Each jump over the rounds goes to their end. */
+static void rounds(Program *p, const Part *right) {
+  static const unsigned char idle[] = {0x66, 0x0f, 0x6f, 0xc8},
+                             twice[] = {0x66, 0x0f, 0xfc, 0xe4},
+                             jump[3][2] = {{0x0f, 0x85}, {0x0f, 0x87}, {0x0f, 0x86}};
+  uint32_t end = place_of(right, 0, jump[2], 2); /* to add i, 16 before it */
+  while (right->code[end + 1] != 0x83 || right->code[end + 3] != 16)
+    REQUIRE(end-- > 0);
+  part = *right;
+  REQUIRE(takes(p));
+  splice(end, 0, idle, sizeof idle);
+  REQUIRE(takes(p));
+  part = *right;
+  splice(end, 0, twice, sizeof twice);
+  REQUIRE(!takes(p));
+  for (unsigned k = 0; k < 2; k++) {
+    part = *right;
+    part.code[place_of(right, 0, jump[k], 2) + 2]++;
+    REQUIRE(!takes(p));
+  }
+}
 static void emit_small(const char *body, void (*with)(void *, unsigned, Claim *)) {
   Program *p = small(body);
   Error e;
@@ -595,6 +652,11 @@ static void grafts(void) {
   REQUIRE(!fits("s=s+1 a[i+1]=7u8"));     /* the next one */
   REQUIRE(!fits("s=s+1 a[i]=8u8"));
   REQUIRE(!fits("s=s+2 a[i]=7u8"));
+  Program *p = small(loop);
+  const Part whole = part;
+  rounds(p, &whole);
+  release(p);
+  part = whole;
   /* The code and the claim agree, but another register has the address or the
      length. */
   const Part right = part;
@@ -861,79 +923,32 @@ static void state_grafts(void) {
   REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
   free_object(&obj);
   const Part right = part;
-  /* Drop movdqa xmm12, xmm11; psrldq xmm12, 15 (11 bytes) and adjust the
-     trailing jbe back-edge displacement by +11 (shorter backward jump) so
-     xmm12 stays CARRY from initialization without being updated. */
-  unsigned hits = 0;
-  part = right;
-  for (uint32_t at = 0; at + 11 <= part.size; at++)
-    if (part.code[at] == 0x66 && part.code[at + 1] == 0x45 &&
-        part.code[at + 2] == 0x0f && part.code[at + 3] == 0x6f &&
-        part.code[at + 4] == 0xe3 && part.code[at + 5] == 0x66 &&
-        part.code[at + 6] == 0x41 && part.code[at + 7] == 0x0f &&
-        part.code[at + 8] == 0x73 && part.code[at + 9] == 0xdc &&
-        part.code[at + 10] == 0x0f) {
-      memmove(part.code + at, part.code + at + 11, part.size - at - 11);
-      part.size -= 11;
-      for (uint32_t j = 0; j + 6 <= at; j++)
-        if (part.code[j] == 0x0f &&
-            (part.code[j + 1] == 0x85 || part.code[j + 1] == 0x87)) {
-          uint32_t rel = 0;
-          memcpy(&rel, part.code + j + 2, 4);
-          rel -= 11;
-          memcpy(part.code + j + 2, &rel, 4);
-          hits++;
-          if (hits == 2)
-            break;
-        }
-      for (uint32_t j = at; j + 6 <= part.size; j++)
-        if (part.code[j] == 0x0f && part.code[j + 1] == 0x86) {
-          uint32_t rel = 0;
-          memcpy(&rel, part.code + j + 2, 4);
-          rel += 11;
-          memcpy(part.code + j + 2, &rel, 4);
-          hits++;
-          break;
-        }
-      break;
-    }
-  REQUIRE(hits == 3);
-  o = (Observer){.context = &pa->ir, .claimed = graft};
-  REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
-  free_object(&obj);
-  REQUIRE(!accepted);
-  /* The same operations, but the carry is that of this round before a sum uses
-     it as that of the round before: movdqa xmm12, xmm11; psrldq xmm12, 15
-     stand before por xmm1, xmm12. */
+  rounds(pa, &right);
+  /* Without movdqa xmm12, xmm11; psrldq xmm12, 15 the carry stays that of the
+     beginning. */
   static const unsigned char use[] = {0x66, 0x41, 0x0f, 0xeb, 0xcc},
                              update[] = {0x66, 0x45, 0x0f, 0x6f, 0xe3, 0x66,
                                          0x41, 0x0f, 0x73, 0xdc, 0x0f};
+  uint32_t updated = place_of(&right, 0, update, sizeof update);
   part = right;
-  uint32_t used = 0, updated = 0;
-  while (used + sizeof use <= part.size &&
-         memcmp(part.code + used, use, sizeof use))
-    used++;
-  updated = used;
-  while (updated + sizeof update <= part.size &&
-         memcmp(part.code + updated, update, sizeof update))
-    updated++;
-  REQUIRE(updated + sizeof update <= part.size);
+  splice(updated, sizeof update, NULL, 0);
+  REQUIRE(!takes(pa));
+  /* The same operations, but the carry is that of this round before a sum uses
+     it as that of the round before: movdqa xmm12, xmm11; psrldq xmm12, 15
+     stand before por xmm1, xmm12. */
+  part = right;
+  const uint32_t used = place_of(&right, 0, use, sizeof use);
+  updated = place_of(&right, used, update, sizeof update);
   memmove(part.code + used + sizeof update, part.code + used, updated - used);
   memcpy(part.code + used, update, sizeof update);
-  o = (Observer){.context = &pa->ir, .claimed = graft};
-  REQUIRE(emit_observed(pa, find_target("x86_64-linux"), &obj, &e, &o));
-  free_object(&obj);
-  REQUIRE(!accepted);
+  REQUIRE(!takes(pa));
   release(pa);
   /* Graft a_src's code onto b_src: want0 (prev=1) matches (0), want1
      (prev=0) differs (non-ws vs c==42). */
   Program *pb = compile((const unsigned char *)b_src, sizeof b_src - 1, &e);
   REQUIRE(pb);
   part = right;
-  o = (Observer){.context = &pb->ir, .claimed = graft};
-  REQUIRE(emit_observed(pb, find_target("x86_64-linux"), &obj, &e, &o));
-  free_object(&obj);
-  REQUIRE(!accepted);
+  REQUIRE(!takes(pb));
   release(pb);
 }
 int main(void) {
@@ -946,7 +961,7 @@ int main(void) {
   grafts();
   before();
   REQUIRE(agreed == 2 && differed > 8);
-  REQUIRE(traps > 100 && tried > 10000 && kept < tried / 50);
+  REQUIRE(traps > 100 && tried > 10000 && kept < tried / 250);
   printf("%u changes of the code, %u of them of no effect; %u traps\n", tried,
          kept, traps);
   return 0;

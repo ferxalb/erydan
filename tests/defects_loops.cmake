@@ -140,3 +140,18 @@ plant(${f} "memcmp(v->lane, want0, CASES) ||
         memcmp(v->lane1, want1, CASES)" "memcmp(v->lane, want0, CASES) ||
         memcmp(v->lane1, want1, 0)")
 plant(${f} "to->is == SHIFTED && from->is == CARRY)" "to->is == SHIFTED && (from->is == CARRY || from->is == NEXT_CARRY))")
+plant(${f} "  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (to->lasts)
+    return false;
+  if (op == 0x6f) {
+    if (from->is != LANE && from->is != STATE_LANE)" "  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (op == 0x6f) {
+    if (from->is != LANE && from->is != STATE_LANE)")
+plant(${f} "does not store its state\";
+  return skip[0] == r->at && skip[1] == r->at" "does not store its state\";
+  return skip[1] == r->at")
+plant(${f} "does not store its state\";
+  return skip[0] == r->at && skip[1] == r->at" "does not store its state\";
+  return skip[0] == r->at")

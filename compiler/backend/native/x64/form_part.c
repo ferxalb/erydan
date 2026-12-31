@@ -24,7 +24,7 @@ static unsigned number(unsigned op) {
       [M_SET] = 19,        [M_EXTEND] = 20,     [M_LEA] = 21,
       [M_STORE] = 22,      [M_FILL] = 23,       [M_COPY] = 24,
       [M_CALL] = 25,       [M_RET] = 26,        [M_PUSH] = 27,
-      [M_POP] = 28,        [M_STOP] = 29,       [M_JUMP] = NOTHING,
+      [M_POP] = 28,        [M_STOP] = 29,       [M_ADC] = 31,        [M_JUMP] = NOTHING,
       [M_LABEL] = NOTHING, [M_ENTER] = NOTHING, [M_LEAVE] = NOTHING};
   if (op == M_MOV)
     return 0;

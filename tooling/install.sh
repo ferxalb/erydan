@@ -149,6 +149,7 @@ remove_empty_dirs() {
     "$PREFIX/share/erydan/editors" \
     "$PREFIX/share/erydan/examples/edition" \
     "$PREFIX/share/erydan/examples/backend" \
+    "$PREFIX/share/erydan/examples/ewc" \
     "$PREFIX/share/erydan/examples/library" \
     "$PREFIX/share/erydan/examples/portable" \
     "$PREFIX/share/erydan/examples/system" \

@@ -171,6 +171,8 @@ static void on(unsigned r) {
   }
   for (unsigned by = 1; by < 32; by++)
     one((Machine){.op = M_ROR, .to = to, .from = constant_of(by)}, D_ROR);
+  one((Machine){.op = M_ADC, .to = to, .from = constant_of(0)}, D_ADC);
+  one((Machine){.op = M_ADC, .to = to, .from = constant_of(1)}, 0);
   one((Machine){.op = M_MOV, .to = to, .from = constant_of(0)}, 0);
   for (unsigned n = 0; n < NUMBERS; n++) {
     const Operand v = constant_of(numbers[n]);

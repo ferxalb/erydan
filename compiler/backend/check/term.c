@@ -54,9 +54,10 @@ static bool scaled(const Terms *t, Term h, Term x, uint64_t *m) {
   return true;
 }
 /* What a shift by s of this term divides, and by what, or 0. The upper half h
-   of x * m is one form. The other is (x - h) / 2 + h, for a multiplier with a
+   of x * m is one form. Another is (x - h) / 2 + h, for a multiplier with a
    bit more. That is (x + h) / 2, since h is at most x, and x + h is the upper
-   half of x * (2^64 + m), which may have a bit too many for a register. */
+   half of x * (2^64 + m), which may have a bit too many for a register. A
+   machine that adds a carry has a third, the upper half of (x + 1) * m. */
 static Term divided(const Terms *t, Term of, uint64_t s, uint64_t *d) {
   const Node *n = &t->node[of];
   uint64_t m;
@@ -67,6 +68,12 @@ static Term divided(const Terms *t, Term of, uint64_t s, uint64_t *d) {
     *d = scaled(t, of, x, &m) ? reciprocal_divisor(64, m, false, (unsigned)s)
                               : 0;
     return *d ? x : 0;
+  }
+  if (n->kind == T_NEXT) {
+    *d = is_constant(t, n->b)
+             ? reciprocal_divisor_next(64, t->node[n->b].value, (unsigned)s)
+             : 0;
+    return *d ? n->a : 0;
   }
   if (n->kind != T_ADD)
     return 0;

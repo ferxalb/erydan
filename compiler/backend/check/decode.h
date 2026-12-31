@@ -11,6 +11,7 @@ typedef enum {
   D_MOV = 1,
   D_EXT, /* from bytes low bytes, sign or zero extended to 64 bits */
   D_ADD,
+  D_ADC, /* a = a + the carry: only with the constant 0 */
   D_OR,
   D_AND,
   D_SUB,

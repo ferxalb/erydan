@@ -22,6 +22,20 @@ typedef enum {
                     turns */
 } Role;
 enum { STEADY = 64 }; /* the most constants of one function in registers */
+enum { LASTING = 16 }; /* and the most elements */
+enum { WIDE_LOOPS = 16, WIDE_SUMS = 4, WIDE_BYTES = 480 }; /* loops of vectors, the
+                    sums of each and the bytes of its code */
+/* What a turn does with an element that a register has: the INDEX that needs no
+   read for it, the SET or INDEX after which the register gets the next one, and
+   the index that the first turn asks for. */
+typedef struct {
+  unsigned reader, source;
+  uint32_t start;
+} Turning;
+typedef struct {
+  uint32_t size;
+  unsigned char bytes[WIDE_BYTES];
+} WideCode;
 /* The state of one function. The arrays are sized to the largest of the program
    and allocated once. Values are those of the registers of the function, then
    those of its slots, as parts.c counts them. Positions grow along the code:
@@ -73,10 +87,17 @@ typedef struct {
   uint32_t nfacts;
   Steady steady[STEADY]; /* constants that loops keep in registers */
   uint32_t nsteady;
+  Lasting lasting[LASTING]; /* elements that loops keep in registers */
+  Turning turning[LASTING]; /* and what each turn does with them */
+  uint32_t nlasting;
+  Widened widened[WIDE_LOOPS]; /* loops that go sixteen bytes at a time */
+  WideCode wide[WIDE_LOOPS];       /* and the code of each that does */
+  uint32_t nwide;
   bool leaves_out;  /* whether anything is omitted */
   bool speaks;      /* whether `known` has any value */
   bool every_check; /* whether nothing may be */
-  bool turns;       /* whether the target has an instruction that turns bits */
+  bool x64;         /* whether the target is x86-64, which turns bits, and adds
+                       a carry, in one instruction */
   /* The frame, once every value has its place. From the top: registers of the
      caller, arrays, values, and what is handed over on the stack. */
   unsigned char pushed[12];
@@ -243,6 +264,18 @@ extern const Registers x64_registers, x64_fewer_registers;
 bool x64_select(Selection *, Work *);
 /* x64/steady.c. Constants that loops keep in registers that are left over. */
 void x64_steady(Work *, const Registers *);
+/* A loop, from its first block to its last, and the one block that leads into
+   it. */
+typedef struct {
+  uint32_t before, first, last;
+} Loop;
+/* A register that nothing needs from the end of the block before a loop to the
+   end of the loop, or NOWHERE. */
+uint32_t x64_spare(const Work *, const Registers *, const Loop *);
+/* x64/lasting.c. Elements that a loop keeps in the same way. */
+void x64_last(Work *, const Registers *, const Loop *);
+/* x64/wide.c. Loops over bytes that go sixteen at a time first. */
+void x64_widen(Work *, const Loop *);
 bool x64_encode(const Selection *, Work *, Code *);
 /* x64/runtime.c. The entry of the process and the routines that functions call,
    from the one of the fixed runtimes that has what the program needs. */

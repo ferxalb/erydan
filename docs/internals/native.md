@@ -1,6 +1,6 @@
 # Native backend
 
-`emit_native` takes a validated Program and a target and returns a relocatable object, or an error and nothing. The driver has the system linker make an executable of it, or `emit_program` makes [one without](#without-a-linker). No C, assembler, code generation library or run-time code generation takes part. [ADR 019](../adr/019-native-backend.md), [ADR 021](../adr/021-native-memory.md), [ADR 022](../adr/022-checked-optimization.md), [ADR 023](../adr/023-standard-streams.md), [ADR 024](../adr/024-arguments-and-files.md), [ADR 025](../adr/025-sockets.md), [ADR 026](../adr/026-c-libraries.md), [ADR 027](../adr/027-bulk-bytes.md), [ADR 028](../adr/028-direct-executable.md), [ADR 029](../adr/029-native-macos.md) and [ADR 030](../adr/030-darwin-native-core.md) record the decisions, [targets](targets.md) the matrix of targets.
+`emit_native` takes a validated Program and a target and returns a relocatable object, or an error and nothing. The driver has the system linker make an executable of it, or `emit_program` makes [one without](#without-a-linker). No C, assembler, code generation library or run-time code generation takes part. [ADR 019](../adr/019-native-backend.md), [ADR 021](../adr/021-native-memory.md), [ADR 022](../adr/022-checked-optimization.md), [ADR 023](../adr/023-standard-streams.md), [ADR 024](../adr/024-arguments-and-files.md), [ADR 025](../adr/025-sockets.md), [ADR 026](../adr/026-c-libraries.md), [ADR 027](../adr/027-bulk-bytes.md), [ADR 028](../adr/028-direct-executable.md), [ADR 029](../adr/029-native-macos.md), [ADR 030](../adr/030-darwin-native-core.md) and [ADR 037](../adr/037-loops-over-bytes.md) record the decisions, [targets](targets.md) the matrix of targets.
 
 ```sh
 erydan build FILE --backend native --target x86_64-linux [--app] --out PROGRAM [--no-linker] [--json]
@@ -43,9 +43,9 @@ The list in native/profile.c is written out. An operation or type that a later E
 | facts | native/orders.c, facts.c, carry.c | one function | which checks, reads and divisions the code can do without, and what holds at each block for that |
 | allocation | native/allocate.c | intervals | a register or a frame word for each value, an area for each array, and the frame |
 | selection | native/x64/select.c, call.c, storage.c, bulk.c | EryIR with places | machine instructions with final operands |
-| loops | native/turn.c, native/x64/steady.c | blocks and selected code | the condition of a loop at its end, constants of a loop kept in registers |
+| loops | native/turn.c, native/x64/steady.c, lasting.c, wide.c | blocks and selected code | the condition of a loop at its end, constants and elements of a loop kept in registers, bytes sixteen at a time |
 | encoding | native/x64/encode.c, native/arm64/encode.c | machine instructions | bytes, and links for calls |
-| witness | check/witness.c, machine.c, meaning.c, storage.c, lifetime.c, memory.c, together.c, facts.c, parts.c, term.c, reciprocal.c, bulk.c, decode.c, for ARM64 machine_arm64.c and decode_arm64.c | bytes, EryIR and a claim | accepted or E505 |
+| witness | check/witness.c, machine.c, meaning.c, storage.c, lifetime.c, memory.c, together.c, facts.c, lasting.c, parts.c, term.c, reciprocal.c, bulk.c, wide.c, decode.c, for ARM64 machine_arm64.c and decode_arm64.c | bytes, EryIR and a claim | accepted or E505 |
 | runtime | native/x64/runtime.c, memory.c, host.c, access.c, network.c | | the entry, the trap routine, for programs that allocate the buffers, for those with streams the transfers, and for others arguments, files and sockets |
 | library | native/library.c, native/x64/library.c, check/library.c | a program without operations on the host | what it exports, the header, the entries for C and their runtime, and the check of these |
 | object | native/elf.c (`ery`), native/elf_part.c + elf_object.ery (`ery_self`) | text and links | an ELF64 relocatable file |
@@ -213,7 +213,7 @@ The witness shares no code, table or conclusion with the generator. It reads the
 
 **What this shows.** For an accepted function, each block of the code computes the terms of its EryIR block and touches memory as that block says, under the witness's own account of the architecture, of EryIR and of the contracts above. It is a structural check made on every build. It is not a proof of equivalence, and nobody has verified the witness. It is tested: see [testing](../testing.md).
 
-Terms are equal if they are built alike, and by a short list of rules in check/term.c: operands of commutative operations in any order, the negation of a condition, operations on two constants, a power of two as a shift or mask, a remainder as `a - a / b * b`, and a multiplication that stands for a division. The last has two forms, with a multiplier of one word and with one of a bit more. Either is accepted only after the witness has worked out the divisor from the multiplier in full width and found the error small enough for every operand.
+Terms are equal if they are built alike, and by a short list of rules in check/term.c: operands of commutative operations in any order, the negation of a condition, operations on two constants, a power of two as a shift or mask, a remainder as `a - a / b * b`, and a multiplication that stands for a division. The last has three forms, with a multiplier of one word, with one of a bit more, and with one of a word for the number after `a`. Each is accepted only after the witness has worked out the divisor from the multiplier in full width and found the error small enough for every operand.
 
 ### Host operations
 
@@ -299,6 +299,35 @@ A claim may say that a check of an instruction is missing, or its read of an ele
 **Narrow operations.** A `u8`, `u16` or `u32` sum, difference or shift to the left by a constant may do without its check if the bounds of its operands show that the result fits its type. For a shift it is also enough that the value was converted from a type without sign that has no more bits than stay.
 
 What is not left out, though it could be: checks of products beyond 64-bit bounds, checks on signed values, the overflow of narrow signed operations or of narrow unsigned products, reads across calls, and calls that are neither of a constant nor of a [short function](#short-functions).
+
+### Shorter loops
+
+Three things that native code for x86-64 does in loops, each with its own claim or form that the witness shows. ARM64 has none of them. The decisions are in [ADR 037](../adr/037-loops-over-bytes.md).
+
+**Sixteen bytes at a time.** native/x64/wide.c takes a loop of this kind:
+
+* it is entered at its head from one block, which goes nowhere else, and is the innermost;
+* its condition is `i < len(a)`, for a slice or a buffer of `u8` that is no array of the frame, and each turn adds 1 to `i`;
+* each access is `a[i]`, and what is written there and which way the turn takes follow from the byte alone;
+* it changes no other variable that the next turn reads, except by adding 0 to 255 to at most four of type `u64`, which it does not read but to add at most 255;
+* no other variable from before the turn is in a sum, since only the size of `i` and of those four is looked at;
+* no byte makes a turn trap, return or leave the loop;
+* what it takes from before the loop, but for the storage and the variables, is a CONSTANT.
+
+The address, the length, `i` and the sums have to be in registers. The turn is run for each of the 256 bytes. That gives a table for the byte that is written and one for each sum, and each table has to be the byte itself or 0, but for at most four ranges of bytes with something added or another number. The code of at most 480 bytes stands at the end of the block before the loop:
+
+1. Unless the length, `i` and each sum are below 2^55, and `i + 16` is at most the length, it is skipped.
+2. Constants and sums of 0 go to registers of vectors. `xmm0` has the sixteen bytes, `xmm1` to `xmm3` are for work, `xmm4` to `xmm11` have constants, and the sums go down from `xmm15`.
+3. Each round reads sixteen bytes, makes the tables with comparisons and masks, adds to the sums by `psadbw`, writes, and adds 16 to `i`.
+4. The two halves of each sum are added to its variable.
+
+The loop follows unchanged and does what is left. Of the registers that others use only `rax`, `i` and the sums change.
+
+A claim says at the end of which block such code stands, where it begins and which registers have the address and the length. check/wide.c works out by itself what the turn does with each byte, from EryIR. It compares the parts of the code before, between and after the rounds with the only form that they may have. It carries out the operations of a round for all 256 bytes, refuses a turn that adds to what any other variable had at its beginning, and requires the same table for what is written and for each sum. An operation on vectors is one of `movdqa`, `paddb`, `psubb`, `pminub`, `pmaxub`, `pcmpeqb`, `pand`, `pandn`, `psadbw` with 0 and `paddq` into a sum. A constant may not change, and nothing may be read from a register that the round has not set.
+
+**An element from the turn before.** If each turn of a loop of two blocks reads `a[i - 1]`, or another element that the turn before has read or written, native/x64/lasting.c keeps it in a register that is left over. That is for an array of the frame, a counter that begins with a constant and changes by a constant, and no other write to that array in the loop. The block before the loop reads the first one. That is a read that the program does not have, so the witness lets it through only if the claim names it, the storage exists and the index is in it. On every way into a block of the loop the register has to have the element. An element is kept once for a loop, and a second read of it stays a read. At most 16 elements of a function are kept.
+
+**Division by a constant.** For some divisors the multiplier has 65 bits. `x / d` is then the upper half of `x * m + m`, with an `adc` for the carry, shifted to the right by `s`. native/reciprocal.c takes the largest `s` with `2^s` below `d`, and for `m` the quotient of `2^(64 + s)` by `d`, rounded down. check/reciprocal.c is given neither reason nor divisor: it finds `d` from `m` and `s` in the code and proves the bound for every `x`.
 
 ### What it does not cover
 

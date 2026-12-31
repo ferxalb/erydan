@@ -466,7 +466,9 @@ static void encode(Out *b, const Selection *s, uint32_t k, unsigned n,
   case M_SAR:
     shift(b, m, n);
     return;
-  case M_ROR: /* never selected for this target */
+  case M_WIDE:
+  case M_ADC: /* these are never selected for this target */
+  case M_ROR:
     return;
   case M_SET:
     word(b, 0x9a9f07e0 | (condition(b, m->cc) ^ 1) << 12 | d);

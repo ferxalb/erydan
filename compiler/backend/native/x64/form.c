@@ -70,7 +70,7 @@ static void encode(Bytes *b, const Machine *m) {
   static const unsigned char group[] = {
       [M_ADD] = 0, [M_OR] = 1,  [M_AND] = 4, [M_SUB] = 5, [M_XOR] = 6,
       [M_CMP] = 7, [M_NOT] = 2, [M_NEG] = 3, [M_MUL] = 4, [M_IDIV] = 7,
-      [M_SHL] = 4, [M_SHR] = 5, [M_SAR] = 7, [M_ROR] = 1};
+      [M_SHL] = 4, [M_SHR] = 5, [M_SAR] = 7, [M_ROR] = 1, [M_ADC] = 2};
   switch ((MachineOp)m->op) {
   case M_MOV:
     if (m->from.kind == NUMBER)
@@ -81,6 +81,7 @@ static void encode(Bytes *b, const Machine *m) {
       form(b, WIDE, 0x8b, m->to.reg, m->from);
     return;
   case M_ADD:
+  case M_ADC:
   case M_OR:
   case M_AND:
   case M_SUB:

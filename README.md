@@ -167,6 +167,7 @@ build/erydan build examples/portable/service.ery --host --library --out libservi
 | [`examples/memory/`](examples/memory/), [`resources/`](examples/resources/), [`composition/`](examples/composition/) | sorting, a sieve, merge sort, structs that own buffers |
 | [`examples/types/`](examples/types/), [`modules/`](examples/modules/) | CRC-32, header decoding, records, a program in several files |
 | [`examples/system/`](examples/system/) | command-line tools and a small HTTP server |
+| [`examples/ewc/`](examples/ewc/) | a command that counts lines, words, characters and bytes, in four modules |
 | [`examples/backend/`](examples/backend/) | a JSON API over HTTP and HTTPS |
 | [`examples/library/`](examples/library/) | a library and its clients |
 | [`examples/portable/`](examples/portable/) | one request handler as native code and as WebAssembly |

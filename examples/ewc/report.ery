@@ -1,0 +1,50 @@
+import options
+import std::io
+import std::text
+import tally
+
+fn done(written: io::Result) { written.status == io::Status::Ok }
+
+fn number(line: mut u8[], at: u64, asked: bool, value: u64) {
+    if !asked { return at }
+    let mut end = at
+    if at > 0 { end = text::append_byte(line, at, ' ') }
+    text::append_u64(line, end, value)
+}
+
+pub fn counted(t: tally::Tally, wanted: options::Options, name: u8[]) {
+    let mut line = array(u8, 512)
+    let mut at = number(line, 0, wanted.lines, t.lines)
+    at = number(line, at, wanted.words, t.words)
+    at = number(line, at, wanted.chars, t.chars)
+    at = number(line, at, wanted.bytes, t.bytes)
+    at = number(line, at, wanted.longest, t.longest)
+    if len(name) > 0 {
+        at = text::append_byte(line, at, ' ')
+        at = text::append(line, at, name)
+    }
+    at = text::append_byte(line, at, '\n')
+    done(io::write_all(line[..at]))
+}
+
+pub fn failed(name: u8[], why: u8[]) {
+    let mut line = array(u8, 512)
+    let mut at = text::append(line, 0, b"ewc: ")
+    if len(name) > 0 {
+        at = text::append(line, at, name)
+        at = text::append(line, at, b": ")
+    }
+    at = text::append(line, at, why)
+    at = text::append_byte(line, at, '\n')
+    let told = io::write_err(line[..at])
+}
+
+fn show(text: u8[]) { done(io::write_all(text)) }
+
+pub fn help() {
+    show(b"ewc [-lwmcL] [NAME]...\nCounts lines, words and bytes of files in this directory or of the input.\n\n")
+        && show(b"  -l, --lines            line ends\n  -w, --words            runs of bytes that are no space\n")
+        && show(b"  -m, --chars            characters of UTF-8\n  -c, --bytes            bytes\n")
+        && show(b"  -L, --max-line-length  characters of the longest line\n\n")
+        && show(b"A name - is the input. A file has at most 1048576 bytes, and the input any\nnumber: ewc < NAME\n")
+}

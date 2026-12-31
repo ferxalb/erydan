@@ -332,6 +332,14 @@ if(BUILD_TESTING)
       -Dbuilder=$<TARGET_FILE:ery_build> -Dcc=${CMAKE_C_COMPILER}
       -P ${PROJECT_SOURCE_DIR}/tests/conformance/equivalence.cmake)
   endif()
+  add_executable(lasting_test tests/conformance/lasting.c)
+  target_link_libraries(lasting_test PRIVATE ery)
+  target_include_directories(lasting_test PRIVATE compiler)
+  add_test(NAME lasting COMMAND lasting_test)
+  add_executable(wide_test tests/conformance/wide.c)
+  target_link_libraries(wide_test PRIVATE ery)
+  target_include_directories(wide_test PRIVATE compiler)
+  add_test(NAME wide COMMAND wide_test)
   add_executable(straight_test tests/conformance/straight.c)
   target_link_libraries(straight_test PRIVATE ery)
   target_include_directories(straight_test PRIVATE compiler)
@@ -526,10 +534,10 @@ if(BUILD_TESTING)
   target_include_directories(infer_test PRIVATE compiler)
   # Sources whose header annotations must not matter.
   file(GLOB annotated CONFIGURE_DEPENDS examples/*.ery examples/*/*.ery benchmarks/kernels/*.ery)
-  # modules and portable hold programs of several files, whose modules are no
+  # ewc, modules and portable hold programs of several files, whose modules are no
   # programs by themselves, and the types of a library are its interface for C,
   # which nothing in it decides.
-  list(FILTER annotated EXCLUDE REGEX "/examples/(modules|library|portable)/")
+  list(FILTER annotated EXCLUDE REGEX "/examples/(ewc|modules|library|portable)/")
   # The suite takes annotations of Classic away.
   list(FILTER annotated EXCLUDE REGEX "/edition/")
   add_test(NAME infer COMMAND infer_test ${annotated})
@@ -774,6 +782,10 @@ if(BUILD_TESTING)
       -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target} -Dfaults=${faults}
       -P ${PROJECT_SOURCE_DIR}/tests/differential/access.cmake)
     set_tests_properties(access_programs PROPERTIES TIMEOUT 120)
+    add_test(NAME ewc COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
+      -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target}
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/ewc.cmake)
+    set_tests_properties(ewc PROPERTIES TIMEOUT 120)
     add_test(NAME std_edges COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
       -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target}
       -P ${PROJECT_SOURCE_DIR}/tests/differential/std_edges.cmake)

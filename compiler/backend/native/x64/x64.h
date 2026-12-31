@@ -28,6 +28,7 @@ enum {
 typedef enum {
   M_MOV, /* to, from. A constant 0 also clears the flags */
   M_ADD,
+  M_ADC, /* from: 0, so `to` and the carry of the instruction before it */
   M_OR,
   M_AND,
   M_SUB,
@@ -62,6 +63,7 @@ typedef enum {
   M_PREFIX,
   M_WORDS,
   M_PAIR,
+  M_WIDE,   /* the code of the loop `label`: see wide.c */
   M_CALL,   /* the function `label`, or a routine of the runtime */
   M_RET,
   M_PUSH,

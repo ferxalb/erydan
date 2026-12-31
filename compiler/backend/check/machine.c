@@ -262,6 +262,29 @@ static bool rotate(Witness *w, const Decoded *d) {
   flags(w, F_NONE, 0, 0, 0);
   return write_operand(w, &d->a, t_make(t, T_OR, right, left));
 }
+/* What a register becomes with the carry of the sum before it. Only of two
+   sums is that known: with numbers for all of them, and where the low half of
+   x * m had m added and the register has the upper half. Together they are
+   x * m + m, or (x + 1) * m, which is below 2^64 * 2^64. */
+static Term carried(Witness *w, const Where *at) {
+  Terms *t = &w->terms;
+  const Term high = read_operand(w, at), low = w->flags.a, m = w->flags.b;
+  if (!high || w->flags.by != F_ADD)
+    return 0;
+  const Node *h = &t->node[high], *l = &t->node[low];
+  if (h->kind == T_HIGH && l->kind == T_MUL && h->a == l->a && h->b == l->b &&
+      (m == h->a || m == h->b))
+    return t_make(t, T_NEXT, m == h->b ? h->a : h->b, m);
+  if (!is_constant(t, high) || !is_constant(t, m))
+    return 0;
+  uint64_t part = l->value;
+  if (l->kind == T_MUL && is_constant(t, l->a) && is_constant(t, l->b))
+    part = t->node[l->a].value * t->node[l->b].value;
+  else if (l->kind != T_CONSTANT)
+    return 0;
+  const uint64_t by = t->node[m].value;
+  return t_constant(t, h->value + (part + by < by));
+}
 static bool execute(Witness *w, const Decoded *d) {
   static const unsigned char kinds[] = {
       [D_ADD] = T_ADD, [D_OR] = T_OR,   [D_AND] = T_AND, [D_SUB] = T_SUB,
@@ -302,6 +325,10 @@ static bool execute(Witness *w, const Decoded *d) {
           : d->op == D_SUB ? F_SUB
                            : F_LOGIC,
           x, y, r);
+    return write_operand(w, &d->a, r);
+  case D_ADC:
+    r = carried(w, &d->a);
+    flags(w, F_NONE, 0, 0, 0);
     return write_operand(w, &d->a, r);
   case D_CMP:
     x = read_operand(w, &d->a);
@@ -370,6 +397,8 @@ Event step_machine(Witness *w) {
     return step_arm64(w);
   while (w->at < w->end) {
     uint32_t start = w->at;
+    if (wide_loop_at(w, start))
+      return (Event){.kind = E_WIDE};
     unsigned bulk = bulk_at(w->c->code + start, w->end - start);
     if (bulk) {
       w->at += bulk;

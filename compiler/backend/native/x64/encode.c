@@ -24,7 +24,8 @@ static const unsigned char shortest[SHORTEST_BYTES] = {
     0x31, 0xd2,             /* xor edx, edx */
     0x48, 0xf7, 0xf1};      /* div rcx */
 /* The operations that are many instructions, and the bytes of each. */
-static const unsigned char *fixed(const Machine *m, uint16_t *bytes) {
+static const unsigned char *fixed(const Selection *s, const Machine *m,
+                                  uint16_t *bytes) {
   static const struct {
     const unsigned char *at;
     uint16_t bytes;
@@ -36,6 +37,10 @@ static const unsigned char *fixed(const Machine *m, uint16_t *bytes) {
              [M_PREFIX] = {x64_prefix, BULK_PREFIX_BYTES},
              [M_WORDS] = {x64_words, BULK_WORDS_BYTES},
              [M_PAIR] = {x64_pair, BULK_PAIR_BYTES}};
+  if (m->op == M_WIDE) {
+    *bytes = (uint16_t)s->w->wide[m->label].size;
+    return s->w->wide[m->label].bytes;
+  }
   if (m->op >= sizeof one / sizeof *one || !one[m->op].at)
     return NULL;
   *bytes = one[m->op].bytes;
@@ -48,7 +53,7 @@ static bool draft(const Selection *s, uint32_t *size) {
   uint32_t at = 0;
   for (uint32_t k = 0; k < s->n;) {
     uint16_t bytes = 0;
-    const unsigned char *known = fixed(&s->code[k], &bytes);
+    const unsigned char *known = fixed(s, &s->code[k], &bytes);
     if (known) {
       if (bytes > room - at)
         return false;
@@ -58,7 +63,7 @@ static bool draft(const Selection *s, uint32_t *size) {
       continue;
     }
     uint32_t n = 1, made = 0;
-    while (k + n < s->n && !fixed(&s->code[k + n], &bytes))
+    while (k + n < s->n && !fixed(s, &s->code[k + n], &bytes))
       n++;
     if (!x64_form(&s->code[k], n, s->draft + at, room - at, &made))
       return false;
@@ -142,6 +147,8 @@ bool x64_encode(const Selection *s, Work *w, Code *c) {
       }
       wide(&b, distance, m->length == SHORT ? 1 : 4);
     }
+    if (m->op == M_WIDE)
+      w->widened[m->label].at = end - m->length;
     if (m->op == M_CALL)
       c->links[c->nlinks++] = (Link){c->size + end - 4, m->label};
   }

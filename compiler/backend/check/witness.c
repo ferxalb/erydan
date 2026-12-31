@@ -296,6 +296,7 @@ bool reaches(Witness *w, unsigned block, Term taken) {
       return refuse(w, "a value is not where the next block expects it");
   }
   return steady_there(w, block - w->f->block) &&
+         lasting_there(w, block - w->f->block) &&
          facts_hold(w, block - w->f->block, taken);
 }
 /* Assumes what the claim says of a block. That is sound because `reaches` asks
@@ -316,7 +317,8 @@ static bool enter(Witness *w, unsigned block) {
       *place = x;
     w->value[v] = (Cell){x, w->stamp};
   }
-  return steady_here(w, block) && begin_facts(w, block);
+  return steady_here(w, block) && begin_facts(w, block) &&
+         lasting_here(w, block);
 }
 /* The arguments of a function when it is called, and how many words above the
    return address its caller has for them and for the result. */
@@ -405,7 +407,8 @@ bool witness_function(Witness *w, unsigned k, const Claim *c) {
   if (!regions_nest(w))
     return false;
   /* A frame word may only be claimed below, once the frame is known. */
-  if (!claimed_facts(w) || !prologue(w) || !claim_areas(w))
+  if (!claimed_facts(w) || !claimed_lasting(w) || !prologue(w) ||
+      !claim_areas(w))
     return false;
   for (unsigned b = f->block; b < f->block_end; b++) {
     const Block *block = &w->p->blocks[b];
@@ -431,7 +434,8 @@ bool witness_function(Witness *w, unsigned k, const Claim *c) {
     for (unsigned at = block->first; at < block->end; at++)
       if (!follow(w, at))
         return refuse(w, "an instruction is not carried out");
-    if (!conclude(w, block))
+    if (!lasting_read(w, b - f->block) || !wide_loop(w, b - f->block) ||
+        !conclude(w, block))
       return refuse(w, "a block does not end as it must");
     if (w->terms.full)
       return refuse(w, "a block has too many terms");

@@ -44,43 +44,63 @@ static uint64_t high(uint64_t x, uint64_t y) {
   }
   return r;
 }
-/* What the two instruction sequences make of x. */
-static uint64_t runs(unsigned bits, uint64_t x, uint64_t m, bool extra,
+/* What the three instruction sequences make of x. */
+enum { WORD, EXTRA, NEXT, FORMS };
+static uint64_t runs(unsigned bits, uint64_t x, uint64_t m, unsigned form,
                      unsigned shift) {
-  uint64_t h = bits == 64 ? high(x, m) : x * m >> bits;
-  return extra         ? (h + ((x - h) >> 1)) >> (shift - 1)
+  uint64_t h = bits == 64 ? high(x, m) : (x + (form == NEXT)) * m >> bits;
+  if (form == NEXT && bits == 64)
+    h += x * m + m < m;
+  return form == EXTRA ? (h + ((x - h) >> 1)) >> (shift - 1)
          : shift == 64 ? 0
                        : h >> shift;
+}
+static uint64_t divisor(unsigned bits, uint64_t m, unsigned form,
+                        unsigned shift) {
+  return form == NEXT ? reciprocal_divisor_next(bits, m, shift)
+                      : reciprocal_divisor(bits, m, form == EXTRA, shift);
+}
+/* What the generator has for d with a carry, or without one. */
+static bool maker(unsigned bits, uint64_t d, bool carry, Reciprocal *r,
+                  unsigned *form) {
+  bool next = false,
+       found = carry ? reciprocal_word(bits, d, r, &next) : reciprocal(bits, d, r);
+  *form = next ? NEXT : found && r->extra ? EXTRA : WORD;
+  REQUIRE(!found || !carry || !r->extra);
+  return found;
 }
 /* Every divisor and every dividend. */
 static void divisors(unsigned bits) {
   uint64_t past = UINT64_C(1) << bits;
-  for (uint64_t d = 0; d < past; d++) {
-    Reciprocal r;
-    bool found = reciprocal(bits, d, &r);
-    REQUIRE(found == (d > 2 && d & (d - 1)));
-    if (!found)
-      continue;
-    REQUIRE(r.multiplier < past && r.shift > 0 && r.shift <= bits);
-    REQUIRE(reciprocal_divisor(bits, r.multiplier, r.extra, r.shift) == d);
-    for (uint64_t x = 0; x < past; x++)
-      REQUIRE(runs(bits, x, r.multiplier, r.extra, r.shift) == x / d);
-  }
+  for (uint64_t d = 0; d < past; d++)
+    for (unsigned carry = 0; carry < 2; carry++) {
+      Reciprocal r;
+      unsigned form;
+      bool found = maker(bits, d, carry, &r, &form);
+      REQUIRE(found == (d > 2 && d & (d - 1)));
+      if (!found)
+        continue;
+      REQUIRE(r.multiplier < past && r.shift > 0 && r.shift <= bits);
+      REQUIRE(divisor(bits, r.multiplier, form, r.shift) == d);
+      for (uint64_t x = 0; x < past; x++)
+        REQUIRE(runs(bits, x, r.multiplier, form, r.shift) == x / d);
+    }
 }
 /* Every multiplier and shift: what is taken for a division is one. */
-static unsigned long taken, refused;
+static unsigned long taken[FORMS], refused;
 static void multipliers(unsigned bits) {
   uint64_t past = UINT64_C(1) << bits;
   for (uint64_t m = 0; m < past; m++)
-    for (unsigned form = 0; form < 2; form++)
-      for (unsigned shift = form; shift <= bits + 1; shift++) {
-        uint64_t d = reciprocal_divisor(bits, m, form, shift);
+    for (unsigned form = 0; form < FORMS; form++)
+      for (unsigned shift = form == EXTRA; shift <= bits + 1; shift++) {
+        uint64_t d = divisor(bits, m, form, shift);
         for (uint64_t x = 0; d && x < past; x++)
           REQUIRE(runs(bits, x, m, form, shift) == x / d);
-        taken += d != 0;
+        taken[form] += d != 0;
         refused += !d;
       }
   REQUIRE(!reciprocal_divisor(bits, past, false, 1));
+  REQUIRE(!reciprocal_divisor_next(bits, past, 1));
 }
 /* The dividends that decide: around multiples of d. */
 static uint64_t dividend(uint64_t d, unsigned k) {
@@ -94,61 +114,71 @@ static uint64_t dividend(uint64_t d, unsigned k) {
                             : bits_of(64) % most + 1;
   return times * d + k % 3 - 1;
 }
-static void agrees(uint64_t d, uint64_t m, bool extra, unsigned shift) {
+static void agrees(uint64_t d, uint64_t m, unsigned form, unsigned shift) {
   for (unsigned k = 0; k < 120; k++) {
     uint64_t x = dividend(d, k);
-    REQUIRE(runs(64, x, m, extra, shift) == x / d);
+    REQUIRE(runs(64, x, m, form, shift) == x / d);
   }
 }
-/* The terms of the two sequences for one that is named x. */
-static Term sequence(Terms *t, Term x, uint64_t m, bool extra, unsigned shift) {
+/* The terms of the sequences for one that is named x. */
+static Term sequence(Terms *t, Term x, uint64_t m, unsigned form,
+                     unsigned shift) {
+  if (form == NEXT)
+    return t_make(t, T_SHR, t_make(t, T_NEXT, x, t_constant(t, m)),
+                  t_constant(t, shift));
   Term h = t_make(t, T_HIGH, t_constant(t, m), x);
-  if (extra) {
+  if (form == EXTRA) {
     Term half = t_make(t, T_SHR, t_make(t, T_SUB, x, h), t_constant(t, 1));
     h = t_make(t, T_ADD, h, half);
   }
-  return t_make(t, T_SHR, h, t_constant(t, shift - extra));
+  return t_make(t, T_SHR, h, t_constant(t, shift - (form == EXTRA)));
 }
-static uint64_t term_divides(uint64_t m, bool extra, unsigned shift) {
+static uint64_t term_divides(uint64_t m, unsigned form, unsigned shift) {
   static Node node[64];
   static uint32_t bucket[64], list[64];
   static Terms t = {node, bucket, list, 0, 63, 63, false};
   terms_clear(&t);
-  Term x = t_name(&t, NAME_VALUE, 0), q = sequence(&t, x, m, extra, shift);
+  Term x = t_name(&t, NAME_VALUE, 0), q = sequence(&t, x, m, form, shift);
   REQUIRE(q);
   if (t.node[q].kind != T_UDIV)
     return 0;
   REQUIRE(t.node[q].a == x);
   return t.node[t.node[q].b].value;
 }
-static unsigned long longer;
-static void full(uint64_t d) {
+static unsigned long longer, nexts;
+static void sized(uint64_t d, bool carry) {
   Reciprocal r;
-  REQUIRE(reciprocal(64, d, &r) == (d > 2 && d & (d - 1)));
+  unsigned made;
+  REQUIRE(maker(64, d, carry, &r, &made) == (d > 2 && d & (d - 1)));
   if (d < 3 || !(d & (d - 1)))
     return;
-  longer += r.extra;
-  REQUIRE(reciprocal_divisor(64, r.multiplier, r.extra, r.shift) == d);
-  REQUIRE(term_divides(r.multiplier, r.extra, r.shift) == d);
-  agrees(d, r.multiplier, r.extra, r.shift);
+  longer += made == EXTRA;
+  nexts += made == NEXT;
+  REQUIRE(divisor(64, r.multiplier, made, r.shift) == d);
+  REQUIRE(term_divides(r.multiplier, made, r.shift) == d);
+  agrees(d, r.multiplier, made, r.shift);
   /* What lies next to it divides by the same number, by another, or by none
      that is known. */
-  for (unsigned k = 0; k < 8; k++) {
-    static const uint64_t off[8] = {1, UINT64_MAX, 2, UINT64_MAX - 1};
+  for (unsigned k = 0; k < 9; k++) {
+    static const uint64_t off[9] = {1, UINT64_MAX, 2, UINT64_MAX - 1};
     uint64_t m = r.multiplier + off[k];
-    unsigned shift = r.shift + (k == 4) - (k == 5);
-    bool extra = r.extra != (k == 6);
+    unsigned shift = r.shift + (k == 4) - (k == 5),
+             form = k == 6 || k == 8 ? (made + (k == 6 ? 1 : 2)) % FORMS : made;
     if (k == 7)
       m ^= UINT64_C(1) << below(64);
-    if (extra && !shift)
+    if (form == EXTRA && !shift)
       continue;
-    uint64_t by = reciprocal_divisor(64, m, extra, shift);
-    if (shift > extra && shift - extra < 64)
-      REQUIRE(term_divides(m, extra, shift) == by ||
+    uint64_t by = divisor(64, m, form, shift);
+    if (shift > (form == EXTRA) && shift - (form == EXTRA) < 64)
+      REQUIRE(term_divides(m, form, shift) == by ||
               /* a power of two is a shift */ (by && !(by & (by - 1))));
     if (by)
-      agrees(by, m, extra, shift);
+      agrees(by, m, form, shift);
   }
+}
+static void full(uint64_t d) {
+  sized(d, false);
+  sized(d, true);
 }
 #if RUNS_NATIVE
 /* The code for / and %, which the witness has accepted. */
@@ -209,12 +239,20 @@ int main(void) {
     }
   for (unsigned k = 0; k < 60000; k++)
     full(bits_of(2 + k % 63));
-  REQUIRE(taken > 300 && refused > taken && longer > 5000);
+  REQUIRE(taken[WORD] > 100 && taken[EXTRA] > 100 && taken[NEXT] > 100);
+  REQUIRE(refused > taken[WORD] + taken[EXTRA] + taken[NEXT]);
+  REQUIRE(longer > 5000 && nexts == longer);
   /* Out of range, and no multiplier at all. */
   REQUIRE(!reciprocal_divisor(1, 1, true, 1));
   REQUIRE(!reciprocal_divisor(65, UINT64_MAX, true, 1));
   REQUIRE(!reciprocal_divisor(64, UINT64_MAX, true, 65));
   REQUIRE(!reciprocal_divisor(64, 0, false, 0));
+  REQUIRE(!reciprocal_divisor_next(1, 1, 1));
+  REQUIRE(!reciprocal_divisor_next(65, UINT64_MAX, 1));
+  REQUIRE(!reciprocal_divisor_next(64, UINT64_MAX, 65));
+  REQUIRE(!reciprocal_divisor_next(64, 0, 0));
+  /* A power of two has no such multiplier. */
+  REQUIRE(!reciprocal_divisor_next(64, UINT64_C(1) << 63, 1));
 #if RUNS_NATIVE
   static const uint64_t some[] = {
       3,          5,          6,       7,           9,

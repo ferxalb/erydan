@@ -1,0 +1,60 @@
+import options
+import std::text
+
+pub struct Tally {
+    lines: u64, words: u64, chars: u64, bytes: u64, longest: u64,
+    line: u64, last: u8
+}
+
+pub fn none() {
+    Tally { lines: 0, words: 0, chars: 0, bytes: 0, longest: 0, line: 0, last: ' ' }
+}
+
+fn characters(bytes: u8[]) {
+    let mut n = 0
+    let mut i = 0
+    while i < len(bytes) {
+        if bytes[i] < 128u8 || bytes[i] > 191u8 { n = n + 1 }
+        i = i + 1
+    }
+    n
+}
+
+fn longer(a: u64, b: u64) {
+    if a > b { return a }
+    b
+}
+
+fn measure(before: Tally, bytes: u8[]) {
+    let mut t = before
+    let mut from = 0
+    while from < len(bytes) {
+        let end = text::find_byte(bytes, '\n', from).index
+        t.line = t.line + characters(bytes[from..end])
+        t.longest = longer(t.longest, t.line)
+        if end == len(bytes) { return t }
+        t.line = 0
+        from = end + 1
+    }
+    t
+}
+
+pub fn add(before: Tally, wanted: options::Options, bytes: u8[]) {
+    let mut t = before
+    if len(bytes) == 0 { return t }
+    if wanted.lines { t.lines = t.lines + text::count_byte(bytes, '\n', 0) }
+    if wanted.words { t.words = t.words + text::count_words(bytes, t.last, 0) }
+    if wanted.chars { t.chars = t.chars + characters(bytes) }
+    if wanted.longest { t = measure(t, bytes) }
+    t.bytes = t.bytes + len(bytes)
+    t.last = bytes[len(bytes) - 1]
+    t
+}
+
+pub fn both(a: Tally, b: Tally) {
+    Tally {
+        lines: a.lines + b.lines, words: a.words + b.words, chars: a.chars + b.chars,
+        bytes: a.bytes + b.bytes, longest: longer(a.longest, b.longest),
+        line: 0, last: ' '
+    }
+}

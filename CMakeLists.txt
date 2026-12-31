@@ -88,8 +88,8 @@ target_link_libraries(ery_self PUBLIC ${x64_form_object} ${elf_image_object}
 add_dependencies(ery_self made)
 add_executable(erydan ${sources_cli})
 add_dependencies(erydan made)
-target_link_libraries(erydan PRIVATE ery_wasm ery_self ${revision_object} ${inspect_object}
-  ${command_object})
+target_link_libraries(erydan PRIVATE ery_wasm ery_self ${revision_object} ${digest64_object}
+  ${inspect_object} ${command_object})
 include(cmake/identity.cmake)
 # The build of the product without CMake, tooling/build. Its planner is a part,
 # and the host it knows is macOS.

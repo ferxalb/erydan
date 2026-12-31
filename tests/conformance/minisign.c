@@ -28,7 +28,8 @@ static size_t bytes_of(const char *hex, uint8_t *out) {
   }
   return n;
 }
-/* The first eight bytes for n times 'a', around the ends of a block. Another
+/* The first eight bytes for n times 'a', around the ends of a block and of the
+   1048576 bytes that one call of the part takes, and all 64 for one. Another
    tool gave them. */
 static void hashes(void) {
   static const struct {
@@ -44,8 +45,13 @@ static void hashes(void) {
                {255, "d8b5a659e365f704", "792ea4793169359d"},
                {256, "6a9169eb662f136d", "0eee13d0c73a2710"},
                {257, "17fa1d01865805f9", "0d686cbcff66401a"},
-               {1000000, "e718483d0ce76964", "98fb3efb7206fd19"}};
-  static uint8_t many[1000000];
+               {1000000, "e718483d0ce76964", "98fb3efb7206fd19"},
+               {1048576, "f083039442f4a8ce", "e662a19f0d588279"},
+               {1048577, "bd7932b8b969a26c", "f6333b38b70c3f72"},
+               {1048704, "bc7e0c5a6feeb7bd", "2bf1c953f940946c"},
+               {1048705, "6e2b9f75f6c459b5", "2e0d062066d96ba5"},
+               {2097281, "cb6c1a7cce4144a1", "d7d35fc184f3c57d"}};
+  static uint8_t many[2097281];
   memset(many, 'a', sizeof many);
   for (size_t k = 0; k < sizeof known / sizeof *known; k++) {
     uint8_t got[64], want[64];
@@ -56,6 +62,18 @@ static void hashes(void) {
     blake2b(many, known[k].n, got);
     NEED(!memcmp(got, want, 8));
   }
+  static const char *const whole[2] = {
+      "4f681e0bd53cda4b5a2041cc8a06f2eabde44fb16c951fbd5b87702f07aeab61"
+      "1565b19c47fde30587177ebb852e3971bbd8d3fd30da18d71037dfbd98420429",
+      "55e6e0eb418149a8af92fd9ddc99254781b2f522a131b4f4d984404b71a00e11"
+      "67b8124d5dcddd4c6977b299392335d6edd303da6d344d74bbef2d38101b232b"};
+  uint8_t got[64], want[64];
+  NEED(bytes_of(whole[0], want) == 64);
+  sha512(many, 129, got);
+  NEED(!memcmp(got, want, 64));
+  NEED(bytes_of(whole[1], want) == 64);
+  blake2b(many, 129, got);
+  NEED(!memcmp(got, want, 64));
 }
 /* The first three examples of RFC 8032, for the check and for the signer. */
 static void curve(void) {

@@ -57,6 +57,10 @@ The sources and parts are listed in tooling/sources.txt, which CMakeLists.txt re
 
 The record of a part now covers its products as well as its inputs, so a product that was changed where it lies is made again. This shows a change and authenticates nothing.
 
+## Extension: SHA-512 and BLAKE2b
+
+The two hashes behind `ery update` are a part, digest64.ery with the modules sha512 and blake2b, one for each hash. The C of both is gone, and driver/digest64.c has the calls alone. Bytes go in as whole blocks, at most 1,048,576 of them at a time, and the end takes what is left. `minisign` holds the results against another tool around the ends of a block and of such a piece. The curve is still C.
+
 ## Consequences
 
 * What `stage` is linked with cannot itself be in Erydan this way: the frontend, the validator and the C backend. For them another start is needed, and this decision makes none. The driver, and the native backend if it becomes a library of its own, can follow.

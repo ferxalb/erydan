@@ -177,6 +177,7 @@ source netx_linux runtime/netx/netx_tls.c
 source netx_linux runtime/netx/netx_abi.c
 source netx_linux runtime/netx/netx_linux.c
 part driver/sha256.c revision sha256
+part driver/digest64.c digest64 sha512 blake2b
 part driver/archive.c archive
 part driver/inspect.c inspect
 part driver/command.c command

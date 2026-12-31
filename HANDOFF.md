@@ -4,6 +4,27 @@
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
+## Small buffers and what is left in C
+
+`new` in the runtimes of x86-64 clears a block of up to 512 bytes by a loop, and its request stays in registers where nothing is mapped. The size of every runtime and the place of every routine are what they were, and the digests in check/runtimes.c are new, for Linux and macOS. The bytes stand once, in native/x64/buffers.h, where memory.c and host.c each had a copy. Measurements are in [benchmarks/results.md](benchmarks/results.md#small-buffers-on-linux). `runtime` follows the new bytes and changes each of their bits. What it does not notice is in tests/conformance/excused.c with a reason.
+
+SHA-512 and BLAKE2b of the driver are in Erydan ([ADR 031](docs/adr/031-erydan-in-erydan.md)). On `Ubuntu 24 x86_64` SHA-512 took 176 MB/s and the C before it 114, BLAKE2b 152 and the C 339. Only `ery update` uses them.
+
+Left to do:
+
+- **ARM64 has another runtime**, whose `new` did not change.
+- **Loops that stay slower than optimized C**, from reading the generated code: `bytes` and other choices that cannot be predicted are branches, as the generator never chooses without one; `stencil` reads from memory the element that it wrote one round before, as a fact on an edge cannot stand for a read that the first round has to make; `x % d` for a divisor whose multiplier has 65 bits takes four instructions more than one of 64. Each needs a rule in the witness first.
+- **C that is next**: driver/ed25519.c, then the parts of the native backend that `stage` links and that so stay twice. The frontend, the validator and the witness need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
+
+| Check of this change | Host | Result |
+| --- | --- | --- |
+| `local` gates, Release | `Ubuntu 24 x86_64` | 94 suites passed |
+| 48 suites of the runtimes, the witness, memory, objects, libraries and `ery update`, ASan and UBSan | `Ubuntu 24 x86_64` | 47 passed. `minisign` passes by itself in 66 s and has a limit of 60 s. The revision before takes as long there |
+| `minisign` with the parts made by way of C | `Ubuntu 24 x86_64` | passed |
+| planted defects of check/runtimes.c | `Ubuntu 24 x86_64` | 21 planted, all noticed |
+
+Not run: anything on macOS, whose x86-64 runtimes changed too and are known by new digests, and the other suites with sanitizers. `tooling/affected.cmake` names the planted defects, the campaigns and the sanitizers on macOS. They have to pass on the last commit before a merge.
+
 ## First install and command-line welcome
 
 The bootstrap shows the target, download, checks and next commands. A terminal run of `tooling/get.sh --verify-only --require-minisign` on `macOS 26 x86_64` reached 100% for the published v0.0.1 archive and checked its index signature, archive digest and 49 files. The welcome screen is in the compiler source. It will reach users in a new release archive.

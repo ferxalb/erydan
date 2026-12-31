@@ -38,21 +38,18 @@ static uint64_t nx_conn_deadline;
 static volatile sig_atomic_t nx_stop_flag;
 #if defined(__linux__)
 static int nx_wake = -1;
+#endif
 static void nx_on_sig(int sig) {
   (void)sig;
   nx_stop_flag = 1;
+#if defined(__linux__)
   if (nx_wake >= 0) {
     uint64_t v = 1;
     ssize_t r = write(nx_wake, &v, 8);
     (void)r;
   }
-}
-#elif !defined(__APPLE__)
-static void nx_on_sig(int sig) {
-  (void)sig;
-  nx_stop_flag = 1;
-}
 #endif
+}
 
 uint64_t nx_now(void) {
   struct timespec t;
@@ -671,9 +668,12 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
   for (int i = 0; i < r; i++) {
     unsigned char mask = 0;
     uint32_t h = 0;
-    if (ke[i].filter == EVFILT_SIGNAL)
+    if (ke[i].filter == EVFILT_SIGNAL) {
+      if (!nx_stop_flag)
+        continue; /* it was told by the flag */
+      nx_stop_flag = 0;
       mask = 8;
-    else if (ke[i].filter == EVFILT_USER)
+    } else if (ke[i].filter == EVFILT_USER)
       mask = 16;
     else if (ke[i].filter == EVFILT_READ &&
              (uint32_t)(uintptr_t)ke[i].udata == UINT32_MAX) {
@@ -698,7 +698,7 @@ NetAnswer nx_wait(void *ctx, uint64_t deadline, unsigned char *ev, size_t n) {
     ev[out_n * 8 + 5] = ev[out_n * 8 + 6] = ev[out_n * 8 + 7] = 0;
     out_n++;
   }
-  return (NetAnswer){NET_OK, out_n};
+  return (NetAnswer){out_n ? NET_OK : NET_AGAIN, out_n};
 #elif defined(__linux__)
   struct epoll_event ee[128];
   int want = (int)(max_ev < 128 ? max_ev : 128);
@@ -859,19 +859,16 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
       return (NetAnswer){NET_OK, 0};
     if (nx_ev_open() != 0)
       return (NetAnswer){NET_FAILED, 0};
+    signal(SIGINT, nx_on_sig);
+    signal(SIGTERM, nx_on_sig);
 #if defined(__APPLE__)
     {
       struct kevent ks[2];
-      signal(SIGINT, SIG_IGN);
-      signal(SIGTERM, SIG_IGN);
       EV_SET(&ks[0], SIGINT, EVFILT_SIGNAL, EV_ADD | EV_CLEAR, 0, 0, 0);
       EV_SET(&ks[1], SIGTERM, EVFILT_SIGNAL, EV_ADD | EV_CLEAR, 0, 0, 0);
       if (kevent(nx_ev, ks, 2, NULL, 0, NULL) < 0)
         return (NetAnswer){NET_FAILED, 0};
     }
-#else
-    signal(SIGINT, nx_on_sig);
-    signal(SIGTERM, nx_on_sig);
 #endif
     nx_sig_armed = 1;
     return (NetAnswer){NET_OK, 0};
@@ -966,6 +963,9 @@ NetAnswer nx_ctl(void *ctx, uint64_t cmd, uint64_t h, uint64_t arg) {
     if (!s)
       return (NetAnswer){NET_MISSING, 0};
     return (NetAnswer){NET_OK, s->stream_bits};
+  case 23:
+    s = nx_get(h);
+    return s ? nx_wait_one(s, arg) : (NetAnswer){NET_MISSING, 0};
   default:
     return (NetAnswer){NET_INVALID, 0};
   }

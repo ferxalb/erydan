@@ -197,7 +197,6 @@ Percent escapes are not decoded in any of them. `Expect` and HTTP/2 are not impl
 
 In spite of its name, `send_` sends nothing. It fills a buffer like `http::respond` and gives the same `Response`. All but the last add `X-Request-Id` with the number and `X-Content-Type-Options: nosniff`. `methods` is copied as it is, so nothing that a client sent may go there.
 
-
 ## Permission
 
 `inspect --schema 8` lists `clock`, `connect` and `listen` where `main` can reach them.
@@ -234,7 +233,7 @@ erydan build program.ery --host --app --allow-net --out program
 | `netx::watch(handle, mask)` | what a wait looks for: `watch_none()`, `watch_read()`, `watch_write()` or `watch_rw()` |
 | `netx::wait(until, events)` | waits for all that are watched. `count` is how many events there are |
 | `netx::event_handle(events, index)`, `netx::event_mask(events, index)` | which socket, and what: `ev_read()`, `ev_write()`, `ev_error()`, `ev_shutdown()`, `ev_cancel()` |
-| `netx::connect_until`, `handshake_until`, `recv_until`, `send_all_until` | the same with a time until when, for a program with one connection at a time |
+| `netx::connect_until`, `handshake_until`, `recv_until`, `send_all_until` | the same with a time until when. They [wait for that socket alone](#many-connections), so nothing else is served meanwhile |
 | `netx::resolve(host, buffer)` | writes the first address of a name as text. `count` is its length |
 | `netx::port(handle)`, `is_ipv6(handle)`, `is_tls(handle)`, `pending_bytes(handle)` | asks about a socket |
 | `netx::live_count()`, `netx::capacity()` | how many sockets there are, and the most there can be |
@@ -243,6 +242,7 @@ erydan build program.ery --host --app --allow-net --out program
 * **Hosts.** A host is an address or a name, as bytes. `b"::"`, or none for `listen`, means every address of the machine over IPv6 and IPv4. The flags `flag_ipv4()` and `flag_ipv6()` allow one of the two.
 * **A name can have a deadline.** On macOS, `resolve`, `connect`, and `connect_until` use asynchronous `DNSServiceGetAddrInfo` with `kDNSServiceFlagsTimeout` and `kDNSServiceFlagsReturnIntermediates`, cooperative cancellation, and a 5 s default timeout when no caller deadline is set. `connect_until` passes its deadline via `set_connect_deadline` (`NETX_CTL` cmd 17). On Linux, `getaddrinfo` is used and deadlines are checked before and after lookup.
 * **Events.** A new socket is watched for reading, and one that is connecting for writing. An event takes 8 bytes of the buffer, and one wait gives at most 128. `Again` from a wait means to wait again.
+* **A wait for one socket.** The functions with `_until` wait for their socket alone and end with `Expired` at their time. Others that are ready do not wake them and stay ready for the next `wait`. `cancel` of the socket itself ends them with `Closed`, and `cancel` of another does not. SIGINT or SIGTERM after `enable_signals()`, and `cancel_all()`, end them with `Closed` too, and so each later one that has to wait, until a `wait` of the program has given `ev_shutdown()` or `ev_cancel()`. They never take that event.
 * **`Again` from a transfer** has in `count` what to watch for, where the socket knows it. With TLS a `recv` may have to write first.
 * **The end.** After `enable_signals()` SIGINT and SIGTERM do not end the program. A wait gives `ev_shutdown()` instead, with the handle 0. `cancel_all()` wakes a wait with `ev_cancel()`, `cancel(handle)` makes every later transfer of that socket `Closed`, and `shutdown_requested()` asks without waiting.
 * **Backpressure.** `set_high_water(handle, bytes)` (clamped to `[4096, 16777216]`) limits writes using `pending_bytes` (`SO_NWRITE` on macOS, `TIOCOUTQ` on Linux), returning `Again` with write-readiness (`2`) when queued bytes reach the limit. The system is asked only when what was written since the last answer could reach it, and before every write with TLS. The limit holds either way, preserving in-flight TLS record flushes, and setting `SO_SNDBUF` to align kernel readiness.
@@ -266,7 +266,7 @@ TLS is that of the system. On macOS it is always there. On Linux it is only in p
 * A client requires TLS 1.2, a certificate that the system trusts and the name of the host in it. `insecure`, or `flag_insecure()`, turns both checks off and is for tests only.
 * `netx::tls_set_ca(certificate)` trusts one certificate, as PEM or DER, for the connections after it. `netx::tls_reset_ca()` goes back to the system's.
 * `netx::tls_set_identity(bytes, password)` gives a server its certificate and key as PKCS#12. It comes before the listener, which is `Invalid` without it. From macOS 15 on, `kSecImportToMemoryOnly` keeps the key strictly in process memory. On older macOS versions where `kSecImportToMemoryOnly` is unavailable, `tls_set_identity` fails closed (`Failed`) rather than persisting private keys into the user's login keychain. On OpenSSL builds, the temporary password buffer is wiped with `OPENSSL_cleanse` after import.
-* `netx::set_timeout_ms`, `netx::supervise`, `netx::worker_id`, `netx::set_stream_bits`, and `netx::stream_bits` map to `NETX_CTL` commands `18..22` for supervised workers and streaming framing state without changing EryIR or the native witness. The interpreter rejects `supervise` with `workers > 1` (`Failed`) so the driver never forks.
+* `netx::set_timeout_ms`, `netx::supervise`, `netx::worker_id`, `netx::set_stream_bits`, and `netx::stream_bits` map to `NETX_CTL` commands `18..22` for supervised workers and streaming framing state, and the wait for one socket to `23`, without changing EryIR or the native witness. The interpreter rejects `supervise` with `workers > 1` (`Failed`) so the driver never forks.
 * After a connection is made or accepted, `netx::tls_handshake(handle)` goes on with the handshake until it is no longer `Again`. `netx::tls_shutdown(handle)` ends TLS before `close`.
 
 All of these take bytes and read no file. What the checks are and who is trusted is in the [security model](../security-model.md#scalable-sockets-and-tls-stdnetx).

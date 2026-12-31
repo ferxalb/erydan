@@ -1,0 +1,79 @@
+import std::netx
+
+fn is_ok(r: netx::Result) { r.status == netx::Status::Ok }
+
+fn soon() { netx::deadline(20000) }
+
+fn millisecond() { 1000000 }
+
+fn told(what: u8) {
+    let mut events = array(u8, 64)
+    let until = netx::deadline(1000)
+    while netx::now() < until {
+        let w = netx::wait(until, events)
+        let mut k = 0
+        while w.status == netx::Status::Ok && k < w.count {
+            if netx::event_mask(events, k) == what && netx::event_handle(events, k) == 0 { return true }
+            k = k + 1
+        }
+    }
+    false
+}
+
+fn main() {
+    let l = netx::listen(b"127.0.0.1", 0u16, 0)
+    if !is_ok(l) { return 1 }
+    let port = cast(u16, netx::port(l.count).count)
+    let c = netx::connect_until(b"127.0.0.1", port, 0, soon())
+    if !is_ok(c) { return 2 }
+    let until = soon()
+    let mut a = netx::accept(l.count, 0)
+    while a.status == netx::Status::Again && netx::now() < until { a = netx::accept(l.count, 0) }
+    if !is_ok(a) || !is_ok(netx::watch(c.count, netx::watch_none())) { return 3 }
+    let mut buffer = array(u8, 8)
+    let mut events = array(u8, 64)
+
+    let mut start = netx::now()
+    if netx::recv_until(a.count, buffer, netx::deadline(20)).status != netx::Status::Expired { return 4 }
+    if netx::now() - start < 20 * millisecond() { return 5 }
+
+    let waiting = netx::connect_until(b"127.0.0.1", port, 0, soon())
+    if !is_ok(waiting) || !is_ok(netx::watch(waiting.count, netx::watch_none())) { return 6 }
+    let ready = netx::wait(soon(), events)
+    if ready.count != 1 || netx::event_handle(events, 0) != l.count { return 7 }
+
+    start = netx::now()
+    if netx::recv_until(a.count, buffer, netx::deadline(20)).status != netx::Status::Expired { return 8 }
+    if netx::now() - start < 20 * millisecond() { return 9 }
+    if netx::recv_until(a.count, buffer, 0).status != netx::Status::Expired { return 10 }
+    if netx::recv_until(a.count, buffer, netx::deadline(1500)).status != netx::Status::Expired { return 16 }
+
+    if !is_ok(netx::cancel(waiting.count)) { return 17 }
+    if netx::recv_until(a.count, buffer, netx::deadline(20)).status != netx::Status::Expired { return 18 }
+    if !told(netx::ev_cancel()) { return 19 }
+    if netx::recv_until(waiting.count, buffer, soon()).status != netx::Status::Closed { return 20 }
+
+    if !is_ok(netx::cancel_all()) { return 21 }
+    if netx::recv_until(a.count, buffer, soon()).status != netx::Status::Closed { return 22 }
+    if !netx::shutdown_requested() || !told(netx::ev_cancel()) || netx::shutdown_requested() { return 23 }
+
+    if netx::send(c.count, b"late").count != 4 { return 11 }
+    let came = netx::recv_until(a.count, buffer, soon())
+    if !is_ok(came) || came.count != 4 || buffer[3] != 101u8 { return 12 }
+
+    let out = own(u8, 65536)
+    let limited = netx::set_high_water(a.count, 4096)
+    let mut said = netx::Status::Ok
+    let mut k = 0
+    while said == netx::Status::Ok && k < 1000 {
+        start = netx::now()
+        said = netx::send_all_until(a.count, out, netx::deadline(20)).status
+        k = k + 1
+    }
+    if said != netx::Status::Expired { return 13 }
+    if netx::now() - start < 20 * millisecond() { return 14 }
+
+    let last = netx::accept(l.count, 0)
+    if !is_ok(last) || netx::live_count() != 5 { return 15 }
+    42
+}

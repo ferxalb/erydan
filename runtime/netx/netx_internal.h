@@ -25,6 +25,9 @@ extern int nx_worker_id;
 extern uint64_t nx_timeout_ms;
 void nx_reset_after_fork(void);
 
+/* The wait for one socket (netx_one.c) */
+NetAnswer nx_wait_one(const NxSock *s, uint64_t deadline);
+
 /* Supervisor (netx_supervisor.c) */
 NetAnswer nx_supervise(uint64_t workers, uint64_t packed);
 int nx_supervisor_is_worker(void);

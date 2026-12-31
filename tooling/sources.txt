@@ -165,11 +165,13 @@ source cli_posix driver/minisign.c
 source cli_posix driver/ed25519.c
 source cli_posix driver/digest64.c
 source netx runtime/netx/netx_core.c
+source netx runtime/netx/netx_one.c
 source netx runtime/netx/netx_dns.c
 source netx runtime/netx/netx_supervisor.c
 source netx runtime/netx/netx_tls.c
 source netx runtime/netx/netx_abi.c
 source netx_linux runtime/netx/netx_core.c
+source netx_linux runtime/netx/netx_one.c
 source netx_linux runtime/netx/netx_supervisor.c
 source netx_linux runtime/netx/netx_tls.c
 source netx_linux runtime/netx/netx_abi.c

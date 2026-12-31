@@ -53,7 +53,8 @@ A fresh Git clone is complete. Work may run in a temporary virtual machine that 
 ## Invariants
 
 * Source is authoritative. Derived observations belong to one revision.
-* Portable C17. Errors are explicit values. Arithmetic on sizes and offsets is checked.
+* **Pure Erydan and native machine code.** As the system is processed and adapted, write and migrate the language implementation, standard library, runtime and toolchain in pure Erydan and verified direct native machine code, reducing and eliminating dependence on C, Clang and other external compilers or code-generation toolchains. Do not add new dependencies on C, Clang or external toolchains, new C-only paths or new C fallbacks where pure Erydan and direct native emission apply; native output must still pass `validate` and the witness. Remaining C17 code, the C backend, CMake and host linkers are limited to the existing bootstrap and unsupported targets until replaced ([docs/architecture.md](docs/architecture.md#what-is-written-in-erydan), [ADR 031](docs/adr/031-erydan-in-erydan.md), [ADR 035](docs/adr/035-build-engine.md)), unless a maintainer explicitly approves an exception.
+* Portable C17 (for code not yet moved off C). Errors are explicit values. Arithmetic on sizes and offsets is checked.
 * Memory is bounded. The limits in include/erydan/ery.h change only with boundary tests on both sides and updated documents.
 * Execute or emit only EryIR that passed `validate`.
 * The parser and the validator each prove definite initialization, ownership and the separation of loans. Keep both.
@@ -131,7 +132,7 @@ Documentation describes Erydan: its behavior, contracts, limits and the requirem
 
 ## Dependencies and licensing
 
-* Prefer the C standard library. A new dependency, tool or CI action needs a stated need, maintainer approval and a recorded license.
+* When C code is still required, prefer the C standard library. A new dependency, tool or CI action needs a stated need, maintainer approval and a recorded license.
 * Pin CI actions to a full commit hash and keep workflow permissions read-only.
 * LICENSE contains the MIT License. Only a maintainer may change the project license.
 * Never import code whose terms are unknown or incompatible with it.

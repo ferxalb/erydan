@@ -77,6 +77,11 @@ plant(${f} "&&eryx_tab[i].gen<ERYX_LAST_GEN" "")
 plant(${f} "eryx_tab[i].gen<ERYX_LAST_GEN" "eryx_tab[i].gen<=ERYX_LAST_GEN")
 set(f interpreter/netx.c)
 plant(${f} "said.outcome == NET_AGAIN ? netx_check_count(said, 0)" "false ? netx_check_count(said, 0)")
+# A wait for one socket that does not hear of cancel_all or a signal, in both runtimes.
+set(f runtime/netx/netx_one.c)
+plant(${f} "if (s->cancelled || nx_interrupted())" "if (s->cancelled)")
+set(f compiler/backend/c/netx.c)
+plant(${f} "if(s->cancelled||eryx_stop_flag||eryx_cancel_flag)" "if(s->cancelled)")
 # A server that takes more bits for a place than a handle has.
 set(f examples/backend/api.ery)
 plant(${f} "{ handle & 4095 }" "{ handle & 0xffff }")

@@ -3,7 +3,7 @@
    nothing prepares a library for it: no thread storage, no table of addresses
    and nobody who runs what atexit was given.
 
-   netx_core.c, netx_supervisor.c, netx_abi.c and the part of netx_tls.c for a
+   netx_core.c, netx_one.c, netx_supervisor.c, netx_abi.c and the part of netx_tls.c for a
    system without TLS are compiled a second time for the archive
    libery_netx_linux.a. Every name that they take from the system is here, with
    the meaning that POSIX gives it as far as they use it, over the calls of the

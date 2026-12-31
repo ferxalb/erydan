@@ -30,6 +30,49 @@ Left to do:
 - tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 
+## Waits for one socket
+
+`recv_until` and the others like it asked the queue of all sockets for one of them. So they never expired while another socket stayed ready, used a whole processor meanwhile, ended when another socket was cancelled, and took SIGTERM away from the program, which went on running. Both runtimes did the same, and on macOS nothing remembered a signal once its event was taken.
+
+`wait_one` of compiler/std/netx.ery now asks `NETX_CTL` 23, which polls that socket alone and looks at what is there to be told without taking it. It is in runtime/netx/netx_one.c and in backend/c/netx.c. On macOS a handler keeps the signal as on Linux. EryIR, the witness and the public functions are unchanged. It is C because the runtime of sockets is, and the library cannot do it alone: it does not know which sockets are watched, whose `cancel` an event is about, or how to give an event back.
+
+On `macOS 26 x86_64`, native code, a server with a timeout of 1 s, an upload that stops and a second client 0.2 s later:
+
+| | v0.0.1 behaviour | Now |
+| --- | --- | --- |
+| the upload | no answer while the second client waited | 408 at the timeout |
+| the second client | none in 5 s | 200 after 0.69 s |
+| processor time while they waited | 5.05 s of 5 s | under 0.01 s of 0.69 s |
+| SIGTERM during the upload | still running after 3.5 s | the upload is answered and the server ends with status 0 |
+
+The regressions are tests/differential/netx_until.ery (in `netx_engines`: interpreter, C and native code) and `stream_web` (native code, and on macOS also C). They fail with the drivers before. `stream_web` also has two workers, in the same engines: both in an upload that stops, one of them while the other serves, and SIGTERM to the supervisor during two uploads, which are both answered. `cancel` of one handle is tested in netx_until.ery alone, since workers share no sockets. With both workers of a server waiting for 2 s, each took under 0.01 s of processor time, as native code and as C.
+
+tests/defects_netx.cmake plants a defect in each runtime. Planted by hand, `netx_engines` noticed both: the program of the engine concerned ended with 22 in place of 42.
+
+| Check of this change | Host | Result |
+| --- | --- | --- |
+| 14 suites, Release: `netx`, `macho_netx`, `netx_engines`, `netx_servers`, `stream_web`, `serve`, `serve_conc`, `serve_tls`, `edition_web`, `std_edges`, `library`, `format`, `equivalence` and `affected` | `macOS 26 x86_64` | passed |
+| `stream_web` with two workers, Release, 21 s, after those 14 | `macOS 26 x86_64` | passed |
+| `netx_engines` again, Release, 9 s | `macOS 26 x86_64` | passed |
+| 22 suites of the native backend, the witness, Mach-O and `format`, Release, before the runtimes changed. Of these `format` ran again | `macOS 26 x86_64` | passed |
+
+Not run on it: the rest of the `local` profile, sanitizers, anything on Linux or arm64, and what `tooling/affected.cmake` names. No Linux host was at hand. There, `netx_engines` (with `elf_netx_test`), `netx_linux`, `netx_servers`, `stream_web`, `serve`, `serve_c`, `serve_conc` and `serve_conc_c` come first, and planted defect 763. The code for Linux, netx_one.c in the archive without a C library among it, has not even been compiled. All of it has to pass on the last commit before a merge.
+
+Left to do:
+
+- **A signal that arrives between the look and the wait** is seen up to 0.1 s later.
+- **On Linux a `wait` can give `ev_cancel()` once more** after it gave `ev_shutdown()` or the event of `cancel_all`, since what woke it is still there. It was so before. A server of `use web` is ending by then.
+
+### The checks of the change before (#8)
+
+Run 52900508422 on d0b3e03, whose files are those of 1572218, ended after the merge and **failed**: planted defect 763, without `stored > taken` in `netx_image` of backend/check/object.c, was not noticed. The 120 others that it planted and the campaigns, the mutation and the sanitizers of that run were in order. The rule is there and holds. The test for it, `as(writes + 40, 8, 1)` in tests/conformance/elf_netx.c, had come to be refused by `all_mapped` as well, so it no longer showed the rule.
+
+`overfull` in that file now does. It makes the writable segment have as much in the file as in memory, which passes, and then one byte more, which is refused. Only that number differs, so no other rule can be the one that refuses. The witness was not changed.
+
+This was tried on `macOS 26 x86_64` with the witness of that host and a file for `x86_64-linux` laid out by hand, with the sections and segments that the test asks for and empty functions in place of the runtime. The test before and the test now pass with the rule. Without it the test before still passes, which is the failure of that run, and the test now fails at the byte count of that segment. **The file that the linker of Linux makes has not been given to it**, and defect 763 has not been planted by its harness since.
+
+**The native backend for x86_64 is not Stage 2 of [ADR 035](docs/adr/035-build-engine.md).** That stage is an Erydan that builds Erydan with no C to compile, and it is not reached: the frontend, the validator, most of the native backend, the witness, the driver and the runtime of `std::netx` are C.
+
 ## Hosts and editions
 
 The protocol now sees the edition of a file as `ery check FILE` does ([ADR 033](docs/adr/033-second-edition.md)), and `ery doctor` finds the network runtime of Linux by building a program with it. On macOS its answer still comes from the archive, by code that did not change but has not run there since.
@@ -68,8 +111,7 @@ Three defects of `std::netx` that were there before were found by tests/differen
 Left to do:
 
 - **One socket short.** The table has 4,096 places and the first is never used, so 4,095 sockets fit where [the documents](docs/language/network.md#many-connections) say 4,096. It is so in every engine. netx_loop.ery accepts both.
-- **A wait for one socket is not alone.** `recv_until` and the others like it are [for one connection at a time](docs/language/network.md#many-connections). With more, `cancel(handle)` ends the next of them with `Closed` though it is about another socket, and one never expires while another watched socket stays ready. It was so before and is so in every engine.
-- **Two copies of the runtime.** backend/c/netx.c prints its own text of what runtime/netx does. Each of the first two corrections had to be made twice.
+- **Two copies of the runtime.** backend/c/netx.c prints its own text of what runtime/netx does. Each of the first two corrections had to be made twice, and so had that of [the waits for one socket](#waits-for-one-socket).
 - **What was run**, on `Ubuntu 24 x86_64`: all 90 suites of the `local` profile in Release. The suites named after `std::netx`, those of the server, `stream_web`, `elf_parts`, `forged` and `backend_core` passed with ASan and UBSan. The defects of tests/defects_netx.cmake were each noticed, asked of the short suites alone.
 - **The checks by change.** `tooling/affected.cmake` names the planted defects of the changed sources, the campaigns, the longer mutation and the sanitizers on macOS and Linux arm64. They have to pass on the last commit before a merge. runtime/netx/netx_core.c and serve.ery changed for macOS too. Run 52866405574 on 5b67629 passed the longer mutation and the sanitizers on `Ubuntu 24 arm64`. On `macOS 15 arm64` one suite of 131 failed, `netx_engines`, since the test did not take the event that `cancel` leaves, which it does now. There was no runner for `macOS 15 x86_64`. The campaigns passed, and 110 of 111 planted defects were noticed: the one in backend/c/netx.c was not asked of `netx_engines`, and now is. Run 52873088494 on 1e09345 passed the sanitizers on `macOS 26 arm64`. On 30b1431 runs 52877877482 and 52885992896 passed all of them, `macOS 15` on both architectures and `macOS 26 arm64` included.
 - **Corrected after that**, each from a reproducer: a handle has its place in 12 bits and was read with 16 by examples/backend/api.ery, which trapped at its first client, and by benchmarks/netx_server.ery, and no suite ran either (`netx_servers` does now); the last handle of the last place was the number of the runtime's own events; the witness accepted a file whose writable data was not mapped; the runtime did not link when it was compiled without optimization; an install to `lib64` was not found; and the control of tests/harness.cmake did not ask the suites of `std::netx`, which it now refuses to forget for any kind. The checks of the change have to pass again on the last commit, and the pull request names the runs.

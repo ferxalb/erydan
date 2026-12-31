@@ -136,20 +136,7 @@ pub fn resolve(host: u8[], out: mut u8[]) {
 fn wait_one(handle: u64, mask: u64, until: u64) {
     let w = watch(handle, mask)
     if w.status != Status::Ok { return w }
-    let mut ev = array(u8, 64)
-    while true {
-        let got = wait(until, ev)
-        if got.status != Status::Ok { return got }
-        let mut i = 0
-        while i < got.count {
-            let m = event_mask(ev, i)
-            if (m & ev_shutdown()) != 0 { return Result { count: 0, status: Status::Closed } }
-            if (m & ev_cancel()) != 0 { return Result { count: 0, status: Status::Closed } }
-            if event_handle(ev, i) == handle { return Result { count: cast(u64, m), status: Status::Ok } }
-            i = i + 1
-        }
-    }
-    Result { count: 0, status: Status::Expired }
+    outcome(netx_ctl(23, handle, until))
 }
 
 pub fn handshake_until(handle: u64, until: u64) {

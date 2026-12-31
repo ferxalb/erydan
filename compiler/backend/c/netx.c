@@ -48,7 +48,7 @@ static void netx_core_types(FILE *out) {
         "static int eryx_wake = -1;\n"
         "static void eryx_on_sig(int sig){(void)sig;eryx_stop_flag=1;"
         "if(eryx_wake>=0){uint64_t v=1;ssize_t r=write(eryx_wake,&v,8);(void)r;}}\n"
-        "#elif !defined(__APPLE__)\n"
+        "#else\n"
         "static void eryx_on_sig(int sig){(void)sig;eryx_stop_flag=1;}\n"
         "#endif\n",
         out);
@@ -140,14 +140,12 @@ static void netx_events(FILE *out) {
         "static uint64_t eryx_arm_signals(void){\n"
         "if(eryx_sig_armed)return 0;\n"
         "if(eryx_ev_open()!=0)return ERYX_NET(7);\n"
+        "signal(SIGINT,eryx_on_sig);signal(SIGTERM,eryx_on_sig);\n"
         "#if defined(__APPLE__)\n"
         "{struct kevent s[2];\n"
-        "signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);\n"
         "EV_SET(&s[0],SIGINT,EVFILT_SIGNAL,EV_ADD|EV_CLEAR,0,0,0);\n"
         "EV_SET(&s[1],SIGTERM,EVFILT_SIGNAL,EV_ADD|EV_CLEAR,0,0,0);\n"
         "if(kevent(eryx_ev,s,2,0,0,0)<0)return ERYX_NET(7);}\n"
-        "#else\n"
-        "signal(SIGINT,eryx_on_sig);signal(SIGTERM,eryx_on_sig);\n"
         "#endif\n"
         "eryx_sig_armed=1;return 0;\n"
         "}\n",
@@ -467,7 +465,7 @@ static void netx_wait_ctl(FILE *out) {
         "if(r==0)return left<1000000?ERYX_NET(3):ERYX_NET(1);\n"
         "for(i=0;i<r;i++){\n"
         "unsigned char mask=0;uint32_t h=0;\n"
-        "if(ke[i].filter==EVFILT_SIGNAL){mask=8;}\n"
+        "if(ke[i].filter==EVFILT_SIGNAL){if(!eryx_stop_flag)continue;eryx_stop_flag=0;mask=8;}\n"
         "else if(ke[i].filter==EVFILT_USER){mask=16;}\n"
         "else if(ke[i].filter==EVFILT_READ&&(uint32_t)(uintptr_t)ke[i].udata==UINT32_MAX){"
         "char d[16];while(eryx_ctrl_fd>=0&&read(eryx_ctrl_fd,d,sizeof d)>0){}mask=8;}\n"
@@ -481,7 +479,7 @@ static void netx_wait_ctl(FILE *out) {
         "ev[out_n*8+3]=(unsigned char)((h>>24)&0xff);\n"
         "ev[out_n*8+4]=mask;ev[out_n*8+5]=0;ev[out_n*8+6]=0;ev[out_n*8+7]=0;\n"
         "out_n++;}\n"
-        "return out_n;}\n",
+        "return out_n?out_n:ERYX_NET(1);}\n",
         out);
   fputs("#elif defined(__linux__)\n"
         "{struct epoll_event ee[128];int want=(int)(max_ev<128?max_ev:128),r,i;\n"
@@ -530,6 +528,22 @@ static void netx_wait_ctl(FILE *out) {
         "#endif\n"
         "}\n",
         out);
+  /* As runtime/netx/netx_one.c, which says why. */
+  fputs("static uint64_t eryx_wait_one(const EryxSock *s,uint64_t deadline){\n"
+        "struct pollfd pf[2];uint64_t at,left;int r;\n"
+        "look:\n"
+        "if(s->cancelled||eryx_stop_flag||eryx_cancel_flag)return ERYX_NET(2);\n"
+        "at=eryx_now();if(at>=deadline)return ERYX_NET(3);\n"
+        "left=(deadline-at-1)/1000000+1;\n"
+        "pf[0].fd=s->fd;pf[0].revents=0;\n"
+        "pf[0].events=(short)(((s->watch&1)?POLLIN:0)|((s->watch&2)?POLLOUT:0));\n"
+        "pf[1].fd=eryx_ctrl_fd;pf[1].events=POLLIN;pf[1].revents=0;\n"
+        "r=poll(pf,2,left<100?(int)left:100);\n"
+        "if(r<0&&errno!=EINTR)return ERYX_NET(7);\n"
+        "if(r<=0)goto look;\n"
+        "return pf[1].revents?ERYX_NET(2):0;\n"
+        "}\n",
+        out);
   fputs("static uint64_t eryx_ctl(uint64_t cmd,uint64_t h,uint64_t arg){\n"
         "EryxSock *s;\n"
         "switch(cmd){\n"
@@ -575,6 +589,7 @@ static void netx_wait_ctl(FILE *out) {
         "case 20:return eryx_worker_id>=0?(uint64_t)(eryx_worker_id+1):0;\n"
         "case 21:s=eryx_get(h);if(!s)return ERYX_NET(8);s->stream_bits=(unsigned char)(arg&0xffu);return 0;\n"
         "case 22:s=eryx_get(h);if(!s)return ERYX_NET(8);return s->stream_bits;\n"
+        "case 23:s=eryx_get(h);return s?eryx_wait_one(s,arg):ERYX_NET(8);\n"
         "default:return ERYX_NET(10);}\n"
         "}\n"
         "static uint64_t eryx_resolve(const unsigned char *hb,size_t hn,"

@@ -78,6 +78,28 @@ static void as(size_t at, unsigned bytes, uint64_t value) {
   set(image + at, was, bytes);
   refused++;
 }
+/* A segment that has more in the file than in memory. Nothing else may be wrong
+   with it, or another rule could refuse it first: as much as there is memory
+   for passes, and one byte more does not. The file gets bytes at its end, which
+   nothing reads, so that there are as many as the segment says. */
+static void overfull(size_t at) {
+  const uint64_t stored = get(image + at + 32, 8),
+                 taken = get(image + at + 40, 8);
+  const size_t whole = size, needs = get(image + at + 8, 8) + taken + 1;
+  if (needs > size) {
+    unsigned char *more = realloc(image, needs);
+    REQUIRE(more);
+    memset(more + size, 0, needs - size);
+    image = more;
+    size = needs;
+  }
+  set(image + at + 32, taken, 8);
+  REQUIRE(passes());
+  as(at + 32, 8, taken + 1);
+  set(image + at + 32, stored, 8);
+  size = whole;
+  REQUIRE(passes());
+}
 static size_t segment(uint32_t kind, uint32_t flags) {
   const size_t table = get(image + 32, 8);
   for (unsigned k = 0; k < get(image + 56, 2); k++)
@@ -319,6 +341,7 @@ int main(int argc, char **argv) {
   as(writes + 16, 8, home);              /* over the code */
   as(writes + 40, 8, UINT64_C(1) << 40); /* more than there is room for */
   as(writes + 40, 8, 1);
+  overfull(writes);
   changed(stack, 4, UINT32_MAX);
   as(stack + 4, 4, 7);
   /* Kinds of segment that somebody else would follow: dynamic linking, an

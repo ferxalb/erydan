@@ -39,12 +39,18 @@ typedef struct {
   Loaded *sources;
 } Work;
 static const char help[] =
-    "ery, the compiler and tools of Erydan\n"
+    "Usage: ery <command> [options]\n"
+    "\n"
+    "Get started\n"
+    "  ery new hello             create a starter project\n"
+    "  cd hello\n"
+    "  ery run                   run your program\n"
+    "  ery test                  run its tests\n"
     "\n"
     "Projects\n"
     "  ery new NAME [--web]     a new directory with a project in it\n"
     "  ery init [--web]         a project in this directory\n"
-    "  ery run [-- WORDS]       build what changed and run it\n"
+    "  ery run [-- WORDS]       build and run the project\n"
     "  ery check                find errors without a build\n"
     "  ery build                a native program in build/debug\n"
     "  ery build --release      release profile, native by default\n"
@@ -61,7 +67,7 @@ static const char help[] =
     "About\n"
     "  ery doctor               what this host has and lacks\n"
     "  ery targets              what can be built here\n"
-    "  ery version\n"
+    "  ery --version            show the installed version\n"
     "  ery update [--check]     install the newest signed release\n"
     "  ery update --version V   or this one, older with --allow-downgrade\n"
     "  ery update --from DIR    from files that were fetched before\n"
@@ -706,9 +712,14 @@ static bool shows_classic(const char *path) {
 bool develop(int argc, char **argv, int *status) {
   static const char *const commands[] = {
       "new",   "init",   "run",     "check", "build",   "test",  "fmt",
-      "clean", "doctor", "targets", "help",  "version", "--help"};
-  if (argc < 2)
-    return false;
+      "clean", "doctor", "targets", "version"};
+  if (argc == 1 ||
+      (argc == 2 && (!strcmp(argv[1], "help") || !strcmp(argv[1], "--help") ||
+                     !strcmp(argv[1], "-h")))) {
+    printf("Erydan %s\n\n%s", erydan_version, help);
+    *status = 0;
+    return true;
+  }
   const char *c = argv[1];
   if (!strcmp(c, "update")) { /* its options are its own */
     *status = update(argc, argv);
@@ -717,18 +728,28 @@ bool develop(int argc, char **argv, int *status) {
   size_t k = 0;
   while (k < sizeof commands / sizeof *commands && strcmp(c, commands[k]) != 0)
     k++;
+  if (k == sizeof commands / sizeof *commands) {
+    /* Inspection and explicit machine requests use the protocol. */
+    if (!strcmp(c, "inspect"))
+      return false;
+    for (int i = 2; i < argc && strcmp(argv[i], "--"); i++)
+      if (!strcmp(argv[i], "--json") || !strcmp(argv[i], "--diagnostics") ||
+          !strcmp(argv[i], "--app") || !strcmp(argv[i], "--backend"))
+        return false;
+    fputs("error[E012]: invalid command or options\n"
+          "Run 'ery help' to see available commands.\n", stderr);
+    *status = exit_status(12);
+    return true;
+  }
   /* The protocol has its own form of these, which begins with a file. */
   Work w = {0};
-  if (k == sizeof commands / sizeof *commands || !options(argc, argv, &w.how) ||
-      !sensible(c, &w.how) ||
+  if (!options(argc, argv, &w.how) || !sensible(c, &w.how) ||
       (!strcmp(c, "run") && w.how.file && !w.how.edition &&
        shows_classic(w.how.file)))
     return false;
   w.path = w.how.file;
   *status = 0;
-  if (!strcmp(c, "help") || !strcmp(c, "--help"))
-    fputs(help, stdout);
-  else if (!strcmp(c, "version"))
+  if (!strcmp(c, "version"))
     printf("erydan %s\n", erydan_version);
   else if (!strcmp(c, "targets"))
     *status = targets();

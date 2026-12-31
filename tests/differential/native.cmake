@@ -1,5 +1,7 @@
 # Algorithms, traps, non-termination and generated programs. Inputs: cli, tool
-# (the generator), root, native, cc and strict (GCC or Clang).
+# (the generator), root, native, cc, strict (GCC or Clang) and part: `random`
+# for the first half of 40 native generated cases, `random_1` for the second
+# half, and otherwise for the handwritten programs, traps and non-termination.
 cmake_minimum_required(VERSION 4.5)
 include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/native-cases")
@@ -27,6 +29,29 @@ function(both source result)
   compare("${source}" "${result}")
   optimized("${source}" "${result}")
 endfunction()
+
+if(part STREQUAL "random" OR part STREQUAL "random_1")
+  set(count 40)
+  execute_process(COMMAND "${tool}" "${work}" 4000 ${count} TIMEOUT 60
+    COMMAND_ERROR_IS_FATAL ANY)
+  if(part STREQUAL "random")
+    set(first_case 0)
+    set(last_case 19)
+  else()
+    set(first_case 20)
+    set(last_case 39)
+  endif()
+  foreach(i RANGE ${first_case} ${last_case})
+    file(READ "${work}/case${i}.expected" result)
+    string(STRIP "${result}" result)
+    both("${work}/case${i}.ery" "${result}")
+  endforeach()
+  file(GLOB leftovers ".ery-*" "${work}/.ery-*")
+  if(leftovers)
+    message(FATAL_ERROR "scratch files left behind: ${leftovers}")
+  endif()
+  return()
+endif()
 
 # Results that nothing reads. The C has no variable for them and none that is
 # only set, so it is compiled here without -Wno-unused.
@@ -94,15 +119,6 @@ if(native)
   endif()
 endif()
 
-set(count 40)
-execute_process(COMMAND "${tool}" "${work}" 4000 ${count} TIMEOUT 60
-  COMMAND_ERROR_IS_FATAL ANY)
-math(EXPR last_case "${count} - 1")
-foreach(i RANGE ${last_case})
-  file(READ "${work}/case${i}.expected" result)
-  string(STRIP "${result}" result)
-  both("${work}/case${i}.ery" "${result}")
-endforeach()
 file(GLOB leftovers ".ery-*" "${work}/.ery-*")
 if(leftovers)
   message(FATAL_ERROR "scratch files left behind: ${leftovers}")

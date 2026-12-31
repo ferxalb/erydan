@@ -1,5 +1,5 @@
 /* The POSIX driver against stand-ins for its tools: this program itself, built
-   as HOST_CC and HOST_LD with a one second deadline. The optimization level,
+   as HOST_CC and HOST_LD with a 2.5 second deadline. The optimization level,
    which the driver passes through, says how the compiler behaves, and a file
    beside the output how the linker does. Where the linker can wrap a function,
    writes that stop early or fail are tried too. */
@@ -92,14 +92,14 @@ static int compiler(const char *how) {
     return 1;
   if (!strcmp(how, "stray")) {
     if (!child) {
-      pause_ms(3000);
+      pause_ms(6000);
       _exit(0);
     }
     return produce();
   }
   /* "hang": both outlive the deadline unless the driver kills the group. */
   if (!child) {
-    pause_ms(2000);
+    pause_ms(4000);
     FILE *f = fopen("../survived", "w");
     if (f)
       fclose(f);
@@ -249,7 +249,7 @@ static void direct(const Program *p) {
   for (unsigned k = 0; k < sizeof failures / sizeof *failures; k++)
     link_as(&o, failures[k], LINK_FAILED);
   link_as(&o, "hang", LINK_FAILED);
-  pause_ms(2500);
+  pause_ms(4500);
   REQUIRE(access("survived", F_OK) != 0);
 #if WRAPS_WRITE
   shortest = 1;
@@ -355,10 +355,10 @@ int main(int argc, char **argv) {
   REQUIRE(!access("kept-outside", F_OK) && !unlink("kept-outside"));
   swap(p);
   /* A descendant that stays behind does not hold the result back. */
-  REQUIRE(build(p, "stray", true) < .9);
+  REQUIRE(build(p, "stray", true) < 2.5);
   double taken = build(p, "hang", false);
-  REQUIRE(taken >= .9 && taken < 10);
-  pause_ms(2500);
+  REQUIRE(taken >= 2.25 && taken < 10);
+  pause_ms(4500);
   REQUIRE(access("survived", F_OK) != 0);
   /* An existing destination is never replaced. */
   FILE *f = fopen("driver-output", "w");

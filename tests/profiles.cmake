@@ -123,17 +123,23 @@ set(suites
   mutants_types:fast:2:direct
   mutants_owners:fast:4:direct
   driver:fast:7:native
-  native:fast:6:all
+  native:fast:3:all
+  native_random:full:4:all
+  native_random_1:full:4:all
   modules_native:fast:1:all
-  memory_native:full:8:all
+  memory_native:full:3:all
+  memory_random:full:5:all
+  memory_random_1:full:5:all
   resource_native:full:5:all
   resource_random:full:7:all
   resource_random_1:full:7:all
   compose_native:full:8:all
-  compose_random:full:8:all
-  compose_random_1:full:4:all
-  typed_native:full:8:all
-  typed_random:full:5:all
+  compose_random:full:6:all
+  compose_random_1:full:6:all
+  typed_native:full:4:all
+  typed_native_1:full:5:all
+  typed_random:full:4:all
+  typed_random_1:full:4:all
   typed_programs:full:6:all
   direct:fast:1:all
   streams_generated:full:12:all

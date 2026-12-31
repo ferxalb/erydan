@@ -67,9 +67,10 @@ What `tooling/affected.cmake` names has to pass on the last commit before a merg
 | --- | --- | --- |
 | 52958691240 | ed780c6 | **failed** on macOS: `serve_tls` on arm64 and x86_64, `watch` on x86_64 |
 | 52963827606 | 0bc7e73 | passed: 134 suites on `macOS 26 arm64`, 135 on `macOS 26 x86_64`, 26 planted defects, campaigns, mutation |
-| 52975454321, first attempt | 5d9437a | **failed** on `macOS 26 x86_64`: 129 of 135 suites, [see below](#open-time-limits-on-macos-26-x86_64). The rest passed: 134 suites on `macOS 26 arm64`, 30 planted defects, campaigns, mutation |
+| 52975454321, first attempt | 5d9437a | **failed** on `macOS 26 x86_64`: 129 of 135 suites, [see below](#time-limits-on-macos-26-x86_64). The rest passed: 134 suites on `macOS 26 arm64`, 30 planted defects, campaigns, mutation |
+| 52975454321, second attempt | 5d9437a | passed: 135 suites on `macOS 26 x86_64`, though `memory_native` took 167.72 s of 170 s, `typed_native` 148.32 s, `compose_random` 144.86 s, `native` 133.85 s, `watch` 129.53 s and `typed_random` 128.57 s |
 
-The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_64`, passed on 0bc7e73 and 5d9437a. The one new run of the job that failed, the second attempt of 52975454321, had not ended when this was written. The later commits change this file alone.
+The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_64`, passed on 0bc7e73, 5d9437a and 44cdf0b (run 52983581611, 137 suites). Of the four CodeRabbit comments on `compiler/std/serve.ery` on 0bc7e73, 5d9437a fixed three (restoring the read watch after `stream_done`, handling a failed flush in `stream_make`, and reserving heap capacity in `buffers_of`/`stream_make`), and the fourth (`excuse` extending newly reset streaming deadlines) remains recorded in [Left to do in the server](#left-to-do-in-the-server) as non-blocking for v0.0.2.
 
 What failed and is corrected:
 
@@ -77,28 +78,21 @@ What failed and is corrected:
 * **`watch`, a limit of the test.** Its first case starts 150 processes, which took nearly all of the 20 s for a case. The limit is 50 s, and a wake that is lost still fails.
 * **Three defects that 0bc7e73 had and v0.0.1 has not**, found by the review of the pull request while every check was green. `serve_burst` has them since 5d9437a, and the planted defects 808 to 811 stand for them. A body that was there whole could take the last memory of a server with large limits (E405). A response that could not be sent in time was followed by another one on the same connection. A connection whose responses had waited used a processor while it was idle.
 
-### Open: time limits on `macOS 26 x86_64`
+### Time limits on `macOS 26 x86_64`
 
-**Not corrected.** Six suites of `sanitizers macos-26-intel` ran out of time on 5d9437a. None gave a wrong result. That commit changed the server of `use web`, its test and the planted defects, which none of the six uses. They passed with little to spare on 0bc7e73, and many suites that passed took 15 to 85 % longer in the second run, so the time that this runner takes varies by more than the limits allow. This change moved the job to that runner, so the limits are its to correct.
+**Corrected** on the follow-up branch without reducing program counts or checks:
 
-| Suite | On 0bc7e73 | On 5d9437a | Limit, and where it is |
-| --- | ---: | --- | --- |
-| `memory_native` | 155 s | out of time | 170 s, `TIMEOUT` in CMakeLists.txt |
-| `native` | 150 s | out of time | 170 s, the same |
-| `typed_native` | 149 s | out of time | 170 s, the same |
-| `compose_random` | 144 s | out of time | 170 s, the same |
-| `typed_random` | 144 s | its generator, of 10,000 programs, was ended | 120 s, `execute_process` in tests/differential/typed.cmake |
-| `driver` | 11 s | `ok: refused after 1.31 s`, line 154 | 1 s for a tool, `TOOL_DEADLINE_MS=1000` in CMakeLists.txt |
+* **`native` split** into `native` (handwritten, traps, non-termination), `native_random` (generated cases 0..19) and `native_random_1` (20..39), `TIMEOUT 200`. `native_random` and `native_random_1` were added to tests/harness.cmake.
+* **`memory_native` split** into `memory_native` (handwritten, traps, non-termination), `memory_random` (2,000 generated, 12 native) and `memory_random_1` (2,000 generated, 12 native), `TIMEOUT 200`, and `memory_random` / `memory_random_1` were added to tests/defects.cmake.
+* **`compose_random` and `compose_random_1` balanced** to 12 native cases each (from 24 / 0) across the 10,000 generated programs, `TIMEOUT 270`.
+* **`typed_native` split** into `typed_native` (examples and sweeps) and `typed_native_1` (traps, legacy numbers and allocation failures), and **`typed_random` split** into `typed_random` (5,000 generated, 12 native) and `typed_random_1` (5,000 generated, 12 native) with a 180 s generator limit in tests/differential/typed.cmake; `TIMEOUT 240` for all typed differential suites.
+* **`driver`:** `TOOL_DEADLINE_MS=2500` and `TIMEOUT 120` in CMakeLists.txt, with `stray` child pause raised to 6,000 ms (`< 2.5` check), `hang` child pause raised to 4,000 ms, `hang` lower bound `>= 2.25`, and `survived` wait raised to 4,500 ms in tests/conformance/driver.c. Planting the defect that removes `kill(-child, SIGKILL)` in driver/posix.c was noticed by `driver` (`failed line 362: access("survived", F_OK) != 0`).
+* **Sanitizer margins:** under `SANITIZE`, `edition` and `edition_web` have `TIMEOUT 300`, `watch` `TIMEOUT 420`, `direct` and `protocol` `TIMEOUT 240`, and `streams_programs`, `access_programs`, `streams_random` and `update` `TIMEOUT 180`.
+* `scalar_native_*` and `campaign_*` moved to tests/campaigns.cmake so CMakeLists.txt stays under 1,000 lines (944 lines).
 
-`watch` took 155 s of its 240 s and `edition_web` 150 s of its 170 s in the same run, so they are next.
+On `Ubuntu 24 x86_64`, Release, 93 of 94 suites of the `local` gates passed (`netx_engines` exited 41 because the container hard file-descriptor limit is 4,096) and all 17 modified/split differential, `driver`, `edition_web` and `affected` suites passed; `watch` failed on this container kernel because `wait4` reports `ru_maxrss == 0` for an immediately exiting child (`plain, in time: used.ru_maxrss > 0`), while passing on CI `Ubuntu 24 x86_64` and `macOS 26`. `tooling/affected.cmake` selects no extra checks.
 
-To correct it:
-
-1. Give the limits room for a host that is half as slow again, or split the four suites as `scalar_native` and `runtime` are. Keep the number of programs and every check. An end by a limit has to stay a failure.
-2. `driver` needs care. Its stand-in compiler `hang` has a child that writes `survived` after 2 s, and other cases pause for 3 s, so those have to stay longer than the limit of a tool, or the test no longer shows that the driver ends what it started.
-3. Run the `local` gates, then `gh workflow run exhaustive.yml --ref BRANCH`. A job that failed gets one new run, and a second end by time is a defect of the limits and not chance.
-
-A pass of the second attempt would make 5d9437a green and would not make the limits right.
+`exhaustive.yml` (`sanitizers-macos`, run 52987530722, commit `0113db9`): passed on the first attempt on both runners — `macOS 26 x86_64` (141 of 141 suites, 1753.34 s) and `macOS 26 arm64` (140 of 140 suites, 919.21 s). Key timings on `macOS 26 x86_64` with sanitizers: `watch` 131.14 s / 420 s, `direct` 111.51 s / 240 s, `compose_random` 105.42 s / 270 s, `compose_random_1` 101.25 s / 270 s, `typed_programs` 85.48 s / 240 s, `update` 81.60 s / 180 s, `protocol` 80.45 s / 240 s, `typed_native_1` 79.44 s / 240 s, `edition_web` 75.17 s / 300 s, `typed_random_1` 70.63 s / 240 s, `typed_native` 70.51 s / 240 s, `streams_programs` 70.65 s / 180 s, `typed_random` 68.25 s / 240 s, `streams_random` 67.74 s / 180 s, `access_programs` 58.76 s / 180 s, `native_random` 55.08 s / 200 s, `native_random_1` 53.92 s / 200 s, `memory_random` 50.12 s / 200 s, `memory_native` 48.59 s / 200 s, `memory_random_1` 48.29 s / 200 s, `native` 45.16 s / 200 s and `driver` 17.10 s / 120 s.
 
 ### Left to do in the server
 
@@ -111,7 +105,7 @@ A pass of the second attempt would make 5d9437a green and would not make the lim
 
 ### Runners of macOS
 
-All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. Of these jobs only exhaustive.yml has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS. The driver has no deployment target of its own and takes that of its runner: `erydan` of v0.0.1 has macOS 15 as its least system in both archives, `libery_netx.a` macOS 13, which tooling/sources.txt states, as driver/posix.c does for programs. The next one is expected to have macOS 26, which was not read from a file.
+All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. Of these jobs only exhaustive.yml has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS. The driver has no deployment target of its own and takes that of its runner: reading `LC_BUILD_VERSION` (`minos`) from the published v0.0.1 archives confirms `erydan` has `15.0.0` (macOS 15) and `libery_netx.a` `13.0.0` (macOS 13) in both `x86_64-macos` and `aarch64-macos` (which tooling/sources.txt states, as driver/posix.c does for programs). The next one is expected to have macOS 26, which was not read from a file because no v0.0.2 archive has been built on `macOS 26`.
 
 ## Waits for one socket
 

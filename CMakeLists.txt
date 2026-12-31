@@ -224,7 +224,7 @@ if(BUILD_TESTING)
   add_test(NAME edition_web COMMAND edition_test ${PROJECT_SOURCE_DIR}/examples/edition/api.ery)
   set_tests_properties(edition edition_web PROPERTIES TIMEOUT 60)
   if(SANITIZE)
-    set_tests_properties(edition edition_web PROPERTIES TIMEOUT 170)
+    set_tests_properties(edition edition_web PROPERTIES TIMEOUT 300)
   endif()
   add_executable(control_test tests/conformance/control.c)
   target_link_libraries(control_test PRIVATE ery)
@@ -581,7 +581,7 @@ if(BUILD_TESTING)
     add_executable(driver_test tests/conformance/driver.c driver/posix.c)
     target_link_libraries(driver_test PRIVATE ery)
     target_compile_definitions(driver_test PRIVATE
-      ERY_FIXED_TOOLS=1 HOST_CC="$<TARGET_FILE:driver_test>" TOOL_DEADLINE_MS=1000)
+      ERY_FIXED_TOOLS=1 HOST_CC="$<TARGET_FILE:driver_test>" TOOL_DEADLINE_MS=2500)
     if(direct)
       add_executable(mutant_test tests/conformance/mutant.c)
       target_link_libraries(mutant_test PRIVATE once ery)
@@ -599,7 +599,7 @@ if(BUILD_TESTING)
       target_link_options(driver_test PRIVATE "-Wl,--wrap=write")
     endif()
     add_test(NAME driver COMMAND driver_test)
-    set_tests_properties(driver PROPERTIES TIMEOUT 60)
+    set_tests_properties(driver PROPERTIES TIMEOUT 120)
   endif()
   if(NOT MSVC)
     set(strict ON)
@@ -607,11 +607,17 @@ if(BUILD_TESTING)
   if(SANITIZE AND NOT MSVC)
     set(generated_sanitize "-fsanitize=address,undefined;-fno-sanitize-recover=all")
   endif()
-  add_test(NAME native COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
-    -Dtool=$<TARGET_FILE:generated_tool> -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native}
-    -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
-    -P ${PROJECT_SOURCE_DIR}/tests/differential/native.cmake)
-  set_tests_properties(native PROPERTIES TIMEOUT 170)
+  foreach(part "" random random_1)
+    set(suite native)
+    if(part)
+      set(suite native_${part})
+    endif()
+    add_test(NAME ${suite} COMMAND ${CMAKE_COMMAND} -Dpart=${part} -Dcli=$<TARGET_FILE:erydan>
+      -Dtool=$<TARGET_FILE:generated_tool> -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native}
+      -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/native.cmake)
+  endforeach()
+  set_tests_properties(native native_random native_random_1 PROPERTIES TIMEOUT 200)
   add_test(NAME modules_native COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
     -Demitter=$<TARGET_FILE:modules_test> -Dnative=${native}
     -Droot=${PROJECT_SOURCE_DIR} -Ddirect=${links} -Dtarget=${host_target}
@@ -621,12 +627,18 @@ if(BUILD_TESTING)
   add_executable(memory_generated tests/differential/memory.c)
   target_link_libraries(memory_generated PRIVATE once ery)
   target_include_directories(memory_generated PRIVATE compiler)
-  add_test(NAME memory_native COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
-    -Dtool=$<TARGET_FILE:generated_tool> -Dgenerator=$<TARGET_FILE:memory_generated>
-    -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
-    -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
-    -P ${PROJECT_SOURCE_DIR}/tests/differential/memory.cmake)
-  set_tests_properties(memory_native PROPERTIES TIMEOUT 170)
+  foreach(part "" random random_1)
+    set(suite memory_native)
+    if(part)
+      set(suite memory_${part})
+    endif()
+    add_test(NAME ${suite} COMMAND ${CMAKE_COMMAND} -Dpart=${part} -Dcli=$<TARGET_FILE:erydan>
+      -Dtool=$<TARGET_FILE:generated_tool> -Dgenerator=$<TARGET_FILE:memory_generated>
+      -Droot=${PROJECT_SOURCE_DIR} -Dnative=${native} -Dcc=${CMAKE_C_COMPILER}
+      -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/memory.cmake)
+  endforeach()
+  set_tests_properties(memory_native memory_random memory_random_1 PROPERTIES TIMEOUT 200)
   add_executable(resource_generated tests/differential/resource.c)
   target_link_libraries(resource_generated PRIVATE once ery)
   target_include_directories(resource_generated PRIVATE compiler)
@@ -660,25 +672,26 @@ if(BUILD_TESTING)
       -Dstrict=${strict} "-Dsanitize=${generated_sanitize}"
       -P ${PROJECT_SOURCE_DIR}/tests/differential/compose.cmake)
   endforeach()
-  set_tests_properties(compose_native compose_random compose_random_1 PROPERTIES TIMEOUT 170)
+  set_tests_properties(compose_native PROPERTIES TIMEOUT 170)
+  set_tests_properties(compose_random compose_random_1 PROPERTIES TIMEOUT 270)
   add_executable(typed_generated tests/differential/typed.c tests/differential/typed_program.c
     tests/differential/typed_run.c tests/differential/typed_pairs.c)
   target_link_libraries(typed_generated PRIVATE once ery)
   add_executable(typed_reference tests/differential/reference.c)
-  add_test(NAME typed_native COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
-    -Dtool=$<TARGET_FILE:typed_generated> -Demit=$<TARGET_FILE:generated_tool>
-    -Dreference=$<TARGET_FILE:typed_reference> -Droot=${PROJECT_SOURCE_DIR}
-    -Dnative=${native} -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict}
-    "-Dsanitize=${generated_sanitize}"
-    -P ${PROJECT_SOURCE_DIR}/tests/differential/typed.cmake)
-  add_test(NAME typed_random COMMAND ${CMAKE_COMMAND} -Dpart=random -Dcli=$<TARGET_FILE:erydan>
-    -Dtool=$<TARGET_FILE:typed_generated> -Demit=$<TARGET_FILE:generated_tool>
-    -Dreference=$<TARGET_FILE:typed_reference> -Droot=${PROJECT_SOURCE_DIR}
-    -Dnative=${native} -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict}
-    "-Dsanitize=${generated_sanitize}"
-    -P ${PROJECT_SOURCE_DIR}/tests/differential/typed.cmake)
+  foreach(part "" native_1 random random_1)
+    set(suite typed_native)
+    if(part)
+      set(suite typed_${part})
+    endif()
+    add_test(NAME ${suite} COMMAND ${CMAKE_COMMAND} -Dpart=${part} -Dcli=$<TARGET_FILE:erydan>
+      -Dtool=$<TARGET_FILE:typed_generated> -Demit=$<TARGET_FILE:generated_tool>
+      -Dreference=$<TARGET_FILE:typed_reference> -Droot=${PROJECT_SOURCE_DIR}
+      -Dnative=${native} -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict}
+      "-Dsanitize=${generated_sanitize}"
+      -P ${PROJECT_SOURCE_DIR}/tests/differential/typed.cmake)
+  endforeach()
   add_test(NAME typed_programs COMMAND typed_generated . 10000 0 10000 0)
-  set_tests_properties(typed_native typed_random typed_programs PROPERTIES TIMEOUT 170)
+  set_tests_properties(typed_native typed_native_1 typed_random typed_random_1 typed_programs PROPERTIES TIMEOUT 240)
   add_executable(wasm_test tests/conformance/wasm.c)
   target_link_libraries(wasm_test PRIVATE ery_wasm ery)
   target_include_directories(wasm_test PRIVATE compiler)
@@ -817,71 +830,11 @@ if(BUILD_TESTING)
     add_executable(watch_test tests/conformance/watch.c benchmarks/watch.c)
     add_test(NAME watch COMMAND watch_test)
     set_tests_properties(watch PROPERTIES TIMEOUT 240)
-  endif()
-  add_executable(scalar_generated tests/differential/scalar.c)
-  target_link_libraries(scalar_generated PRIVATE once ery)
-  # Sanitizers slow the generator, the C and the builds, so they get a part.
-  if(SANITIZE)
-    set(scalar_programs 20000)
-    set(scalar_hosted 50)
-  else()
-    set(scalar_programs 100000)
-    set(scalar_hosted 250)
-  endif()
-  foreach(shard RANGE 3)
-    add_test(NAME scalar_native_${shard} COMMAND ${CMAKE_COMMAND}
-      -Dcli=$<TARGET_FILE:erydan> -Dtool=$<TARGET_FILE:scalar_generated>
-      -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict} -Ddirect=${links} -Dtarget=${host_target}
-      -Dshard=${shard} -Dshards=4 -Dcount=${scalar_programs} -Dunits=8
-      -Dhosted=${scalar_hosted} -Dlanes=${ERYDAN_LANES}
-      -P ${PROJECT_SOURCE_DIR}/tests/differential/scalar.cmake)
-    set_tests_properties(scalar_native_${shard} PROPERTIES TIMEOUT 170)
-  endforeach()
-  # Programs that hold storage and owners. Of the resource and compose seeds a
-  # part makes programs that are refused, which are checked but run nowhere. The
-  # C of all of them takes long: DEVELOPMENT.md says how to run that by hand.
-  if(SANITIZE)
-    set(campaign_share 10)
-  else()
-    set(campaign_share 1)
-  endif()
-  # suite:generator:programs:least. compose takes too long for one deadline on a
-  # slow host, so compose_rest runs the second half of its range.
-  foreach(campaign "memory:memory:26000:26000" "resource:resource:44000:25500"
-      "compose:compose:17250:12750" "compose_rest:compose:17250:12750"
-      "typed:typed:26000:26000")
-    string(REPLACE ":" ";" campaign "${campaign}")
-    list(GET campaign 0 name)
-    list(GET campaign 1 generator)
-    list(GET campaign 2 programs)
-    list(GET campaign 3 least)
-    math(EXPR programs "${programs} / ${campaign_share}")
-    set(first 100000)
-    set(compiled 800)
-    set(hosted 40)
-    if(name STREQUAL "compose_rest") # the first half has done these
-      math(EXPR first "100000 + ${programs}")
-      set(compiled 0)
-      set(hosted 0)
+    if(SANITIZE)
+      set_tests_properties(watch PROPERTIES TIMEOUT 420)
     endif()
-    set(units 8)
-    set(limit 170)
-    if(EXHAUSTIVE) # the C of all of them, about 1,000 to a file
-      set(compiled ${programs})
-      math(EXPR units "(${programs} + 999) / 1000")
-      set(limit 3600)
-    endif()
-    if(SANITIZE) # a part of a small number varies more
-      math(EXPR least "${least} * 9 / 100")
-    endif()
-    add_test(NAME campaign_${name} COMMAND ${CMAKE_COMMAND}
-      -Dcli=$<TARGET_FILE:erydan> -Dtool=$<TARGET_FILE:${generator}_generated>
-      -Dname=${name} -Dcc=${CMAKE_C_COMPILER} -Dstrict=${strict}
-      -Ddirect=${links} -Dtarget=${host_target} -Dfirst=${first} -Dcount=${programs} -Dcompiled=${compiled}
-      -Dunits=${units} -Dhosted=${hosted} -Dleast=${least} -Dlanes=${ERYDAN_LANES}
-      -P ${PROJECT_SOURCE_DIR}/tests/differential/campaign.cmake)
-    set_tests_properties(campaign_${name} PROPERTIES TIMEOUT ${limit})
-  endforeach()
+  endif()
+  include(tests/campaigns.cmake)
 endif()
 
 if(native)
@@ -977,6 +930,12 @@ if(BUILD_TESTING)
   include(tests/updates.cmake)
   if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     include(tests/netx_linux.cmake)
+  endif()
+  if(SANITIZE)
+    set_tests_properties(direct protocol PROPERTIES TIMEOUT 240)
+    if(UNIX AND NOT CMAKE_CROSSCOMPILING)
+      set_tests_properties(streams_programs access_programs streams_random update PROPERTIES TIMEOUT 180)
+    endif()
   endif()
   # Last: it checks that every suite above is listed, and states how each runs.
   include(tests/profiles.cmake)

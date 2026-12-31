@@ -249,7 +249,10 @@ static void parted(void) {
      part when the server reads it. */
   const int s = plain();
   REQUIRE(s >= 0 && send(s, ask, sizeof ask - 1, 0) == sizeof ask - 1);
-  take(s, t, NULL, 8000);
+  /* TLS may wait for more of what it takes for a record. The end of it has to
+     come before the time of this connection, which is idle, is over. */
+  shutdown(s, SHUT_WR);
+  take(s, t, NULL, 3000);
   close(s);
   REQUIRE(write(r.in, ask, sizeof ask - 1) == sizeof ask - 1);
   ssize_t n = recv(r.near, b, sizeof b, 0);

@@ -59,7 +59,7 @@ The last ten defects of tests/defects_netx.cmake, 798 to 807, break the rules fo
 | every suite, ASan and UBSan, as in ci.yml | `Ubuntu 24 x86_64` | 136 of 137 passed. `infer` failed, since the new load generator was among the Classic examples. It was moved, and `infer`, `edition`, `format`, `serve_burst` and `shortener` passed again |
 | `local` gates, Release | `Ubuntu 24 x86_64` | 94 suites passed |
 
-Not run: anything on macOS or arm64, and what `tooling/affected.cmake` names apart from the defects above. They have to pass on the last commit before a merge. runtime/netx/netx_core.c, netx_one.c and netx_tls.c and backend/c/netx_tls.c changed for macOS too and have not been compiled there.
+Run 52958691240 of exhaustive.yml on ed780c6 passed the planted defects, the campaigns and the longer mutation on `Ubuntu 24 x86_64`. On `macOS 26 arm64`, with ASan and UBSan, 133 of 134 suites passed and `serve_tls` failed: TLS of macOS waited for the rest of what a client without TLS had sent, and the idle connection of the test, which came after it, was over by then. The test ends its side now. A client that stops in the middle of a record shows the same on Linux, at the same line, and passes with the correction. The defects 806 and 807 are still noticed. What `tooling/affected.cmake` names has to pass again on the last commit before a merge, and the pull request names the run.
 
 Left to do:
 
@@ -69,7 +69,7 @@ Left to do:
 
 ### Runners of macOS
 
-All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. None of the jobs has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS.
+All jobs on macOS now ask for `macOS 26`, on arm64 and x86_64: ci.yml, exhaustive.yml, arm-lab.yml and release-package.yml. `sanitizers-macos-26`, which stood in for `macOS 15`, is gone. No change selects `sanitizers-linux-arm64` any more, and it still runs by name. The reduced job for Linux arm64 of a release stays. The records below name the systems that their runs had. Of these jobs only exhaustive.yml has run since, and the archives that release-package.yml makes there have not been tried on an earlier macOS.
 
 ## Waits for one socket
 

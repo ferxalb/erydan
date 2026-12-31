@@ -33,11 +33,9 @@ void nx_supervisor_close_child(void);
 
 /* Resolver (netx_dns.c) */
 enum { NX_MAX_ADDRS = 16 };
-/* A handle is the generation of a place in the table above its index. A place
-   that has had its last generation is not used again, so that a handle that was
-   closed never names another socket. */
-enum { NX_INDEX_BITS = 12, NX_LAST_GEN = 0xfffff };
-_Static_assert(NETX_SOCKETS <= 1 << NX_INDEX_BITS, "an index fits a handle");
+_Static_assert(NETX_SOCKETS <= 1 << NETX_INDEX_BITS, "an index fits a handle");
+_Static_assert(NETX_LAST_GENERATION < UINT32_MAX >> NETX_INDEX_BITS,
+               "no handle is UINT32_MAX");
 NetOutcome nx_resolve_addrs(const char *host, uint16_t port, uint64_t flags,
                             uint64_t deadline,
                             struct sockaddr_storage addrs[NX_MAX_ADDRS],

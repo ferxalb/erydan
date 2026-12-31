@@ -42,6 +42,13 @@ enum {
   FILE_NAME_BYTES = 255,  /* one component of a path */
   SOCKETS = 64,           /* connections and listeners at once (std::net) */
   NETX_SOCKETS = 4096,    /* scalable socket table (std::netx) */
+  /* A handle of std::netx is the generation of a place in that table above its
+     index. A place that has had its last generation is not used again, so that
+     a handle that was closed never names another socket. The generation of all
+     ones is not given: with the last index it would be UINT32_MAX, which the
+     events of the runtime have for the end of a supervised worker. */
+  NETX_INDEX_BITS = 12,
+  NETX_LAST_GENERATION = 0xffffe,
   SOCKET_BYTES = 1024,    /* the most of a buffer that can hold sockets */
   STANDARD_MODULES = 14,  /* of the standard library */
   ROUTES = 48,            /* that one server registers (2026 edition) */

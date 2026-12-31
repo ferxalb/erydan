@@ -1,6 +1,11 @@
 # Relocatable distribution install rules (included from CMakeLists.txt).
 if(UNIX)
   include(GNUInstallDirs)
+  # The driver looks for the runtimes from where it is itself, so an installed
+  # tree can be moved.
+  file(RELATIVE_PATH netx_libdir "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_FULL_LIBDIR}/erydan")
+  target_compile_definitions(erydan PRIVATE NETX_LIBDIR="${netx_libdir}")
   install(TARGETS erydan RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(CODE "file(CREATE_LINK erydan$<TARGET_FILE_SUFFIX:erydan>
     \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/ery\" SYMBOLIC)")

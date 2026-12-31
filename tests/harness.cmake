@@ -67,8 +67,13 @@ endfunction()
 
 # The suites of a kind, in the order in which they are asked without a history:
 # the emitted C (ON), the front (OFF), the native backend (CODE), programs in
-# the language itself (SERVED) or WebAssembly and the command line (WASM).
+# the language itself (SERVED), WebAssembly and the command line (WASM) or
+# std::netx (NETX). `control` asks all of them.
+set(KINDS OFF ON CODE SERVED WASM NETX)
 function(suites_of kind)
+  if(NOT kind IN_LIST KINDS)
+    message(FATAL_ERROR "a kind of suites that the control does not ask: ${kind}")
+  endif()
   if(kind STREQUAL "CODE")
     set(list ${code})
   elseif(kind STREQUAL "NETX")
@@ -164,7 +169,7 @@ endfunction()
 # Without a defect every suite that is asked has to pass. Notes how long each took.
 function(control)
   step("${CMAKE_COMMAND}" --build "${build}" --parallel 2 --target ${targets})
-  foreach(kind OFF ON CODE SERVED WASM)
+  foreach(kind IN LISTS KINDS)
     suites_of(${kind})
     foreach(suite IN LISTS list)
       string(TIMESTAMP from "%s")

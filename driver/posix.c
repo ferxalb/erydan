@@ -360,8 +360,13 @@ static unsigned char *load(const char *path, size_t most, size_t *n) {
 #else
 #define NETX_ARCHIVE "libery_netx.a"
 #endif
+/* The directory of the runtimes from that of the driver, both as installed.
+   cmake/install.cmake says it, for a system may have lib64 or another name. */
+#ifndef NETX_LIBDIR
+#define NETX_LIBDIR "../lib/erydan"
+#endif
 /* The runtime of std::netx: beside the driver as it was built, or in
-   ../lib/erydan from where it was installed. No path of a build tree is in the
+   NETX_LIBDIR from where it was installed. No path of a build tree is in the
    driver. */
 bool netx_runtime(char out[4096]) {
   char real[4096];
@@ -372,7 +377,7 @@ bool netx_runtime(char out[4096]) {
     return false;
   *slash = 0;
   static const char *const places[] = {NETX_ARCHIVE,
-                                       "../lib/erydan/" NETX_ARCHIVE};
+                                       NETX_LIBDIR "/" NETX_ARCHIVE};
   for (unsigned k = 0; k < 2; k++) {
     const int length = snprintf(out, 4096, "%s/%s", real, places[k]);
     if (length > 0 && length < 4096 && !access(out, R_OK))

@@ -288,11 +288,13 @@ fn receive(c: mut u64[], input: mut u8[]) {
     Flow { done: true, stays: true }
 }
 
+fn known(handle: u64) { 32 + (handle & 4095) }
+
 fn drop_place(state: mut u64[], place: u64) {
     release_buf(state, place)
     let at = slot(place)
     let handle = state[at]
-    state[32 + (handle & 4095)] = 0
+    state[known(handle)] = 0
     let ignored = netx::close(handle)
     let mut i = 0
     while i < 10 {
@@ -369,7 +371,7 @@ fn welcome(state: mut u64[], input: mut u8[], output: mut u8[]) {
         state[at + 7] = netx::watch_read()
         state[at + 8] = 0
         state[at + 9] = 0
-        state[32 + (came.count & 4095)] = place + 1
+        state[known(came.count)] = place + 1
         state[8] = state[8] + 1
         if state[12] != 0 { let begun = proceed(state, input, output, place, false) }
     }
@@ -410,7 +412,7 @@ pub fn next(state: mut u64[], input: mut u8[], output: mut u8[], events: mut u8[
             } else if handle == state[1] {
                 if state[9] == 0 { welcome(state, input, output) }
             } else {
-                let place = state[32 + (handle & 4095)]
+                let place = state[known(handle)]
                 if place != 0 && state[slot(place - 1)] == handle {
                     if proceed(state, input, output, place - 1, true) { return true }
                 }

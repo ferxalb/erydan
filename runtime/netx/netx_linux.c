@@ -118,6 +118,14 @@ void *realloc(void *p, size_t n) {
   return made + NX_FRONT;
 }
 
+/* The order of bytes in a packet. Headers have these as macros or put them in
+   place only when they optimize, so the names stand in brackets. */
+uint16_t(htons)(uint16_t v) { return (uint16_t)(v << 8 | v >> 8); }
+uint16_t(ntohs)(uint16_t v) { return (uint16_t)(v << 8 | v >> 8); }
+uint32_t(htonl)(uint32_t v) {
+  return v << 24 | (v & 0xff00) << 8 | (v >> 8 & 0xff00) | v >> 24;
+}
+
 /* Calls of the kernel that are what their names say. */
 ssize_t read(int fd, void *to, size_t n) {
   return ASK(SYS_read, fd, to, n, 0, 0);

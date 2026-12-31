@@ -314,12 +314,44 @@ static bool names_of(const File *f, Section *symbols, Section *names) {
   }
   return found == 1;
 }
+/* That each section which the program has in memory lies in one segment that
+   the kernel maps, at the same distance from its beginning in the file and with
+   the permissions that the section needs. Memory that begins empty is not in
+   the file. The headers of the file were bounded before. */
+static bool all_mapped(const File *f) {
+  enum { SEGMENT = 1, PT_WRITE = 2, EMPTY = 8 };
+  const uint64_t segments = get(f, 32, 8), count = get(f, 56, 2),
+                 sections = get(f, 40, 8), many = get(f, 60, 2);
+  for (unsigned k = 0; k < many; k++) {
+    const Section s = section(f, sections, k);
+    if (!(s.flags & ALLOCATED))
+      continue;
+    const uint64_t needs = PT_READ | (s.flags & WRITABLE ? PT_WRITE : 0) |
+                           (s.flags & RUNS ? PT_RUNS : 0);
+    bool mapped = false;
+    for (unsigned j = 0; j < count && !mapped; j++) {
+      const uint64_t at = segments + (uint64_t)j * PHDR;
+      const uint64_t offset = get(f, at + 8, 8), address = get(f, at + 16, 8),
+                     held = get(f, at + (s.type == EMPTY ? 40 : 32), 8),
+                     from = s.address - address;
+      mapped = get(f, at, 4) == SEGMENT &&
+               (get(f, at + 4, 4) & needs) == needs && s.address >= address &&
+               from <= held && s.size <= held - from &&
+               (s.type == EMPTY ||
+                (s.offset >= offset && s.offset - offset == from));
+    }
+    if (!mapped)
+      return false;
+  }
+  return true;
+}
 /* The same for a program with the runtime of std::netx, which is code of its
    own beside that of the object and has memory that it writes. That code is
    trusted and not read. What is shown is that the text of the object is there
    unchanged and is entered at its start, that each of its calls goes to the
    function of that name, outside of the text, that nothing is both written and
-   run, and that the kernel alone loads the file. */
+   run, that what the runtime keeps in memory is mapped, and that the kernel
+   alone loads the file. */
 static bool netx_image(const Relocatable *o, uint64_t begin, const File *f) {
   enum { SEGMENT = 1, NOTE = 4, TABLE = 6, PT_WRITE = 2 };
   Section names = {0}, table_of = {0};
@@ -359,7 +391,7 @@ static bool netx_image(const Relocatable *o, uint64_t begin, const File *f) {
     running++;
   }
   if (running != 1 || written > 1 || stacks != 1 || entry < home ||
-      entry - home < begin)
+      entry - home < begin || !all_mapped(f))
     return false;
   /* The linker may put the text anywhere in that segment. */
   const uint64_t text = entry - home - begin;

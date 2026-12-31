@@ -25,14 +25,16 @@ fn announce(port: u64) {
     a.status == io::Status::Ok && b.status == io::Status::Ok && c.status == io::Status::Ok
 }
 
+fn place_of(handle: u64) { handle & 4095 }
+
 fn drop(handle: u64, have: mut u64[]) {
-    have[handle & 0xffff] = 0
+    have[place_of(handle)] = 0
     have[0] = have[0] + 1
     netx::close(handle).count
 }
 
 fn serve(handle: u64, bytes: mut u8[], have: mut u64[], out: mut u8[]) {
-    let place = handle & 0xffff
+    let place = place_of(handle)
     let from = place * room()
     let got = netx::recv(handle, bytes[from + have[place]..from + room()])
     if got.status == netx::Status::Again { return 0 }
@@ -70,7 +72,7 @@ fn main() {
             let handle = netx::event_handle(events, i)
             if handle == listener.count {
                 let came = netx::accept(handle, 0)
-                if came.status == netx::Status::Ok && came.count & 0xffff > places() {
+                if came.status == netx::Status::Ok && place_of(came.count) > places() {
                     let gone = netx::close(came.count)
                 }
             } else {

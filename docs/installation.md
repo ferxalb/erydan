@@ -136,6 +136,8 @@ cmake --build build-release --parallel 2
 cmake --install build-release --prefix /path/to/prefix
 ```
 
+The runtimes go to `lib/erydan`, or with `-DCMAKE_INSTALL_LIBDIR=lib64` at the first command to `lib64/erydan`. The compiler looks for them there from its own place, so the tree can be moved whole. Release archives always have `lib`.
+
 The default source build produces the compiler and its runtime. See [development](../DEVELOPMENT.md#profiles) for test and benchmark builds. The precompiled archive contains the compiler and runtime, so installing it skips the C17 and CMake bootstrap. The destination tools below still apply.
 
 

@@ -68,12 +68,23 @@ static int *host_errno(void) { return &errno; }
 #undef stderr
 #define stdout own_stdout
 #define stderr own_stderr
+/* The library may have these as macros, and the host is asked by other means.
+ */
+#undef htons
+#undef ntohs
+#undef htonl
+#define htons own_htons
+#define ntohs own_ntohs
+#define htonl own_htonl
 #define in6addr_any own_any
 #define in6addr_loopback own_loopback
 #include "../../runtime/netx/netx_linux.c"
 #undef stderr
 #undef stdout
 extern FILE *stdout, *stderr;
+#undef htons
+#undef ntohs
+#undef htonl
 #undef in6addr_any
 #undef in6addr_loopback
 #undef memcpy
@@ -107,6 +118,23 @@ static void address(const char *text) {
     }
     compared++;
     read_as += (unsigned)one;
+  }
+}
+/* The first byte in memory is the highest one, for every number of 16 bits and
+   for each of 32 bits with one bit set. */
+static void order(void) {
+  unsigned char at[4];
+  for (uint32_t v = 0; v <= UINT16_MAX; v++) {
+    const uint16_t there = own_htons((uint16_t)v);
+    memcpy(at, &there, 2);
+    REQUIRE((uint32_t)at[0] << 8 == (v & 0xff00) && at[1] == (v & 0xff) &&
+            own_ntohs(there) == v);
+  }
+  for (unsigned bit = 0; bit < 32; bit++) {
+    const uint32_t v = UINT32_C(1) << bit, there = own_htonl(v);
+    memcpy(at, &there, 4);
+    for (unsigned k = 0; k < 4; k++)
+      REQUIRE(at[k] == (v >> (24 - 8 * k) & 0xff));
   }
 }
 static uint32_t state = 1;
@@ -263,6 +291,7 @@ static void kernel(void) {
           !count);
 }
 int main(void) {
+  order();
   addresses();
   texts();
   memory();

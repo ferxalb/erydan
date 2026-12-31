@@ -21,7 +21,8 @@ void netx_headers(FILE *out) {
 static void netx_core_types(FILE *out) {
   fprintf(out,
           "#define ERYX_NET(x) ((uint64_t)(x)<<%d)\n"
-          "enum { ERYX_MAX = %d, ERYX_INIT = 64 };\n"
+          "enum { ERYX_MAX = %d, ERYX_INIT = 64, ERYX_INDEX_BITS = %d, "
+          "ERYX_LAST_GEN = %d };\n"
           "typedef struct {\n"
           "int fd;\n"
           "uint32_t gen, handle;\n"
@@ -42,7 +43,7 @@ static void netx_core_types(FILE *out) {
           "static uint64_t eryx_conn_deadline;\n"
           "static int eryx_cleanup_armed;\n"
           "static void eryx_ev_reg_ctrl(void);\n",
-          OUTCOME_SHIFT, NETX_SOCKETS);
+          OUTCOME_SHIFT, NETX_SOCKETS, NETX_INDEX_BITS, NETX_LAST_GENERATION);
   fputs("#if defined(__linux__)\n"
         "static int eryx_wake = -1;\n"
         "static void eryx_on_sig(int sig){(void)sig;eryx_stop_flag=1;"
@@ -153,8 +154,12 @@ static void netx_events(FILE *out) {
         out);
 }
 static void netx_table(FILE *out) {
-  fputs("static EryxSock *eryx_get(uint64_t h){\n"
-        "uint32_t slot=(uint32_t)(h&0xfffu);\n"
+  fputs("static uint32_t eryx_index(uint64_t h){"
+        "return (uint32_t)(h&((1u<<ERYX_INDEX_BITS)-1));}\n"
+        "static uint32_t eryx_handle(uint32_t gen,uint32_t i){"
+        "return (gen<<ERYX_INDEX_BITS)|i;}\n"
+        "static EryxSock *eryx_get(uint64_t h){\n"
+        "uint32_t slot=eryx_index(h);\n"
         "if(!h||h>UINT32_MAX||!slot||slot>=eryx_cap)return 0;\n"
         "return eryx_tab[slot].active&&eryx_tab[slot].handle==(uint32_t)h"
         "?&eryx_tab[slot]:0;\n"
@@ -183,17 +188,17 @@ static void netx_table(FILE *out) {
         "uint32_t i,nc;\n"
         "EryxSock *nt;\n"
         "if(!eryx_cleanup_armed){atexit(eryx_cleanup);eryx_cleanup_armed=1;}\n"
-        "for(i=1;i<eryx_cap;i++)if(!eryx_tab[i].active&&eryx_tab[i].gen<0xfffffu){\n"
+        "for(i=1;i<eryx_cap;i++)if(!eryx_tab[i].active&&eryx_tab[i].gen<ERYX_LAST_GEN){\n"
         "EryxSock *s=&eryx_tab[i];\n"
         "s->gen++;\n"
-        "s->handle=(s->gen<<12)|i;s->fd=-1;s->active=1;s->high_water=65536;\n"
+        "s->handle=eryx_handle(s->gen,i);s->fd=-1;s->active=1;s->high_water=65536;\n"
         "s->unsettled=0;eryx_live++;return s;}\n"
         "if(eryx_cap>=ERYX_MAX)return 0;\n"
         "nc=eryx_cap?eryx_cap*2:ERYX_INIT;if(nc>ERYX_MAX)nc=ERYX_MAX;\n"
         "nt=realloc(eryx_tab,(size_t)nc*sizeof *nt);if(!nt)return 0;\n"
         "memset(nt+eryx_cap,0,(size_t)(nc-eryx_cap)*sizeof *nt);\n"
         "eryx_tab=nt;i=eryx_cap?eryx_cap:1;eryx_cap=nc;\n"
-        "{EryxSock *s=&eryx_tab[i];s->gen=1;s->handle=(s->gen<<12)|i;"
+        "{EryxSock *s=&eryx_tab[i];s->gen=1;s->handle=eryx_handle(s->gen,i);"
         "s->fd=-1;s->active=1;s->high_water=65536;eryx_live++;return s;}\n"
         "}\n",
         out);

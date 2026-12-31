@@ -4,6 +4,8 @@
 # there can be. Then what a native program of x86_64-linux does without, and what
 # is chosen for a program that needs it.
 # Inputs: cli, target, root, compiles, direct and tool (the check of ELF files).
+# Then archive (the runtime of native programs), plain (the same without
+# optimization), cli64 (the driver of a system with lib64) and build.
 include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/netx-engines-cases")
 file(REMOVE_RECURSE "${work}")
@@ -33,9 +35,39 @@ endif()
 execute_process(COMMAND "${tool}" "${source}" "${work}/native" TIMEOUT 60
   COMMAND_ERROR_IS_FATAL ANY)
 
+# The runtime links without a C library however it was compiled, and the driver
+# finds it where it was installed, also with a directory of another name. The
+# answers of the programs are those of above.
+function(laid name driver at runtime)
+  get_filename_component(file "${driver}" NAME)
+  file(COPY "${driver}" DESTINATION "${work}/${name}/bin")
+  file(COPY "${runtime}" DESTINATION "${work}/${name}/${at}")
+  set(cli "${work}/${name}/bin/${file}")
+  expect(0 "^$" build "${source}" --native --app --allow-net --out "${work}/${name}/out")
+  answers(${name} "${work}/${name}/out")
+  # That one was used: there is no other.
+  file(REMOVE_RECURSE "${work}/${name}/${at}")
+  if(NOT at STREQUAL "bin")
+    execute_process(COMMAND "${cli}" build "${source}" --native --app --allow-net
+      --out "${work}/${name}/none" TIMEOUT 35 RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+    if(NOT rc EQUAL 1 OR EXISTS "${work}/${name}/none")
+      message(FATAL_ERROR "${name}: linked without its runtime")
+    endif()
+  endif()
+endfunction()
+laid(unoptimized "${cli}" bin "${plain}")
+laid(lib64 "${cli64}" lib64/erydan "${archive}")
+execute_process(COMMAND "${CMAKE_COMMAND}" --install "${build}" --prefix "${work}/installed"
+  TIMEOUT 60 OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+file(GLOB put "${work}/installed/bin/erydan" "${work}/installed/*/bin/erydan")
+execute_process(COMMAND "${put}" build "${source}" --native --app --allow-net
+  --out "${work}/from-installed" TIMEOUT 35 COMMAND_ERROR_IS_FATAL ANY)
+answers("from an installed driver" "${work}/from-installed")
+
 # A closed handle never names another socket, though its place is used more often
 # than a handle can count. The interpreter has the runtime of the native program,
-# and the C backend a text of its own.
+# and the C backend a text of its own. The program also wants that no generation is
+# all ones: with the last place that would be the number of the runtime's own events.
 set(reuse "${root}/tests/differential/netx_reuse.ery")
 expect(0 "^$" build "${reuse}" --native --app --allow-net --out "${work}/reuse")
 answers("native, places used again" "${work}/reuse")

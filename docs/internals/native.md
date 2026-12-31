@@ -330,7 +330,7 @@ The driver takes the option on every host with files, also where no linker for t
 
 ## std::netx on Linux
 
-The nine operations are calls of functions `ery_netx_*` by [System V AMD64](#libraries), as on macOS. The object names each of them that is called as an undefined global symbol, after its own, and a program without them has the object that it always had. The functions are in `libery_netx_linux.a`, which is made when Erydan is built: the files of runtime/netx that macOS has too, without those for names of hosts, compiled without a C library, stack protector or thread storage, over runtime/netx/netx_linux.c, which has what they take from the system as calls of the kernel. The driver finds it beside itself or in `../lib/erydan` and gives it to the linker. The decision is [ADR 036](../adr/036-netx-on-linux.md).
+The nine operations are calls of functions `ery_netx_*` by [System V AMD64](#libraries), as on macOS. The object names each of them that is called as an undefined global symbol, after its own, and a program without them has the object that it always had. The functions are in `libery_netx_linux.a`, which is made when Erydan is built: the files of runtime/netx that macOS has too, without those for names of hosts, compiled without a C library, stack protector or thread storage, over runtime/netx/netx_linux.c, which has what they take from the system as calls of the kernel. The driver finds it beside itself or, from where it was installed, in the directory of libraries that CMake was given, `../lib/erydan` unless that was `lib64` or another, and gives it to the linker. The decision is [ADR 036](../adr/036-netx-on-linux.md).
 
 A program is refused with E504 where `main` reaches `NETX_RESOLVE` or `NETX_TLS_CONFIG`, and with `--no-linker`. `needs_names` in compiler/ir/streams.c says which programs the driver gives to C if no backend is named. It is a choice and no rule: what it takes for native works or says `Failed`.
 
@@ -339,6 +339,7 @@ A program is refused with E504 where `main` reaches `NETX_RESOLVE` or `NETX_TLS_
 * the text of the object, unchanged but for its calls, in the one segment that runs, with the entry at its start routine;
 * each call of the runtime at the address that the table of symbols gives for the one global function of that name, inside that segment and outside of the text;
 * at most one segment that is written, which does not run, and a stack that does not run;
+* each section that the program has in memory inside one segment that the kernel maps, at its distance in the file and with the permissions that it needs;
 * no interpreter, dynamic linking, thread storage, relocation that is left, or list of functions to run before the entry.
 
 The code of the archive is trusted and not compared, as on macOS. `atexit` does nothing there: the kernel closes the sockets when the process ends.

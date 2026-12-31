@@ -2,21 +2,24 @@
 
 ## `std::netx` in native code on Linux (0.0.1)
 
-Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. `bench_http 7 2 CONNECTIONS RATE` with [netx_server.ery](netx_server.ery) three times: native code, the C backend at `-O2`, and the C backend of the revision before, which had no native code for it. The order alternates, each number is the median of 7 rounds of 2 s, and every byte of every answer was compared. A short local run; it qualifies no release and says nothing of macOS or arm64.
+Host and target: `Ubuntu 24 x86_64`, a virtual machine, Release builds. `bench_http 7 2 CONNECTIONS RATE` with [netx_server.ery](netx_server.ery) four times: native code, the C backend at `-O2`, and twice the same file of the C backend of 7fd6478, the revision before, which had no native code for it. The two copies show what this host cannot tell apart. The order alternates, each number is the median of 7 rounds of 2 s, and every byte of every answer was compared. A short local run; it qualifies no release and says nothing of macOS or arm64.
 
 | Load | Server | Requests/s | CPU per request | p50 | p99 | Peak memory |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 63 connections, as fast as answers come | native | 151,047 | 6.62 µs | 391 µs | 864 µs | 224 KiB |
-| | C | 156,407 | 6.39 µs | 385 µs | 807 µs | 3,288 KiB |
-| | C, revision before | 151,965 | 6.52 µs | 375 µs | 877 µs | 3,288 KiB |
-| 1 connection | native | 28,334 | 17.89 µs | 31 µs | 66 µs | 136 KiB |
-| | C | 28,460 | 17.42 µs | 32 µs | 59 µs | 3,252 KiB |
-| | C, revision before | 28,235 | 17.54 µs | 32 µs | 63 µs | 3,252 KiB |
-| 63 connections, 40,000 requests/s | native | 40,000 | 9.33 µs | 22 µs | 62 µs | 224 KiB |
-| | C | 40,000 | 8.87 µs | 21 µs | 68 µs | 3,288 KiB |
-| | C, revision before | 40,000 | 8.72 µs | 22 µs | 68 µs | 3,288 KiB |
+| 63 connections, as fast as answers come | native | 156,182 | 6.40 µs | 381 µs | 766 µs | 224 KiB |
+| | C | 165,702 | 6.03 µs | 352 µs | 754 µs | 3,272 KiB |
+| | C, revision before | 165,580 | 6.04 µs | 350 µs | 709 µs | 3,272 KiB |
+| | the same again | 165,571 | 6.04 µs | 356 µs | 729 µs | 3,268 KiB |
+| 1 connection | native | 30,490 | 17.58 µs | 30 µs | 54 µs | 136 KiB |
+| | C | 30,123 | 16.59 µs | 30 µs | 57 µs | 3,236 KiB |
+| | C, revision before | 30,558 | 16.58 µs | 29 µs | 55 µs | 3,236 KiB |
+| | the same again | 30,750 | 16.60 µs | 30 µs | 52 µs | 3,236 KiB |
+| 63 connections, 40,000 requests/s | native | 40,000 | 8.76 µs | 20 µs | 49 µs | 224 KiB |
+| | C | 40,000 | 8.52 µs | 20 µs | 52 µs | 3,272 KiB |
+| | C, revision before | 40,000 | 8.43 µs | 20 µs | 44 µs | 3,272 KiB |
+| | the same again | 40,000 | 8.37 µs | 20 µs | 46 µs | 3,272 KiB |
 
-The two C servers differ by up to 3 %, in both directions, and that is what this host cannot tell apart. In throughput native code is within that. It takes 3 to 7 % more CPU for each request. Its file has 103,064 bytes and needs no library. That of C has 44,240 and is linked with those of the host.
+In throughput and CPU, C is within 2 % of the revision before, and the two equal files within 1 % of each other. Its p99 at the fixed rate was higher here. A second run of 8 rounds with two copies of each gave 49 and 43 µs for the revision before and 44 and 48 µs for C, so that is this host and no difference. Native code answers 6 % fewer requests when it has too much to do, and as many as C otherwise. It takes 4 to 6 % more CPU for each request than the revision before. Its file has 103,184 bytes and needs no library. That of C has 44,240 and is linked with those of the host.
 
 A request of this server asks for the time three times. Native code asks the kernel, 128 ns each time here, and the C library reads it in 24 ns, so most of the difference is that. Programs without `std::netx` are the same bytes as before: examples/system/server.ery was compared.
 

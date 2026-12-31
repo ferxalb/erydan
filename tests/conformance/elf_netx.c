@@ -329,6 +329,31 @@ int main(int argc, char **argv) {
     if (other[k])
       as(writes, 4, other[k]);
   }
+  /* What the program has in memory and the kernel would not map: a segment that
+     became a note, and a section that is elsewhere or too long. A segment may
+     hold the headers of the file alone, which nothing needs. */
+  const size_t rows = get(image + 40, 8);
+  unsigned lost = 0;
+  for (size_t at = rows; at < rows + get(image + 60, 2) * SHDR; at += SHDR) {
+    if (!(get(image + at + 8, 8) & 2))
+      continue;
+    const uint64_t address = get(image + at + 16, 8);
+    size_t held = get(image + 32, 8);
+    while (get(image + held, 4) != MAPPED ||
+           address < get(image + held + 16, 8) ||
+           address - get(image + held + 16, 8) >= get(image + held + 40, 8))
+      held += PHDR;
+    REQUIRE(held < 64 + get(image + 56, 2) * PHDR);
+    as(held, 4, 4);
+    as(at + 16, 8, address + (UINT64_C(1) << 40));
+    as(at + 16, 8, 0);
+    as(at + 32, 8, UINT64_C(1) << 40);
+    if (get(image + at + 4, 4) != 8)
+      as(at + 24, 8, get(image + at + 24, 8) + 1);
+    as(at + 8, 8, 7); /* written and run */
+    lost++;
+  }
+  REQUIRE(lost > 3); /* code, what is only read, data and what begins empty */
   /* Sections by which the file would not be complete: links that are left to
      do, dynamic linking, functions before the entry, storage of threads. */
   const size_t table = get(image + 40, 8);

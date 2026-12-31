@@ -212,8 +212,15 @@ static int nx_ev_sync(NxSock *s, unsigned char want) {
   s->watch = want;
   return 0;
 }
+/* The two ends of a handle, whose layout is in ery.h. */
+static uint32_t nx_index(uint64_t h) {
+  return (uint32_t)(h & ((1u << NETX_INDEX_BITS) - 1));
+}
+static uint32_t nx_handle(uint32_t gen, uint32_t index) {
+  return (gen << NETX_INDEX_BITS) | index;
+}
 static NxSock *nx_get(uint64_t h) {
-  uint32_t slot = (uint32_t)(h & ((1u << NX_INDEX_BITS) - 1));
+  const uint32_t slot = nx_index(h);
   if (!h || h > UINT32_MAX || !slot || slot >= nx_cap)
     return NULL;
   return nx_tab[slot].active && nx_tab[slot].handle == (uint32_t)h
@@ -272,10 +279,10 @@ void nx_cleanup(void *ctx) {
 }
 static NxSock *nx_alloc_slot(void) {
   for (uint32_t i = 1; i < nx_cap; i++)
-    if (!nx_tab[i].active && nx_tab[i].gen < NX_LAST_GEN) {
+    if (!nx_tab[i].active && nx_tab[i].gen < NETX_LAST_GENERATION) {
       NxSock *s = &nx_tab[i];
       s->gen++;
-      s->handle = (s->gen << NX_INDEX_BITS) | i;
+      s->handle = nx_handle(s->gen, i);
       s->fd = -1;
       s->active = 1;
       s->high_water = 65536;
@@ -298,7 +305,7 @@ static NxSock *nx_alloc_slot(void) {
   nx_cap = nc;
   NxSock *s = &nx_tab[i];
   s->gen = 1;
-  s->handle = (s->gen << NX_INDEX_BITS) | i;
+  s->handle = nx_handle(s->gen, i);
   s->fd = -1;
   s->active = 1;
   s->high_water = 65536;

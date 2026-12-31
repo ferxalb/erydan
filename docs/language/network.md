@@ -215,12 +215,14 @@ In the interpreter an operation costs one unit, and one more for each 8 bytes, o
 
 ## Many connections
 
-`std::netx` is for servers and clients that need more than `std::net` has. A socket is a number, its **handle**, and not a byte of a buffer. The program closes it with `netx::close`. A handle that was closed is `Missing` from then on, also when its place has another socket. For that a place serves 1,048,575 sockets and then no more, so one process can have about 4.29 thousand million in all, and `Exhausted` is the answer after that. The end of a program and a trap close every socket. [examples/backend/api.ery](../../examples/backend/api.ery) is a server over HTTP and HTTPS.
+`std::netx` is for servers and clients that need more than `std::net` has. A socket is a number, its **handle**, and not a byte of a buffer. The program closes it with `netx::close`. A handle that was closed is `Missing` from then on, also when its place has another socket. For that a place serves 1,048,574 sockets and then no more, so one process can have about 4.29 thousand million in all, and `Exhausted` is the answer after that. The low 12 bits of a handle, `handle & 4095`, are the place, which no other open socket has, so a program can keep a table of 4,096 by it. It has to compare the whole handle too, since an event can be about the socket that was there before. The end of a program and a trap close every socket. [examples/backend/api.ery](../../examples/backend/api.ery) is a server over HTTP and HTTPS.
 
 ```sh
 erydan run program.ery --app --allow-net
-erydan build program.ery --native --app --allow-net --out program
+erydan build program.ery --host --app --allow-net --out program
 ```
+
+`--host` is machine code for the system that this runs on. Where [that has no native target](../internals/targets.md), and for names of hosts and TLS on Linux, `--backend c` stands in its place.
 
 | Function | Does |
 | --- | --- |
@@ -253,7 +255,7 @@ A native program for `x86_64-linux` has no C library, and so nothing that looks 
 * A host is known only as the program runs, so one that is no address is `Failed`. An address is four decimal numbers without zeros in front, or IPv6 without a zone. A connection with `flag_tls()` is `Failed`, and a listener with it `Invalid`, as wherever there is no TLS.
 * `--no-linker` is E504, since the runtime of the sockets is an archive that a linker adds.
 
-Without a backend named, `ery run` and `ery build` take native code if `main` reaches no connection, no `resolve` and no setting of TLS, and every listener is given an address that the source states as a literal. Any other program gets the C backend and a note that says so.
+Without a backend named, `ery run` and `ery build` take native code if `main` reaches no connection, no `resolve` and no setting of TLS, and every listener is given an address that the source states as a literal of one of these forms: `b""`, `b"::"`, `b"::1"` or four decimal numbers up to 255 without zeros in front, as in `b"127.0.0.1"`. Another address of IPv6 is good for `--host` but not for this choice. Any other program gets the C backend and a note that says so.
 
 The statuses are those of `std::net` by name, with the same meaning. Their numbers differ, so compare them by name.
 

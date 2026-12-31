@@ -441,10 +441,12 @@ fn on_event(s: mut u64[], input: mut u8[], out: mut u8[], users: mut u8[], count
     process_conn(s, input, out, users, counters, json_buf, now)
 }
 
+fn place_of(handle: u64) { handle & 4095 }
+
 fn close_place(s: mut u64[], h2p: mut u64[]) {
     let h = s[f_handle()]
     if h != 0 {
-        h2p[h & 0xffff] = 0
+        h2p[place_of(h)] = 0
         let ignored = netx::close(h)
     }
     s[f_handle()] = 0
@@ -590,7 +592,7 @@ fn main() {
                             state[at + f_until()] = now + patience_ns()
                             state[at + f_watch()] = netx::watch_read()
                             reset_parser(state[at..at + slot_words()])
-                            h2p[ac.count & 0xffff] = place + 1
+                            h2p[place_of(ac.count)] = place + 1
                             accepted = accepted + 1
                             open = open + 1
                             if use_tls {
@@ -614,7 +616,7 @@ fn main() {
                         let ig = netx::watch(listener, netx::watch_none())
                     }
                 } else {
-                    let pv = h2p[eh & 0xffff]
+                    let pv = h2p[place_of(eh)]
                     if pv > 0 {
                         let place = pv - 1
                         let at = place * slot_words()

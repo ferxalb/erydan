@@ -417,7 +417,8 @@ static bool ranges_from(const unsigned char *table, bool itself, Ranges *r) {
     const unsigned equal = run_of(table, c, 0), up = run_of(table, c, 1),
                    down = run_of(table, c, 2);
     unsigned kind = PIECE_CONST, to = equal;
-    if ((up - c >= 3 && up > to) || (itself && table[c] == c && up >= to)) {
+    if ((up - c >= (itself ? 2u : 3u) && up > to) ||
+        (itself && table[c] == c && up >= to)) {
       kind = PIECE_ADD;
       to = up;
     }

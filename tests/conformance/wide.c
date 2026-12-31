@@ -118,7 +118,21 @@ static Byte rev_sub_all(Byte c, uint64_t *s, uint64_t *r) {
   *s += (Byte)(255 - c);
   return c;
 }
+static Byte pairs(Byte c, uint64_t *s, uint64_t *r) {
+  (void)r;
+  *s += c;
+  return c == 65 || c == 66 || c == 70 || c == 71 || c == 75 || c == 76 ||
+                 c == 80 || c == 81
+             ? (Byte)(c + 32)
+             : c;
+}
 static const Case cases[] = {
+    /* The same change of ranges of two bytes. */
+    {true,
+     "let c=a[i] s=s+cast(u64,c) if c==65u8||c==66u8{a[i]=c+32u8} "
+     "if c==70u8||c==71u8{a[i]=c+32u8} if c==75u8||c==76u8{a[i]=c+32u8} "
+     "if c==80u8||c==81u8{a[i]=c+32u8}",
+     pairs},
     {true,
      "let c=a[i] if c>=97u8{if c<=122u8{a[i]=c-32u8}}else{if c>=65u8{"
      "if c<=90u8{a[i]=c+32u8}}} s=s+cast(u64,c)",

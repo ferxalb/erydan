@@ -17,7 +17,7 @@ On macOS or Linux (`x86_64-macos`, `aarch64-macos` or `x86_64-linux`):
 curl -fsSL https://raw.githubusercontent.com/ferxalb/erydan/main/tooling/get.sh | sh
 ```
 
-The archives for macOS are built on macOS 26 and need it. On an earlier version, build from source.
+The archives of v0.0.1 for macOS need macOS 15. Later ones are built on macOS 26 and need it.
 
 To inspect the script before running it, download it first:
 

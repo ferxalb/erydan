@@ -50,6 +50,24 @@ static const char app[] =
     "    app.post_stream(\"/early\", early)\n"
     "    app.post_stream(\"/eats\", eats)\n"
     "    app.post_stream(\"/gives\", gives)\n    app.listen(%u)\nend\n";
+/* A server with as much memory as there may be, and long responses. */
+static const char wide_app[] =
+    "use web\n\n"
+    "def big(req)\n    buf = own(Byte, %d)\n    n = 0\n"
+    "    while n < buf.len\n        buf[n] = 120\n        n = n + 1\n    end\n"
+    "    web.text(Text(buf[..]))\nend\n\n"
+    "def health(req)\n    web.json(status: \"ok\")\nend\n\n"
+    "def early(req, stream)\n    web.error(403, \"no\")\nend\n\n"
+    "def eats(req, stream)\n    buf = own(Byte, 4096)\n    total = 0\n"
+    "    done = false\n    while not done\n        got = stream.read(buf)\n"
+    "        total = total + got.count\n        if got.status != 0\n"
+    "            done = true\n        end\n    end\n"
+    "    web.json(bytes: total)\nend\n\n"
+    "def main()\n    app = web.server_with(false, 4, 262144, %d)\n"
+    "    app.timeout(1500)\n    app.get(\"/big\", big)\n"
+    "    app.get(\"/health\", health)\n"
+    "    app.post_stream(\"/early\", early)\n"
+    "    app.post_stream(\"/eats\", eats)\n    app.listen(%u)\nend\n";
 #define HEALTH "GET /health HTTP/1.1\r\nHost: a\r\n\r\n"
 #define OK "{\"status\":\"ok\"}"
 static pid_t server;
@@ -95,7 +113,7 @@ static void clean(void) {
   unlink(program);
   rmdir(directory);
 }
-static void start(const char *erydan, int places, int timeout) {
+static void start(const char *erydan, const char *text, int first, int second) {
   struct sockaddr_in any = {.sin_family = AF_INET};
   any.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   socklen_t n = sizeof any;
@@ -105,7 +123,7 @@ static void start(const char *erydan, int places, int timeout) {
   close(s);
   port = ntohs(any.sin_port);
   FILE *f = fopen(source, "wb");
-  REQUIRE(f && fprintf(f, app, places, timeout, port) > 0);
+  REQUIRE(f && fprintf(f, text, first, second, port) > 0);
   REQUIRE(!fclose(f));
   unlink(program);
   const pid_t builder = fork();
@@ -364,6 +382,58 @@ static void patient(void) {
       len = 64;
   }
 }
+enum { BIG = 58000, BIGS = 4 };
+/* A body that is here whole beside all other memory of the server. */
+static void heavy(bool read_) {
+  const int s = dial();
+  size_t n = (size_t)sprintf(sent, "POST /%s HTTP/1.1\r\nHost: a\r\n"
+                                   "Content-Length: 260000\r\n\r\n",
+                             read_ ? "eats" : "early");
+  memset(sent + n, 'y', 260000);
+  REQUIRE(put(s, sent, n + 260000));
+  if (read_) {
+    ANSWERS(s, "200", "{\"bytes\":260000}");
+    close(s);
+  } else {
+    ANSWERS(s, "403", NULL);
+    ENDS(s);
+  }
+  alive();
+}
+/* A client that begins to read after `ms`, with responses that wait before that
+   of a handler with a stream. */
+static void slow_reader(unsigned ms) {
+  struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(port)};
+  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  const int s = socket(AF_INET, SOCK_STREAM, 0), room = 4096;
+  REQUIRE(s >= 0 && !setsockopt(s, SOL_SOCKET, SO_RCVBUF, &room, sizeof room));
+  REQUIRE(!connect(s, (struct sockaddr *)&to, sizeof to));
+  size_t n = 0;
+  for (int k = 0; k < BIGS; k++)
+    n += (size_t)sprintf(sent + n, "GET /big HTTP/1.1\r\nHost: a\r\n\r\n");
+  n += (size_t)sprintf(sent + n, "POST /early HTTP/1.1\r\nHost: a\r\n"
+                                 "Content-Length: 0\r\n\r\n");
+  REQUIRE(put(s, sent, n));
+  rests(ms);
+  size_t got = 0, letters = 0;
+  struct pollfd p = {.fd = s, .events = POLLIN};
+  while (poll(&p, 1, 700) == 1) {
+    const ssize_t k = recv(s, came + got, ROOM - 1 - got, 0);
+    if (k <= 0)
+      break;
+    got += (size_t)k;
+  }
+  came[got] = 0;
+  for (size_t k = 0; k < got; k++)
+    letters += came[k] == 'x';
+  /* The last one comes after all of the others, or not at all. */
+  const bool whole = letters >= BIG * BIGS;
+  REQUIRE(whole == (strstr(came, "HTTP/1.1 403") != NULL));
+  REQUIRE(whole || ms > 1500);
+  rests(700); /* idle, for which the server needs no processor */
+  close(s);
+  alive();
+}
 int main(int argc, char **argv) {
   REQUIRE(argc == 2 || argc == 3);
   backend = argv[2];
@@ -372,7 +442,7 @@ int main(int argc, char **argv) {
   snprintf(source, sizeof source, "%s/app.ery", directory);
   snprintf(program, sizeof program, "%s/app", directory);
   atexit(clean);
-  start(argv[1], PLACES, 5000);
+  start(argv[1], app, PLACES, 5000);
   const double before = spent();
   full();
   together();
@@ -380,8 +450,19 @@ int main(int argc, char **argv) {
   unread();
   ends();
   REQUIRE(spent() - before < 1.5); /* of the 3 s in which it was full */
-  start(argv[1], PLACES, 500);
+  start(argv[1], app, PLACES, 500);
   patient();
+  ends();
+  start(argv[1], wide_app, BIG, 262144);
+  heavy(false);
+  const double late = spent();
+  slow_reader(300);
+  slow_reader(2200);
+  ends();
+  REQUIRE(spent() - late < 0.6); /* of more than 1.4 s in which it was idle */
+  start(argv[1], wide_app, 1000, 1024);
+  heavy(false);
+  heavy(true);
   ends();
   return 0;
 }

@@ -51,7 +51,9 @@ fn places_of(server: site::Server) {
 }
 
 fn buffers_of(server: site::Server) {
-    let pool = (960000 - server.output) / (server.input + server.output)
+    let both = server.input + server.output
+    let mut pool = (960000 - both) / both
+    if pool == 0 { pool = (960000 - server.output) / both }
     let share = places_of(server)
     if pool > share { return share }
     pool
@@ -539,29 +541,39 @@ pub fn stream_make(state: mut u64[], input: mut u8[], output: mut u8[]) {
     let head = state[19]
     let have = state[at + 2]
     let tail_n = have - head
+    let spare = 1000000 - state[24] * (state[3] + state[4]) - state[4]
+    let mut handle = state[at]
     let until = netx::now() + state[15]
     if state[at + 3] > 0 {
         let to = (state[at + 8] - 1) * state[4]
-        let sent = send_all(state[at], output[to + state[at + 4]..to + state[at + 3]], until)
+        if !send_all(handle, output[to + state[at + 4]..to + state[at + 3]], until) {
+            handle = 0
+            state[at + 6] = 9
+        }
         state[at + 3] = 0
         state[at + 4] = 0
     }
     let mut room = 8192
-    if tail_n > room { room = tail_n }
+    let mut keeps = tail_n
+    if tail_n > spare {
+        keeps = spare
+        handle = 0
+    }
+    if keeps > room { room = keeps }
     let mut data = own(u8, 64 + room)
-    let ig = core::put_at(data, 64, input[from + head..from + have])
+    let ig = core::put_at(data, 64, input[from + head..from + head + keeps])
     let mut flags = 0
     if state[22] != 0 { flags = flags | 1 }
     if state[20] == 0 && state[22] == 0 { flags = flags | 128 }
     if state[16] == 2 { flags = flags | 16 }
     if state[21] != 0 || state[9] != 0 || state[22] == 0 && tail_n > state[20] { flags = flags | 32 }
-    let ig0 = site::stream_put_u64(data, 0, state[at])
+    let ig0 = site::stream_put_u64(data, 0, handle)
     let ig1 = site::stream_put_u64(data, 1, state[20])
     let ig2 = site::stream_put_u64(data, 2, 0)
     let ig3 = site::stream_put_u64(data, 3, state[25])
     let ig4 = site::stream_put_u64(data, 4, until)
     let ig5 = site::stream_put_u64(data, 5, 0)
-    let ig6 = site::stream_put_u64(data, 6, tail_n)
+    let ig6 = site::stream_put_u64(data, 6, keeps)
     let ig7 = site::stream_put_u64(data, 7, flags)
     let ig_bits = netx::set_stream_bits(state[at], flags)
     site::Stream { data: move(data) }
@@ -771,6 +783,12 @@ pub fn reply(state: mut u64[], input: mut u8[], output: mut u8[], res: site::Res
 pub fn stream_done(state: mut u64[], input: mut u8[], output: mut u8[], res: site::Response) {
     let place = state[5]
     let at = slot(place)
+    if state[at + 6] == 9 {
+        drop_place(state, place)
+        return
+    }
+    let ig = netx::watch(state[at], netx::watch_read())
+    state[at + 7] = netx::watch_read()
     let flags = netx::stream_bits(state[at])
     let unread = (flags & 128) == 0 || (flags & 32) != 0 && state[21] == 0
     if (flags & 4) == 0 {
@@ -795,8 +813,6 @@ pub fn stream_done(state: mut u64[], input: mut u8[], output: mut u8[], res: sit
     state[at + 2] = 0
     state[at + 3] = 0
     state[at + 4] = 0
-    let ig = netx::watch(state[at], netx::watch_read())
-    state[at + 7] = netx::watch_read()
     release_buf(state, place)
 }
 

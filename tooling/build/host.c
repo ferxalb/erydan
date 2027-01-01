@@ -248,6 +248,15 @@ void watch_signals(void) {
   sigaction(SIGTERM, &action, NULL);
   sigaction(SIGHUP, &action, NULL);
 }
+/* How a tool ended that did not succeed. One that was killed says nothing. */
+static void tell_end(const char *tool, int status) {
+  char how[64];
+  if (WIFSIGNALED(status))
+    snprintf(how, sizeof how, "was ended by signal %d", WTERMSIG(status));
+  else
+    snprintf(how, sizeof how, "ended with status %d", WEXITSTATUS(status));
+  failed(how, tool);
+}
 bool run_tool(Build *b, char *const *args, char *said, size_t room) {
   int ends[2] = {-1, -1};
   if (interrupted() || (said && pipe(ends)))
@@ -309,12 +318,15 @@ bool run_tool(Build *b, char *const *args, char *said, size_t room) {
   clock_gettime(CLOCK_MONOTONIC, &start);
   long pause = 100000;
   int status = 0;
+  bool expired = false;
   pid_t got;
   while ((got = waitpid(child, &status, WNOHANG)) == 0 ||
          (got < 0 && errno == EINTR)) {
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (now.tv_sec - start.tv_sec >= TOOL_SECONDS) {
-      failed("ran out of time", args[0]);
+      if (!expired)
+        failed("ran out of time", args[0]);
+      expired = true;
       kill(-child, SIGKILL);
     }
     nanosleep(&(struct timespec){0, pause}, NULL);
@@ -322,7 +334,11 @@ bool run_tool(Build *b, char *const *args, char *said, size_t room) {
   }
   running = 0;
   kill(-child, SIGKILL); /* nothing that it started stays */
-  return got == child && WIFEXITED(status) && !WEXITSTATUS(status) && !stopped;
+  if (got != child)
+    return failed("cannot be waited for", args[0]);
+  if (status && !expired && !stopped)
+    tell_end(args[0], status);
+  return !status && !stopped;
 }
 
 static bool look(Tool *t) {

@@ -166,6 +166,16 @@ if(left)
   message(FATAL_ERROR "scratch was left: ${left}")
 endif()
 
+# A tool that fails without a word: how it ended is said.
+write_maker(ends "exit 7\n")
+build(1 MAKER ends)
+said_that("/ends: ended with status 7\n.*unit_part.o: was not built")
+write_maker(dies "kill -KILL $$\n")
+build(1 MAKER dies)
+said_that("/dies: was ended by signal 9\n.*unit_part.o: was not built")
+build(0)
+gives(43)
+
 # What the recipe no longer has is removed.
 file(WRITE "${root}/src/main.c" [=[#include "unit_part.h"
 int main(void) {

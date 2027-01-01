@@ -23,7 +23,7 @@ typedef enum {
 } Role;
 enum { STEADY = 64 }; /* the most constants of one function in registers */
 enum { LASTING = 16 }; /* and the most elements */
-enum { WIDE_LOOPS = 16, WIDE_SUMS = 4, WIDE_BYTES = 480 }; /* loops of vectors, the
+enum { WIDE_LOOPS = 16, WIDE_SUMS = 4, WIDE_BYTES = 768 }; /* loops of vectors, the
                     sums of each and the bytes of its code */
 /* What a turn does with an element that a register has: the INDEX that needs no
    read for it, the SET or INDEX after which the register gets the next one, and

@@ -39,6 +39,8 @@ typedef struct {
   /* Whose value at the head any turn so far has added to. */
   uint32_t grown[NAMES];
   unsigned ngrown;
+  uint32_t state_slot; /* live bool slot, or ALONE */
+  unsigned state_in;   /* 0 or 1 when state_slot != ALONE */
 } Turn;
 static Content content_of(const Turn *t, unsigned reg) {
   const Inst *i = &t->w->p->ins[reg];
@@ -56,7 +58,8 @@ static Content *slot_of(Turn *t, uint32_t slot) {
   if (t->nslots == NAMES)
     return NULL;
   t->slot[t->nslots] = slot;
-  t->in[t->nslots] = (Content){true, slot, 0};
+  t->in[t->nslots] = slot == t->state_slot ? (Content){true, ALONE, t->state_in}
+                                           : (Content){true, slot, 0};
   return &t->in[t->nslots++];
 }
 static bool natural(unsigned type) {
@@ -259,11 +262,14 @@ static bool turn(Turn *t, unsigned byte) {
 }
 /* What the turns of the loop do, by byte. The sums are by increasing slot. */
 typedef struct {
-  unsigned char becomes[CASES], grows[SUMS][CASES];
+  unsigned char becomes[CASES], grows[SUMS][CASES], grows1[SUMS][CASES];
+  unsigned char next_state[CASES];
   uint32_t sum[SUMS];
+  uint32_t state;
   unsigned nsums;
   unsigned bytes;
   uint32_t counter;
+  bool has_state;
 } Deed;
 /* A slot that the next turn finds as this one left it has to be the counter or
    a sum. Any other is not in its place at the head, so nobody asks for it. */
@@ -271,7 +277,11 @@ static bool counted(const Witness *w, unsigned head, uint32_t slot) {
   return expects(w, head - w->f->block, w->slot[slot - w->f->slot]);
 }
 static bool deed_of(Witness *w, unsigned head, Deed *e) {
-  Turn t = {.w = w, .head = head, .bytes = ALONE, .counter = ALONE};
+  Turn t = {.w = w,
+            .head = head,
+            .bytes = ALONE,
+            .counter = ALONE,
+            .state_slot = ALONE};
   *e = (Deed){.nsums = 0};
   /* First which slots there are, and then what each byte does to them. */
   for (unsigned round = 0; round < 2; round++)
@@ -317,13 +327,96 @@ static bool deed_of(Witness *w, unsigned head, Deed *e) {
   e->counter = t.counter;
   return true;
 }
+/* Independent 512-case evaluator for loops carrying one live bool slot whose
+   next value depends only on the current byte. */
+static bool deed_of_state(Witness *w, unsigned head, uint32_t state_slot,
+                          Deed *e) {
+  Turn t = {.w = w,
+            .head = head,
+            .bytes = ALONE,
+            .counter = ALONE,
+            .state_slot = state_slot};
+  *e = (Deed){.state = state_slot, .has_state = true};
+  for (unsigned round = 0; round < 2; round++) {
+    for (unsigned prev = 0; prev < 2; prev++) {
+      t.state_in = prev;
+      for (unsigned byte = 0; byte < CASES; byte++) {
+        if (!turn(&t, byte) || t.counter == ALONE || t.bytes == ALONE)
+          return false;
+        if (!prev)
+          e->becomes[byte] = (unsigned char)t.now;
+        else if (e->becomes[byte] != (unsigned char)t.now)
+          return false;
+        if (slot_of(&t, t.counter)->from != t.counter ||
+            slot_of(&t, t.counter)->n != 1)
+          return false;
+        bool saw_state = false;
+        for (unsigned k = 0; k < t.nslots; k++) {
+          const uint32_t slot = t.slot[k];
+          if (slot == state_slot) {
+            if (t.in[k].from != ALONE || t.in[k].n > 1)
+              return false;
+            if (!prev)
+              e->next_state[byte] = (unsigned char)t.in[k].n;
+            else if (e->next_state[byte] != (unsigned char)t.in[k].n)
+              return false;
+            saw_state = true;
+            continue;
+          }
+          if (slot == t.counter || !counted(w, head, slot) ||
+              (t.in[k].from == slot && !t.in[k].n))
+            continue;
+          if (t.in[k].from != slot)
+            return false;
+          unsigned at = 0;
+          while (at < e->nsums && e->sum[at] < slot)
+            at++;
+          if (at < e->nsums && e->sum[at] == slot) {
+            if (round) {
+              if (!prev)
+                e->grows[at][byte] = (unsigned char)t.in[k].n;
+              else
+                e->grows1[at][byte] = (unsigned char)t.in[k].n;
+            }
+            continue;
+          }
+          if (e->nsums == SUMS - 1)
+            return false;
+          for (unsigned m = e->nsums++; m > at; m--)
+            e->sum[m] = e->sum[m - 1];
+          e->sum[at] = slot;
+        }
+        if (!saw_state)
+          return false;
+      }
+    }
+  }
+  for (unsigned k = 0; k < t.ngrown; k++) {
+    unsigned at = 0;
+    while (at < e->nsums && e->sum[at] != t.grown[k])
+      at++;
+    if (t.grown[k] != t.counter && at == e->nsums)
+      return false;
+  }
+  bool zero = false, one = false;
+  for (unsigned c = 0; c < CASES; c++) {
+    zero |= !e->next_state[c];
+    one |= e->next_state[c];
+  }
+  if (!zero || !one)
+    return false;
+  e->bytes = t.bytes;
+  e->counter = t.counter;
+  return true;
+}
 /* What a register of vectors has in each lane, if the byte there was one of the
    256 when the code read it. Of TOTAL, for each half what its eight lanes have
-   together. */
+   together. CARRY is the state before the round, NEXT_CARRY the one after it. */
 typedef struct {
-  enum { UNKNOWN, LANE, TOTAL, SUM } is;
-  bool lasts; /* made before the first turn, and the same in all */
-  unsigned char lane[CASES];
+  enum { UNKNOWN, LANE, STATE_LANE, CARRY, NEXT_CARRY, SHIFTED, TOTAL, SUM } is;
+  bool lasts;   /* made before the first turn, and the same in all */
+  bool is_next; /* equals the expected next_state mask for all 256 bytes */
+  unsigned char lane[CASES], lane1[CASES];
 } Vector;
 typedef struct {
   const unsigned char *code;
@@ -576,6 +669,236 @@ static const char *differs(Reader *r, const Deed *e, unsigned base,
              ? NULL
              : "a wide loop is not left where it ends";
 }
+static bool matches_next(const unsigned char lane[CASES], const Deed *e,
+                         bool invert) {
+  for (unsigned c = 0; c < CASES; c++)
+    if (lane[c] != (invert ? (e->next_state[c] ? 0 : 0xff)
+                           : (e->next_state[c] ? 0xff : 0)))
+      return false;
+  return true;
+}
+static bool shift_vector(Reader *r, unsigned *dir, unsigned *x,
+                         unsigned *count) {
+  uint32_t at = r->at;
+  unsigned rex = 0;
+  if (r->end - at < 6 || r->code[at++] != 0x66)
+    return false;
+  if ((r->code[at] & 0xf0) == 0x40)
+    rex = r->code[at++];
+  if ((rex & 0xfe) && (rex & 0xfe) != 0x40)
+    return false;
+  if (r->end - at < 4 || r->code[at] != 0x0f || r->code[at + 1] != 0x73)
+    return false;
+  const unsigned modrm = r->code[at + 2], reg = modrm >> 3 & 7;
+  if (modrm < 0xc0 || (reg != 3 && reg != 7))
+    return false;
+  *dir = reg;
+  *x = (modrm & 7) + (rex & 1 ? 8 : 0);
+  *count = r->code[at + 3];
+  r->at = at + 4;
+  return true;
+}
+static bool byte_op(unsigned op, unsigned x, unsigned y, unsigned *v) {
+  switch (op) {
+  case 0x74:
+    *v = x == y ? 0xff : 0;
+    return true;
+  case 0xda:
+    *v = x < y ? x : y;
+    return true;
+  case 0xde:
+    *v = x > y ? x : y;
+    return true;
+  case 0xdb:
+    *v = x & y;
+    return true;
+  case 0xdf:
+    *v = ~x & y;
+    return true;
+  case 0xeb:
+    *v = x | y;
+    return true;
+  case 0xf8:
+    *v = x - y;
+    return true;
+  case 0xfc:
+    *v = x + y;
+    return true;
+  default:
+    return false;
+  }
+}
+static bool compute_state(Reader *r, const Deed *e, bool invert) {
+  const uint32_t start = r->at;
+  unsigned dir, x, count;
+  if (shift_vector(r, &dir, &x, &count)) {
+    Vector *v = &r->x[x];
+    if (v->lasts || v->is != LANE || !v->is_next)
+      return false;
+    if (dir == 7 && count == 1) {
+      v->is = SHIFTED;
+      v->is_next = false;
+      return true;
+    }
+    if (dir == 3 && count == 15) {
+      v->is = NEXT_CARRY;
+      v->is_next = false;
+      return true;
+    }
+    return false;
+  }
+  r->at = start;
+  unsigned op, a, b;
+  if (!two_vectors(r, &op, &a, &b))
+    return false;
+  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (to->lasts)
+    return false;
+  if (op == 0x6f) {
+    if (from->is != LANE && from->is != STATE_LANE)
+      return false;
+    memcpy(to->lane, from->lane, CASES);
+    memcpy(to->lane1, from->lane1, CASES);
+    to->is = from->is;
+    to->is_next = from->is_next;
+    return true;
+  }
+  if (op == 0xd4) {
+    if (to->is != SUM || from->is != TOTAL)
+      return false;
+    memcpy(to->lane, from->lane, CASES);
+    memcpy(to->lane1, from->lane1, CASES);
+    to->is = UNKNOWN;
+    return true;
+  }
+  if (op == 0xeb && to->is == SHIFTED && from->is == CARRY) {
+    to->is = STATE_LANE;
+    to->is_next = false;
+    memset(to->lane, 0, CASES);
+    memset(to->lane1, 0xff, CASES);
+    return true;
+  }
+  const bool to_ok = to->is == LANE || to->is == STATE_LANE,
+             from_ok = from->is == LANE || from->is == STATE_LANE;
+  if (!to_ok || !from_ok)
+    return false;
+  if (op == 0xf6) {
+    if (!empty(from))
+      return false;
+    if (to->is == LANE)
+      memcpy(to->lane1, to->lane, CASES);
+    to->is = TOTAL;
+    to->is_next = false;
+    return true;
+  }
+  const bool mixed = to->is == STATE_LANE || from->is == STATE_LANE;
+  for (unsigned c = 0; c < CASES; c++) {
+    unsigned v0 = 0, v1 = 0;
+    if (!byte_op(op, to->lane[c], from->lane[c], &v0))
+      return false;
+    if (mixed) {
+      const unsigned t1 = to->is == STATE_LANE ? to->lane1[c] : to->lane[c];
+      const unsigned f1 = from->is == STATE_LANE ? from->lane1[c] : from->lane[c];
+      byte_op(op, t1, f1, &v1);
+      to->lane1[c] = (unsigned char)v1;
+    }
+    to->lane[c] = (unsigned char)v0;
+  }
+  to->is = mixed ? STATE_LANE : LANE;
+  to->is_next = !mixed && matches_next(to->lane, e, invert);
+  return true;
+}
+static const char *differs_state(Reader *r, const Deed *e, unsigned base,
+                                 unsigned length, unsigned counter,
+                                 unsigned state_reg, const unsigned sum[SUMS]) {
+  static const unsigned char large[] = {0x48, 0xc1, 0xe8, 55};
+  static const unsigned char xor1[] = {0x83, 0xf0, 1};
+  static const unsigned char init_carry[] = {0xf7, 0xd8, 0x0f, 0xb6, 0xc0,
+                                             0x66, 0x44, 0x0f, 0x6e, 0xe0};
+  static const unsigned char read_carry[] = {0x66, 0x44, 0x0f, 0x7e, 0xe0,
+                                             0x83, 0xe0, 1};
+  int64_t skip[2], back;
+  bool ok = with_rax(r, 0x89, length, true) && with_rax(r, 0x09, counter, true);
+  for (unsigned k = 0; k < e->nsums; k++)
+    ok = ok && with_rax(r, 0x09, sum[k], true);
+  if (!ok || !same(r, large, sizeof large) || !leap(r, 5, &skip[0]) ||
+      !ahead(r, counter, length) || !leap(r, 7, &skip[1]))
+    return "a wide loop begins without its checks";
+  if (!constants(r))
+    return "a constant of a wide loop is not one";
+  for (unsigned k = 0; k < e->nsums; k++) {
+    Vector *v = &r->x[LANES - 1 - k];
+    if (!empty(v))
+      return "a sum of a wide loop does not begin with 0";
+    v->is = SUM;
+    v->lasts = false;
+  }
+  if (!with_rax(r, 0x89, state_reg, true))
+    return "a stateful wide loop does not load its state";
+  const bool invert = same(r, xor1, sizeof xor1);
+  if (!same(r, init_carry, sizeof init_carry))
+    return "a stateful wide loop does not set its carry";
+  if (r->x[12].is != UNKNOWN)
+    return "a stateful wide loop overwrites a constant with its carry";
+  r->x[12] = (Vector){.is = CARRY};
+  const uint32_t again = r->at;
+  const unsigned read = sixteen(r, 0x6f, base, counter);
+  if (read == LANES || r->x[read].is != UNKNOWN)
+    return "a wide loop does not read its bytes";
+  r->x[read].is = LANE;
+  for (unsigned c = 0; c < CASES; c++)
+    r->x[read].lane[c] = (unsigned char)c;
+  r->x[read].is_next = matches_next(r->x[read].lane, e, invert);
+  const unsigned char step[] = {(unsigned char)(0x48 + counter / 8), 0x83,
+                                (unsigned char)(0xc0 + counter % 8), LANES};
+  unsigned char now[CASES];
+  bool wrote = false;
+  memcpy(now, r->x[read].lane, CASES);
+  while (!same(r, step, sizeof step)) {
+    const unsigned x = sixteen(r, 0x7f, base, counter);
+    if (x == LANES) {
+      if (!compute_state(r, e, invert))
+        return "a wide loop has an operation that it may not have";
+    } else if (wrote || r->x[x].is != LANE)
+      return "a wide loop writes what is not known";
+    else {
+      memcpy(now, r->x[x].lane, CASES);
+      wrote = true;
+    }
+  }
+  if (r->x[12].is != NEXT_CARRY)
+    return "a stateful wide loop does not update its carry";
+  if (memcmp(now, e->becomes, CASES))
+    return "a wide loop writes other bytes";
+  for (unsigned k = 0; k < e->nsums; k++) {
+    const Vector *v = &r->x[LANES - 1 - k];
+    const unsigned char *want0 = invert ? e->grows1[k] : e->grows[k];
+    const unsigned char *want1 = invert ? e->grows[k] : e->grows1[k];
+    if (v->is != UNKNOWN || memcmp(v->lane, want0, CASES) ||
+        memcmp(v->lane1, want1, CASES))
+      return "a wide loop adds something else";
+  }
+  if (!ahead(r, counter, length) || !leap(r, 6, &back) || back != again)
+    return "a wide loop does not go on as it must";
+  for (unsigned k = 0; k < e->nsums; k++) {
+    const unsigned char low = (unsigned char)(LANES - 1 - k - 8),
+                        halves[] = {0x66, 0x41, 0x0f, 0x6f,
+                                    (unsigned char)(0xc0 + low), 0x66, 0x0f,
+                                    0x73, 0xd8, 8, 0x66, 0x41, 0x0f, 0xd4,
+                                    (unsigned char)(0xc0 + low), 0x66, 0x48,
+                                    0x0f, 0x7e, 0xc0};
+    if (!same(r, halves, sizeof halves) || !with_rax(r, 0x01, sum[k], false))
+      return "a wide loop leaves another sum";
+  }
+  if (!same(r, read_carry, sizeof read_carry) ||
+      (invert && !same(r, xor1, sizeof xor1)) ||
+      !with_rax(r, 0x89, state_reg, false))
+    return "a stateful wide loop does not store its state";
+  return skip[0] == r->at && skip[1] == r->at
+             ? NULL
+             : "a wide loop is not left where it ends";
+}
 bool wide_loop_at(const Witness *w, uint32_t at) {
   for (uint32_t k = 0; k < w->c->nwidened; k++)
     if (w->c->widened[k].at == at)
@@ -604,14 +927,26 @@ bool wide_loop(Witness *w, uint32_t block) {
       if (c->facts[n].block == head && c->facts[n].kind == FACT_DONE)
         return refuse(w, "a wide loop keeps a division");
     Deed e;
-    if (!deed_of(w, b->to, &e))
+    bool found = deed_of(w, b->to, &e);
+    if (!found) {
+      for (uint32_t s = w->f->slot; s < w->f->slot_end && !found; s++) {
+        if (w->p->slots[s] == BOOL && counted(w, b->to, s))
+          found = deed_of_state(w, b->to, s, &e);
+      }
+    }
+    if (!found)
       return refuse(w, "a turn of a wide loop asks for more than a byte");
     const unsigned counter = register_of(w, b->to, e.counter);
-    unsigned sum[SUMS] = {0};
+    unsigned sum[SUMS] = {0}, state_reg = GENERAL;
     bool placed = counter != GENERAL;
     for (unsigned n = 0; n < e.nsums; n++) {
       sum[n] = register_of(w, b->to, e.sum[n]);
       placed = placed && sum[n] != GENERAL;
+    }
+    if (e.has_state) {
+      state_reg = register_of(w, b->to, e.state);
+      placed = placed && state_reg != GENERAL && state_reg != counter &&
+               state_reg != l->base && state_reg != l->length;
     }
     const Term address = known_part(w, e.bytes, 0),
                length = known_part(w, e.bytes, 1);
@@ -620,7 +955,10 @@ bool wide_loop(Witness *w, uint32_t block) {
         w->reg[l->base] != address || w->reg[l->length] != length)
       return refuse(w, "a wide loop does not have what it needs");
     Reader r = {.code = w->c->code, .at = w->at, .end = w->end};
-    const char *why = differs(&r, &e, l->base, l->length, counter, sum);
+    const char *why =
+        e.has_state ? differs_state(&r, &e, l->base, l->length, counter,
+                                    state_reg, sum)
+                    : differs(&r, &e, l->base, l->length, counter, sum);
     if (why)
       return refuse(w, why);
     w->at = r.at;

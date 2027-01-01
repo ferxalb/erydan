@@ -13,7 +13,7 @@
    in each turn. */
 #include "backend/native/x64/build.h"
 #include <string.h>
-enum { EVERY = 256, TURN = 96, PIECES = 4, STEPS = 32, NAMED = 16 };
+enum { EVERY = 256, TURN = 96, PIECES = 8, STEPS = 32, NAMED = 16 };
 /* What a register of a turn is: a number, a slot as the turn found it and `n`
    more, or the length of the storage. */
 typedef struct {
@@ -28,6 +28,8 @@ typedef struct {
   unsigned first, end; /* the instructions of the loop */
   unsigned storage;    /* the register of the slice, or NOWHERE */
   uint32_t counter;    /* a slot, or NOWHERE */
+  uint32_t state_slot; /* a live bool slot, or NOWHERE */
+  unsigned state_in;   /* 0 or 1 when evaluating with state_slot */
   Known made[TURN], slot[NAMED];
   uint32_t name[NAMED], named; /* the slots of the loop, as `slot` has them */
   bool raised[NAMED]; /* of which a turn has a sum with more than 0 */
@@ -129,7 +131,9 @@ static Known *slot_at(Trial *t, const Inst *i) {
     return NULL;
   if (k == t->named) {
     t->name[t->named++] = name;
-    t->slot[k] = (Known){.kind = OF_SLOT, .of = name};
+    t->slot[k] = name == t->state_slot
+                     ? (Known){.kind = NUMERAL, .n = t->state_in}
+                     : (Known){.kind = OF_SLOT, .of = name};
   }
   return &t->slot[k];
 }
@@ -209,7 +213,9 @@ static bool try_step(Trial *t, unsigned at) {
 static bool try_turn(Trial *t, unsigned byte) {
   const Work *w = t->w;
   for (uint32_t k = 0; k < t->named; k++)
-    t->slot[k] = (Known){.kind = OF_SLOT, .of = t->name[k]};
+    t->slot[k] = t->name[k] == t->state_slot
+                     ? (Known){.kind = NUMERAL, .n = t->state_in}
+                     : (Known){.kind = OF_SLOT, .of = t->name[k]};
   t->byte = byte;
   uint32_t b = t->head;
   for (unsigned n = 0; n < STEPS; n++) {
@@ -236,18 +242,40 @@ static bool try_turn(Trial *t, unsigned byte) {
   }
   return false;
 }
-/* What the loop does with each byte. */
+/* What the loop does with each byte (and optional 1-bit state). */
 typedef struct {
   unsigned char byte[EVERY];
   unsigned char more[WIDE_SUMS][EVERY];
-  uint32_t sum[WIDE_SUMS]; /* slots */
+  unsigned char more1[WIDE_SUMS][EVERY]; /* when has_state and prev == 1 */
+  unsigned char next_state[EVERY];       /* 0 or 1, pure function of byte */
+  uint32_t sum[WIDE_SUMS];               /* slots */
+  uint32_t state;                        /* bool slot if has_state */
   unsigned nsums;
+  bool has_state;
 } Turns;
 /* Whether a slot has something that the next turn could read. */
 static bool wanted(const Work *w, uint32_t head, uint32_t slot) {
   const uint32_t d = w->dense[w->slot_base[slot]];
   return d != NOWHERE &&
          w->live[(size_t)head * w->words + d / 64] >> (d % 64) & 1;
+}
+static void sort_sums(Turns *of) {
+  /* The witness counts them from the first slot on. */
+  for (unsigned a = 1; a < of->nsums; a++)
+    for (unsigned b = a; b && of->sum[b] < of->sum[b - 1]; b--) {
+      unsigned char tmp[EVERY];
+      const uint32_t s = of->sum[b];
+      of->sum[b] = of->sum[b - 1];
+      of->sum[b - 1] = s;
+      memcpy(tmp, of->more[b], EVERY);
+      memcpy(of->more[b], of->more[b - 1], EVERY);
+      memcpy(of->more[b - 1], tmp, EVERY);
+      if (of->has_state) {
+        memcpy(tmp, of->more1[b], EVERY);
+        memcpy(of->more1[b], of->more1[b - 1], EVERY);
+        memcpy(of->more1[b - 1], tmp, EVERY);
+      }
+    }
 }
 static bool all_turns(Trial *t, Turns *of) {
   const Work *w = t->w;
@@ -286,54 +314,136 @@ static bool all_turns(Trial *t, Turns *of) {
     if (t->raised[s] && t->name[s] != t->counter && at == of->nsums)
       return false;
   }
-  /* The witness counts them from the first slot on. */
-  for (unsigned a = 1; a < of->nsums; a++)
-    for (unsigned b = a; b && of->sum[b] < of->sum[b - 1]; b--) {
-      unsigned char more[EVERY];
-      const uint32_t s = of->sum[b];
-      of->sum[b] = of->sum[b - 1];
-      of->sum[b - 1] = s;
-      memcpy(more, of->more[b], EVERY);
-      memcpy(of->more[b], of->more[b - 1], EVERY);
-      memcpy(of->more[b - 1], more, EVERY);
+  sort_sums(of);
+  return true;
+}
+/* Evaluate a loop that carries one live bool slot whose next value depends
+   only on the current byte (such as words.ery). */
+static bool all_turns_state(Trial *t, uint32_t state_slot, Turns *of) {
+  const Work *w = t->w;
+  *of = (Turns){.state = state_slot, .has_state = true};
+  t->state_slot = state_slot;
+  for (unsigned prev = 0; prev < 2; prev++) {
+    t->state_in = prev;
+    for (unsigned byte = 0; byte < EVERY; byte++) {
+      if (!try_turn(t, byte) || t->counter == NOWHERE)
+        return false;
+      if (!prev)
+        of->byte[byte] = (unsigned char)t->byte;
+      else if (of->byte[byte] != (unsigned char)t->byte)
+        return false;
+      bool saw_state = false;
+      for (uint32_t s = 0; s < t->named; s++) {
+        const Known *k = &t->slot[s];
+        const uint32_t name = t->name[s];
+        if (name == state_slot) {
+          if (k->kind != NUMERAL || k->n > 1)
+            return false;
+          if (!prev)
+            of->next_state[byte] = (unsigned char)k->n;
+          else if (of->next_state[byte] != (unsigned char)k->n)
+            return false;
+          saw_state = true;
+          continue;
+        }
+        const bool same = k->kind == OF_SLOT && k->of == name;
+        if (name == t->counter) {
+          if (!same || k->n != 1)
+            return false;
+          continue;
+        }
+        if ((same && !k->n) || !wanted(w, t->head, name))
+          continue;
+        unsigned at = 0;
+        while (at < of->nsums && of->sum[at] != name)
+          at++;
+        if (!same || at == WIDE_SUMS - 1)
+          return false;
+        if (at == of->nsums)
+          of->sum[of->nsums++] = name;
+        if (!prev)
+          of->more[at][byte] = (unsigned char)k->n;
+        else
+          of->more1[at][byte] = (unsigned char)k->n;
+      }
+      if (!saw_state)
+        return false;
     }
+  }
+  for (uint32_t s = 0; s < t->named; s++) {
+    unsigned at = 0;
+    while (at < of->nsums && of->sum[at] != t->name[s])
+      at++;
+    if (t->raised[s] && t->name[s] != t->counter && at == of->nsums)
+      return false;
+  }
+  bool zero = false, one = false;
+  for (unsigned c = 0; c < EVERY; c++) {
+    zero |= !of->next_state[c];
+    one |= of->next_state[c];
+  }
+  if (!zero || !one)
+    return false;
+  sort_sums(of);
   return true;
 }
 /* A table as the byte or nothing, and something else in a few ranges of bytes:
-   so much more, modulo 256, or that number whatever the byte is. */
+   a constant, the byte plus `is` modulo 256, or `is` minus the byte. */
+enum { PIECE_CONST, PIECE_ADD, PIECE_SUB };
 typedef struct {
   bool itself;
   unsigned n;
   struct {
-    unsigned char low, high, is;
-    bool more; /* `is` is what it is more than elsewhere */
+    unsigned char low, high, is, kind;
   } piece[PIECES];
 } Ranges;
-/* The first byte from `c` on that has another number than c, or that is
-   another distance away from its own. */
-static unsigned run_of(const unsigned char *table, unsigned c, bool apart) {
+/* The first byte from `c` on that leaves a run of slope 0 (constant), 1 (c + k)
+   or 2 (k - c). */
+static unsigned run_of(const unsigned char *table, unsigned c, unsigned slope) {
   unsigned to = c;
-  while (++to < EVERY && (unsigned char)(table[to] - table[c]) ==
-                             (apart ? (unsigned char)(to - c) : 0))
-    ;
+  while (++to < EVERY) {
+    const unsigned char d = (unsigned char)(table[to] - table[c]);
+    const unsigned char want = slope == 0   ? 0
+                               : slope == 1 ? (unsigned char)(to - c)
+                                            : (unsigned char)(c - to);
+    if (d != want)
+      break;
+  }
   return to;
 }
 static bool ranges_from(const unsigned char *table, bool itself, Ranges *r) {
   *r = (Ranges){.itself = itself};
   for (unsigned c = 0; c < EVERY;) {
-    const unsigned apart = run_of(table, c, true),
-                   equal = run_of(table, c, false);
-    const bool more = !itself || apart >= equal;
-    const unsigned to = itself && more ? apart : equal;
+    const unsigned equal = run_of(table, c, 0), up = run_of(table, c, 1),
+                   down = run_of(table, c, 2);
+    unsigned kind = PIECE_CONST, to = equal;
+    if ((up - c >= (itself ? 2u : 3u) && up > to) ||
+        (itself && table[c] == c && up >= to)) {
+      kind = PIECE_ADD;
+      to = up;
+    }
+    if (down - c >= 3 && down > to) {
+      kind = PIECE_SUB;
+      to = down;
+    }
     const unsigned char is =
-        (unsigned char)(table[c] - (itself && more ? c : 0));
-    if (is || !more) {
+        kind == PIECE_CONST ? table[c]
+        : kind == PIECE_ADD ? (unsigned char)(table[c] - c)
+                            : (unsigned char)(table[c] + c);
+    const bool identity =
+        itself ? (kind == PIECE_ADD && !is) : (kind == PIECE_CONST && !is);
+    if (!identity) {
       if (r->n == PIECES)
         return false;
-      r->piece[r->n].low = (unsigned char)c;
+      unsigned low = c;
+      if (!itself && kind == PIECE_ADD && low > 0 && !table[low - 1] &&
+          (unsigned char)(low - 1) == (unsigned char)(0 - is) &&
+          (!r->n || r->piece[r->n - 1].high < low - 1))
+        low--;
+      r->piece[r->n].low = (unsigned char)low;
       r->piece[r->n].high = (unsigned char)(to - 1);
       r->piece[r->n].is = is;
-      r->piece[r->n++].more = more;
+      r->piece[r->n++].kind = (unsigned char)kind;
     }
     c = to;
   }
@@ -350,8 +460,8 @@ static bool ranges_of(const unsigned char *table, Ranges *r) {
 }
 /* The registers of vectors: the bytes as they were read, two to work in, the
    result, constants, and the sums from the last one down. */
-enum { X_BYTES, X_MASK, X_OTHER, X_RESULT, X_CONSTANT, X_SUM = 15 };
-enum { CONSTANTS = X_SUM + 1 - WIDE_SUMS - X_CONSTANT };
+enum { X_BYTES, X_MASK, X_OTHER, X_RESULT, X_CONSTANT, X_NEXT = 11, X_CARRY = 12, X_SUM = 15 };
+enum { CONSTANTS = X_SUM + 1 - X_CONSTANT };
 enum { /* the last byte of an operation on two of them, behind 66 0f */
        V_MOVE = 0x6f,
        V_EQUAL = 0x74,
@@ -360,6 +470,7 @@ enum { /* the last byte of an operation on two of them, behind 66 0f */
        V_AND = 0xdb,
        V_MOST = 0xde,
        V_WITHOUT = 0xdf, /* what the second has and the first not */
+       V_OR = 0xeb,
        V_XOR = 0xef,
        V_TOTAL = 0xf6, /* each half: the sum of the 8 differences */
        V_SUB = 0xf8,
@@ -369,7 +480,7 @@ typedef struct {
   unsigned char *at;
   unsigned n, room;
   unsigned char constant[CONSTANTS];
-  unsigned nconstants;
+  unsigned nconstants, limit;
   bool full;
 } Writer;
 static void byte(Writer *o, unsigned v) {
@@ -426,12 +537,20 @@ static void next_end(Writer *o, unsigned index, unsigned length) {
   byte(o, 16);
   general(o, 0x39, RAX, length);
 }
+static bool has_constant(const Writer *o, unsigned v, unsigned *reg) {
+  for (unsigned k = 0; k < o->nconstants; k++)
+    if (o->constant[k] == v) {
+      *reg = X_CONSTANT + k;
+      return true;
+    }
+  return false;
+}
 /* The register that has a constant in each byte. */
 static unsigned constant(Writer *o, unsigned v) {
-  for (unsigned k = 0; k < o->nconstants; k++)
-    if (o->constant[k] == v)
-      return X_CONSTANT + k;
-  if (o->nconstants == CONSTANTS) {
+  unsigned reg;
+  if (has_constant(o, v, &reg))
+    return reg;
+  if (o->nconstants == o->limit) {
     o->full = true;
     return X_CONSTANT;
   }
@@ -453,28 +572,61 @@ static void within(Writer *o, unsigned low, unsigned high) {
     vector(o, V_EQUAL, X_MASK, X_OTHER);
   }
 }
+/* Put (c + is) mod 256 into X_OTHER, reusing -is as psubb when loaded. */
+static void byte_plus(Writer *o, unsigned is) {
+  unsigned reg;
+  vector(o, V_MOVE, X_OTHER, X_BYTES);
+  if (!is)
+    return;
+  if (has_constant(o, (unsigned char)(0 - is), &reg))
+    vector(o, V_SUB, X_OTHER, reg);
+  else
+    vector(o, V_ADD, X_OTHER, constant(o, is));
+}
 /* A table for the sixteen bytes at once, in X_RESULT. */
 static void apply(Writer *o, const Ranges *r) {
   if (r->itself || !r->n)
     vector(o, V_MOVE, X_RESULT, r->itself ? X_BYTES : constant(o, 0));
   for (unsigned k = 0; k < r->n; k++) {
     const unsigned low = r->piece[k].low, high = r->piece[k].high,
-                   is = r->piece[k].is;
+                   is = r->piece[k].is, kind = r->piece[k].kind;
     const bool first = !k && !r->itself;
     if (!low && high == EVERY - 1) {
-      vector(o, first ? V_MOVE : V_ADD, X_RESULT, constant(o, is));
+      if (kind == PIECE_CONST)
+        vector(o, first ? V_MOVE : V_ADD, X_RESULT, constant(o, is));
+      else if (kind == PIECE_ADD) {
+        byte_plus(o, is);
+        vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_OTHER);
+      } else {
+        vector(o, V_MOVE, X_OTHER, constant(o, is));
+        vector(o, V_SUB, X_OTHER, X_BYTES);
+        vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_OTHER);
+      }
       continue;
     }
     within(o, low, high);
-    if (!r->piece[k].more) { /* nothing is left there of the byte */
+    if (r->itself) { /* clear what was there in this range */
       vector(o, V_MOVE, X_OTHER, X_MASK);
       vector(o, V_WITHOUT, X_OTHER, X_RESULT);
       vector(o, V_MOVE, X_RESULT, X_OTHER);
     }
-    if (is && is != EVERY - 1)
-      vector(o, V_AND, X_MASK, constant(o, is));
-    if (is)
-      vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_MASK);
+    if (kind == PIECE_CONST) {
+      if (is && is != EVERY - 1)
+        vector(o, V_AND, X_MASK, constant(o, is));
+      if (is)
+        vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_MASK);
+      else if (first)
+        vector(o, V_MOVE, X_RESULT, constant(o, 0));
+    } else if (kind == PIECE_ADD) {
+      byte_plus(o, is);
+      vector(o, V_AND, X_OTHER, X_MASK);
+      vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_OTHER);
+    } else {
+      vector(o, V_MOVE, X_OTHER, constant(o, is));
+      vector(o, V_SUB, X_OTHER, X_BYTES);
+      vector(o, V_AND, X_OTHER, X_MASK);
+      vector(o, first ? V_MOVE : V_ADD, X_RESULT, X_OTHER);
+    }
   }
 }
 static bool in_place(const Work *w, uint32_t v, unsigned *reg) {
@@ -483,8 +635,44 @@ static bool in_place(const Work *w, uint32_t v, unsigned *reg) {
   return place >= PLACE_REG && place < PLACE_FRAME;
 }
 static void distance(Writer *o, unsigned at, unsigned to) {
-  Writer there = {o->at, at - 4, o->room, {0}, 0, false};
+  Writer there = {o->at, at - 4, o->room, {0}, 0, o->limit, false};
   four(&there, to - at);
+}
+static void wide_prologue(Writer *o, const Writer *body, const Turns *of,
+                          unsigned length, unsigned index,
+                          const unsigned sum[WIDE_SUMS], unsigned *large,
+                          unsigned *few) {
+  general(o, 0x89, RAX, length);
+  general(o, 0x09, RAX, index);
+  for (unsigned k = 0; k < of->nsums; k++)
+    general(o, 0x09, RAX, sum[k]);
+  byte(o, 0x48); /* shr rax, 55 */
+  byte(o, 0xc1);
+  byte(o, 0xe8);
+  byte(o, 55);
+  byte(o, 0x0f); /* jne to the end */
+  byte(o, 0x85);
+  four(o, 0);
+  *large = o->n;
+  next_end(o, index, length);
+  byte(o, 0x0f); /* ja to the end */
+  byte(o, 0x87);
+  four(o, 0);
+  *few = o->n;
+  for (unsigned k = 0; k < body->nconstants; k++) {
+    const unsigned x = X_CONSTANT + k;
+    if (!body->constant[k]) {
+      vector(o, V_XOR, x, x);
+      continue;
+    }
+    byte(o, 0xb8); /* mov eax, movd and pshufd */
+    four(o, body->constant[k] * UINT32_C(0x01010101));
+    pair(o, 0x66, 0, true, 0x6e, x, RAX);
+    pair(o, 0x66, 0, true, 0x70, x, x);
+    byte(o, 0);
+  }
+  for (unsigned k = 0; k < of->nsums; k++)
+    vector(o, V_XOR, X_SUM - k, X_SUM - k);
 }
 /* The code, for tables that it can have. */
 static bool write_wide(const Work *w, const Trial *t, const Turns *of,
@@ -504,8 +692,9 @@ static bool write_wide(const Work *w, const Trial *t, const Turns *of,
         !in_place(w, w->slot_base[of->sum[k]], &sum[k]))
       return false;
   /* The turn first, since it says which constants there are. */
+  const unsigned limit = CONSTANTS - of->nsums;
   unsigned char turn[WIDE_BYTES];
-  Writer body = {turn, 0, WIDE_BYTES, {0}, 0, false};
+  Writer body = {turn, 0, WIDE_BYTES, {0}, 0, limit, false};
   const unsigned zero = of->nsums ? constant(&body, 0) : 0;
   sixteen(&body, 0x6f, X_BYTES, base, index);
   for (unsigned k = 0; k < of->nsums; k++) {
@@ -517,38 +706,9 @@ static bool write_wide(const Work *w, const Trial *t, const Turns *of,
     apply(&body, &put);
     sixteen(&body, 0x7f, X_RESULT, base, index);
   }
-  Writer o = {out->bytes, 0, WIDE_BYTES, {0}, 0, false};
-  general(&o, 0x89, RAX, length);
-  general(&o, 0x09, RAX, index);
-  for (unsigned k = 0; k < of->nsums; k++)
-    general(&o, 0x09, RAX, sum[k]);
-  byte(&o, 0x48); /* shr rax, 55 */
-  byte(&o, 0xc1);
-  byte(&o, 0xe8);
-  byte(&o, 55);
-  byte(&o, 0x0f); /* jne to the end */
-  byte(&o, 0x85);
-  four(&o, 0);
-  const unsigned large = o.n;
-  next_end(&o, index, length);
-  byte(&o, 0x0f); /* ja to the end */
-  byte(&o, 0x87);
-  four(&o, 0);
-  const unsigned few = o.n;
-  for (unsigned k = 0; k < body.nconstants; k++) {
-    const unsigned x = X_CONSTANT + k;
-    if (!body.constant[k]) {
-      vector(&o, V_XOR, x, x);
-      continue;
-    }
-    byte(&o, 0xb8); /* mov eax, movd and pshufd */
-    four(&o, body.constant[k] * UINT32_C(0x01010101));
-    pair(&o, 0x66, 0, true, 0x6e, x, RAX);
-    pair(&o, 0x66, 0, true, 0x70, x, x);
-    byte(&o, 0);
-  }
-  for (unsigned k = 0; k < of->nsums; k++)
-    vector(&o, V_XOR, X_SUM - k, X_SUM - k);
+  Writer o = {out->bytes, 0, WIDE_BYTES, {0}, 0, limit, false};
+  unsigned large, few;
+  wide_prologue(&o, &body, of, length, index, sum, &large, &few);
   const unsigned again = o.n;
   for (unsigned k = 0; k < body.n; k++)
     byte(&o, turn[k]);
@@ -577,6 +737,180 @@ static bool write_wide(const Work *w, const Trial *t, const Turns *of,
   say->length = length;
   return true;
 }
+static void shift_bytes(Writer *o, bool left, unsigned x, unsigned n) {
+  pair(o, 0x66, 0, true, 0x73, left ? 7 : 3, x);
+  byte(o, n);
+}
+static bool table_eq(const unsigned char *a, const unsigned char *b) {
+  return !memcmp(a, b, EVERY);
+}
+static bool table_zero(const unsigned char *a) {
+  for (unsigned c = 0; c < EVERY; c++)
+    if (a[c])
+      return false;
+  return true;
+}
+/* Code for a wide loop that also carries one bool state slot (`X_NEXT` = xmm11,
+   `X_CARRY` = xmm12, up to 3 sums in xmm13..xmm15, up to 7 constants). */
+static bool write_wide_state(const Work *w, const Trial *t, const Turns *of,
+                             WideCode *out, Widened *say) {
+  Ranges put, next_r, more[WIDE_SUMS];
+  unsigned base, length, index, state_reg, sum[WIDE_SUMS];
+  bool changes = false;
+  for (unsigned c = 0; c < EVERY; c++)
+    changes |= of->byte[c] != c;
+  if ((changes && !ranges_of(of->byte, &put)) ||
+      !in_place(w, value_of(w, t->storage), &base) ||
+      !in_place(w, value_of(w, t->storage) + 1, &length) ||
+      !in_place(w, w->slot_base[t->counter], &index) ||
+      !in_place(w, w->slot_base[of->state], &state_reg))
+    return false;
+  unsigned char pos_mask[EVERY], neg_mask[EVERY];
+  for (unsigned c = 0; c < EVERY; c++) {
+    pos_mask[c] = of->next_state[c] ? 0xff : 0;
+    neg_mask[c] = of->next_state[c] ? 0 : 0xff;
+  }
+  Ranges r_pos, r_neg;
+  const bool ok_pos = ranges_of(pos_mask, &r_pos),
+             ok_neg = ranges_of(neg_mask, &r_neg);
+  if (!ok_pos && !ok_neg)
+    return false;
+  const bool invert = ok_neg && (!ok_pos || r_neg.n < r_pos.n);
+  next_r = invert ? r_neg : r_pos;
+  /* Mode for each sum: 0 = equal, 1 = only prev=0, 2 = only prev=1. */
+  unsigned char mode[WIDE_SUMS], direct[WIDE_SUMS];
+  for (unsigned k = 0; k < of->nsums; k++) {
+    if (!in_place(w, w->slot_base[of->sum[k]], &sum[k]))
+      return false;
+    direct[k] = 0;
+    if (table_eq(of->more[k], of->more1[k])) {
+      mode[k] = 0;
+      if (!ranges_of(of->more[k], &more[k]))
+        return false;
+    } else if (table_zero(of->more1[k])) {
+      mode[k] = 1;
+      bool matches = true;
+      for (unsigned c = 0; matches && c < EVERY; c++)
+        matches = of->more[k][c] == of->next_state[c];
+      if (matches)
+        direct[k] = 1;
+      else if (!ranges_of(of->more[k], &more[k]))
+        return false;
+    } else if (table_zero(of->more[k])) {
+      mode[k] = 2;
+      bool matches = true;
+      for (unsigned c = 0; matches && c < EVERY; c++)
+        matches = of->more1[k][c] == of->next_state[c];
+      if (matches)
+        direct[k] = 1;
+      else if (!ranges_of(of->more1[k], &more[k]))
+        return false;
+    } else
+      return false;
+  }
+  const unsigned limit = X_NEXT - X_CONSTANT; /* xmm4..xmm10 */
+  unsigned char turn[WIDE_BYTES];
+  Writer body = {turn, 0, WIDE_BYTES, {0}, 0, limit, false};
+  const unsigned zero = of->nsums ? constant(&body, 0) : 0;
+  sixteen(&body, 0x6f, X_BYTES, base, index);
+  apply(&body, &next_r);
+  vector(&body, V_MOVE, X_NEXT, X_RESULT);
+  for (unsigned k = 0; k < of->nsums; k++) {
+    if (mode[k] == 0)
+      apply(&body, &more[k]);
+    else {
+      if (!direct[k])
+        apply(&body, &more[k]);
+      vector(&body, V_MOVE, X_MASK, X_NEXT);
+      shift_bytes(&body, true, X_MASK, 1);
+      vector(&body, V_OR, X_MASK, X_CARRY);
+      const bool want_inv_prev = (mode[k] == 1) == invert;
+      if (direct[k]) {
+        const unsigned one = constant(&body, 1);
+        if (mode[k] == 1 && invert) {
+          vector(&body, V_MOVE, X_RESULT, X_NEXT);
+          vector(&body, V_WITHOUT, X_RESULT, X_MASK);
+        } else if (mode[k] == 2 && !invert) {
+          vector(&body, V_MOVE, X_RESULT, X_NEXT);
+          vector(&body, V_AND, X_RESULT, X_MASK);
+        } else if (mode[k] == 1) {
+          vector(&body, V_MOVE, X_RESULT, X_MASK);
+          vector(&body, V_WITHOUT, X_RESULT, X_NEXT);
+        } else {
+          vector(&body, V_MOVE, X_RESULT, X_MASK);
+          vector(&body, V_OR, X_RESULT, X_NEXT);
+          vector(&body, V_EQUAL, X_RESULT, zero);
+        }
+        vector(&body, V_AND, X_RESULT, one);
+      } else if (want_inv_prev) {
+        vector(&body, V_AND, X_RESULT, X_MASK);
+      } else {
+        vector(&body, V_MOVE, X_OTHER, X_MASK);
+        vector(&body, V_WITHOUT, X_OTHER, X_RESULT);
+        vector(&body, V_MOVE, X_RESULT, X_OTHER);
+      }
+    }
+    vector(&body, V_TOTAL, X_RESULT, zero);
+    vector(&body, V_ADD_WIDE, X_SUM - k, X_RESULT);
+  }
+  vector(&body, V_MOVE, X_CARRY, X_NEXT);
+  shift_bytes(&body, false, X_CARRY, 15);
+  if (changes) {
+    apply(&body, &put);
+    sixteen(&body, 0x7f, X_RESULT, base, index);
+  }
+  Writer o = {out->bytes, 0, WIDE_BYTES, {0}, 0, limit, false};
+  unsigned large, few;
+  wide_prologue(&o, &body, of, length, index, sum, &large, &few);
+  general(&o, 0x89, RAX, state_reg);
+  if (invert) {
+    byte(&o, 0x83);
+    byte(&o, 0xf0);
+    byte(&o, 1); /* xor eax, 1 */
+  }
+  byte(&o, 0xf7);
+  byte(&o, 0xd8); /* neg eax */
+  byte(&o, 0x0f);
+  byte(&o, 0xb6);
+  byte(&o, 0xc0); /* movzx eax, al */
+  pair(&o, 0x66, 0, true, 0x6e, X_CARRY, RAX);
+  const unsigned again = o.n;
+  for (unsigned k = 0; k < body.n; k++)
+    byte(&o, turn[k]);
+  pair(&o, 0, WIDE_REX, false, 0x83, 0, index); /* add index, 16 */
+  byte(&o, 16);
+  next_end(&o, index, length);
+  byte(&o, 0x0f); /* jbe to the next turn */
+  byte(&o, 0x86);
+  four(&o, 0);
+  const unsigned done = o.n;
+  for (unsigned k = 0; k < of->nsums; k++) {
+    vector(&o, V_MOVE, X_BYTES, X_SUM - k);
+    shift_bytes(&o, false, X_BYTES, 8);
+    vector(&o, V_ADD_WIDE, X_BYTES, X_SUM - k);
+    pair(&o, 0x66, WIDE_REX, true, 0x7e, X_BYTES, RAX);
+    general(&o, 0x01, sum[k], RAX);
+  }
+  pair(&o, 0x66, 0, true, 0x7e, X_CARRY, RAX);
+  byte(&o, 0x83);
+  byte(&o, 0xe0);
+  byte(&o, 1); /* and eax, 1 */
+  if (invert) {
+    byte(&o, 0x83);
+    byte(&o, 0xf0);
+    byte(&o, 1); /* xor eax, 1 */
+  }
+  general(&o, 0x89, state_reg, RAX);
+  if (o.full || body.full)
+    return false;
+  distance(&o, large, o.n);
+  distance(&o, few, o.n);
+  distance(&o, done, again);
+  out->size = o.n;
+  say->base = base;
+  say->length = length;
+  return true;
+}
 void x64_widen(Work *w, const Loop *loop) {
   const Block *block = &w->p->blocks[w->f->block];
   Trial t = {.w = w,
@@ -585,7 +919,8 @@ void x64_widen(Work *w, const Loop *loop) {
              .first = block[loop->first].first,
              .end = block[loop->last].end,
              .storage = NOWHERE,
-             .counter = NOWHERE};
+             .counter = NOWHERE,
+             .state_slot = NOWHERE};
   Turns of = {.nsums = 0};
   if (w->nwide == WIDE_LOOPS || block[loop->before].term != JUMP ||
       t.end <= t.first || t.end - t.first > TURN)
@@ -598,8 +933,27 @@ void x64_widen(Work *w, const Loop *loop) {
       return;
   WideCode *to = &w->wide[w->nwide];
   Widened *say = &w->widened[w->nwide];
-  if (!all_turns(&t, &of) || !write_wide(w, &t, &of, to, say))
+  if (all_turns(&t, &of) && write_wide(w, &t, &of, to, say)) {
+    say->before = loop->before;
+    w->nwide++;
     return;
-  say->before = loop->before;
-  w->nwide++;
+  }
+  const uint32_t slots = w->f->slot_end - w->f->slot;
+  for (uint32_t s = 0; s < slots; s++) {
+    if (w->p->slots[w->f->slot + s] != BOOL || !wanted(w, loop->first, s))
+      continue;
+    Trial ts = {.w = w,
+                .block = block,
+                .head = loop->first,
+                .first = block[loop->first].first,
+                .end = block[loop->last].end,
+                .storage = NOWHERE,
+                .counter = NOWHERE,
+                .state_slot = s};
+    if (all_turns_state(&ts, s, &of) && write_wide_state(w, &ts, &of, to, say)) {
+      say->before = loop->before;
+      w->nwide++;
+      return;
+    }
+  }
 }

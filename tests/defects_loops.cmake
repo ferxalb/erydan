@@ -45,33 +45,82 @@ plant(${f} "const Inst *i = &t->w->p->ins[reg];
     return (Known){.kind = NUMERAL, .n = i->value};" "uint64_t v;
   if (constant_value(t->w, reg, &v))
     return (Known){.kind = NUMERAL, .n = v};")
-plant(${f} "if (!same || k->n != 1)" "if (!same)")
+plant(${f} "      if (name == t->counter) {
+        if (!same || k->n != 1)" "      if (name == t->counter) {
+        if (!same)")
 plant(${f} "return b.kind == NUMERAL && b.n < EVERY && to->n < EVERY;" "return b.kind == NUMERAL;")
-plant(${f} "!wanted(w, t->head, name))" "(!wanted(w, t->head, name) && false))")
-plant(${f} "if (t->raised[s] && t->name[s] != t->counter && at == of->nsums)" "if (t->raised[s] && t->name[s] != t->counter && at > of->nsums)")
+plant(${f} "!wanted(w, t->head, name))
+        continue; /* each turn begins" "(!wanted(w, t->head, name) && false))
+        continue; /* each turn begins")
+plant(${f} "    if (t->raised[s] && t->name[s] != t->counter && at == of->nsums)
+      return false;
+  }
+  sort_sums(of);" "    if (t->raised[s] && t->name[s] != t->counter && at > of->nsums)
+      return false;
+  }
+  sort_sums(of);")
 plant(${f} "t->raised[k] |= t->name[k] == a.of" "t->raised[k] = t->name[k] == a.of")
-plant(${f} "byte(&o, 55);" "byte(&o, 56);")
+plant(${f} "byte(o, 55);" "byte(o, 56);")
 plant(${f} "constant(o, high - low)" "constant(o, high)")
 set(f compiler/backend/check/wide.c)
-plant(${f} "{0x48, 0xc1, 0xe8, 55}" "{0x48, 0xc1, 0xe8, 63}")
+plant(${f} "                           const unsigned sum[SUMS]) {
+  static const unsigned char large[] = {0x48, 0xc1, 0xe8, 55};" "                           const unsigned sum[SUMS]) {
+  static const unsigned char large[] = {0x48, 0xc1, 0xe8, 63};")
 plant(${f} "x.n < CASES && y.n < CASES && x.n + y.n < CASES" "x.n + y.n < 2 * CASES")
-plant(${f} "slot_of(&t, t.counter)->n != 1" "!slot_of(&t, t.counter)->n")
-plant(${f} "!counted(w, head, slot) ||" "")
-plant(${f} "if (t.grown[k] != t.counter && at == e->nsums)" "if (t.grown[k] != t.counter && at > e->nsums)")
+plant(${f} "      if (slot_of(&t, t.counter)->from != t.counter ||
+          slot_of(&t, t.counter)->n != 1)" "      if (slot_of(&t, t.counter)->from != t.counter ||
+          !slot_of(&t, t.counter)->n)")
+plant(${f} "        const uint32_t slot = t.slot[k];
+        if (slot == t.counter || !counted(w, head, slot) ||" "        const uint32_t slot = t.slot[k];
+        if (slot == t.counter ||")
+plant(${f} "    if (t.grown[k] != t.counter && at == e->nsums)
+      return false;
+  }
+  e->bytes = t.bytes;" "    if (t.grown[k] != t.counter && at > e->nsums)
+      return false;
+  }
+  e->bytes = t.bytes;")
 plant(${f} "k.from == t->counter && !k.n &&" "k.from == t->counter &&")
-plant(${f} "if (to->lasts)
-    return false;" "")
+plant(${f} "static bool compute(Reader *r) {
+  unsigned op, a, b;
+  if (!two_vectors(r, &op, &a, &b))
+    return false;
+  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (to->lasts)
+    return false;" "static bool compute(Reader *r) {
+  unsigned op, a, b;
+  if (!two_vectors(r, &op, &a, &b))
+    return false;
+  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];")
 plant(${f} "to->is = TOTAL;
     return empty(from);" "to->is = TOTAL;
     return true;")
-plant(${f} "if (!empty(v))
-      return" "if (v->is != LANE)
-      return")
-plant(${f} "if (memcmp(now, e->becomes, CASES))" "if (wrote && memcmp(now, e->becomes, CASES))")
+plant(${f} "    if (!empty(v))
+      return \"a sum of a wide loop does not begin with 0\";
+    v->is = SUM;
+    v->lasts = false;
+  }
+  const uint32_t again = r->at;" "    if (v->is != LANE)
+      return \"a sum of a wide loop does not begin with 0\";
+    v->is = SUM;
+    v->lasts = false;
+  }
+  const uint32_t again = r->at;")
+plant(${f} "  }
+  if (memcmp(now, e->becomes, CASES))" "  }
+  if (wrote && memcmp(now, e->becomes, CASES))")
 plant(${f} "memcmp(r->x[LANES - 1 - k].lane, e->grows[k], CASES)" "memcmp(r->x[LANES - 1 - k].lane, e->grows[k], CASES / 2)")
-plant(${f} "!leap(r, 6, &back) || back != again" "!leap(r, 6, &back) || (back != again && false)")
-plant(${f} "return skip[0] == r->at && skip[1] == r->at" "return skip[1] == r->at")
-plant(${f} "return skip[0] == r->at && skip[1] == r->at" "return skip[0] == r->at")
+plant(${f} "      return \"a wide loop adds something else\";
+  if (!ahead(r, counter, length) || !leap(r, 6, &back) || back != again)" "      return \"a wide loop adds something else\";
+  if (!ahead(r, counter, length) || !leap(r, 6, &back) || (back != again && false))")
+plant(${f} "  }
+  return skip[0] == r->at && skip[1] == r->at" "  }
+  return skip[1] == r->at")
+plant(${f} "  }
+  return skip[0] == r->at && skip[1] == r->at" "  }
+  return skip[0] == r->at")
 plant(${f} "w->reg[l->base] != address ||" "")
 plant(${f} "|| w->reg[l->length] != length)" ")")
 plant(${f} "for (unsigned c = 0; c < CASES; c++) {
@@ -84,3 +133,25 @@ plant(${f} "bytes[i] > 191u8" "bytes[i] > 192u8")
 plant(${f} "t.line = t.line + characters" "t.line = characters")
 set(f examples/ewc/options.ery)
 plant(${f} "if ends(argument[..got.count]) { open = false }" "if ends(argument[..got.count]) { open = true }")
+
+set(f compiler/backend/check/wide.c)
+plant(${f} "if (r->x[12].is != NEXT_CARRY)" "if (r->x[12].is != NEXT_CARRY && r->x[12].is != CARRY)")
+plant(${f} "memcmp(v->lane, want0, CASES) ||
+        memcmp(v->lane1, want1, CASES)" "memcmp(v->lane, want0, CASES) ||
+        memcmp(v->lane1, want1, 0)")
+plant(${f} "to->is == SHIFTED && from->is == CARRY)" "to->is == SHIFTED && (from->is == CARRY || from->is == NEXT_CARRY))")
+plant(${f} "  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (to->lasts)
+    return false;
+  if (op == 0x6f) {
+    if (from->is != LANE && from->is != STATE_LANE)" "  Vector *to = &r->x[a];
+  const Vector *from = &r->x[b];
+  if (op == 0x6f) {
+    if (from->is != LANE && from->is != STATE_LANE)")
+plant(${f} "does not store its state\";
+  return skip[0] == r->at && skip[1] == r->at" "does not store its state\";
+  return skip[1] == r->at")
+plant(${f} "does not store its state\";
+  return skip[0] == r->at && skip[1] == r->at" "does not store its state\";
+  return skip[0] == r->at")

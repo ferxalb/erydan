@@ -7,7 +7,7 @@
 #include "backend/check/witness.h"
 #include <string.h>
 enum { CASES = 256, LANES = 16, SUMS = 4, LONGEST = 128, HOPS = 40, NAMES = 16 };
-enum { ALONE = UINT32_MAX, LENGTH = UINT32_MAX - 1 };
+static const uint32_t ALONE = UINT32_MAX, LENGTH = UINT32_MAX - 1;
 typedef struct {
   bool has;
   uint32_t from;

@@ -46,6 +46,7 @@ Left to do:
 | Single-line anchor uniqueness check of `tests/defects_loops.cmake` | `Ubuntu 24 x86_64` | passed |
 | After the corrections of the review and of ARM64: `local` gates, Release, and every suite with ASan and UBSan | `Ubuntu 24 x86_64` | 98 and 147 suites passed |
 | The seven planted defects of `check/wide_two.c` against `wide_two` | `Ubuntu 24 x86_64` | each noticed there |
+| The same files built with Clang too, as macOS asks for (no enumerator beyond `int` in C17) | `Ubuntu 24 x86_64` | built; `wide`, `wide_two`, `arm64`, `lasting`, `forged`, `bulk_read` and `ewc` passed |
 
 | Check of this change | Host | Result |
 | --- | --- | --- |

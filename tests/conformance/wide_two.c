@@ -411,7 +411,7 @@ static uint32_t ja_after(const unsigned char *code, uint32_t size, uint32_t at,
         return at;
       at += 5;
     }
-  REQUIRE(!"a branch to forge");
+  REQUIRE(at + 6 <= size); /* there is no such branch */
   return 0;
 }
 static void forge_claim(void *context, unsigned k, Claim *c) {

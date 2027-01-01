@@ -68,6 +68,17 @@ static const char wide_app[] =
     "    app.get(\"/health\", health)\n"
     "    app.post_stream(\"/early\", early)\n"
     "    app.post_stream(\"/eats\", eats)\n    app.listen(%u)\nend\n";
+/* A wait with no room for an event must end the loop and close the listener. */
+static const char bad_wait[] =
+    "import std::serve import std::site import std::netx "
+    "fn main(){ "
+    "let options=site::with_timeout(site::with_connections(site::server(),%d),%d) "
+    "let mut host=serve::open(options,%u) "
+    "let listener=host.state[1] let mut empty=array(u8,0) "
+    "if serve::next(host.state,host.input,host.output,empty) {return 71} "
+    "let code=serve::close(host.state) "
+    "if netx::port(listener).status!=netx::Status::Missing {return 72} "
+    "code }";
 #define HEALTH "GET /health HTTP/1.1\r\nHost: a\r\n\r\n"
 #define OK "{\"status\":\"ok\"}"
 static pid_t server;
@@ -92,17 +103,24 @@ static double now(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
-/* Ends the server, which has not ended by itself, and is with 0. */
-static void ends(void) {
-  int status = -1;
-  REQUIRE(!waitpid(server, &status, WNOHANG));
-  REQUIRE(!kill(server, SIGTERM));
-  for (int k = 0; k < 100 && !waitpid(server, &status, WNOHANG); k++) {
-    REQUIRE(k < 99);
+static void awaits_exit(int code) {
+  int status;
+  for (unsigned k = 0; ; k++) {
+    const pid_t reaped = waitpid(server, &status, WNOHANG);
+    if (reaped == server)
+      break;
+    REQUIRE(reaped == 0 && k < 99);
     rests(100);
   }
   server = 0;
-  REQUIRE(WIFEXITED(status) && !WEXITSTATUS(status));
+  REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == code);
+}
+/* Ends the server, which has not ended by itself, and is with 0. */
+static void ends(void) {
+  int status;
+  REQUIRE(!waitpid(server, &status, WNOHANG));
+  REQUIRE(!kill(server, SIGTERM));
+  awaits_exit(0);
 }
 static void clean(void) {
   if (server > 0) {
@@ -113,7 +131,8 @@ static void clean(void) {
   unlink(program);
   rmdir(directory);
 }
-static void start(const char *erydan, const char *text, int first, int second) {
+static void start(const char *erydan, const char *text, int first, int second,
+                  bool interpret) {
   struct sockaddr_in any = {.sin_family = AF_INET};
   any.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   socklen_t n = sizeof any;
@@ -125,26 +144,30 @@ static void start(const char *erydan, const char *text, int first, int second) {
   FILE *f = fopen(source, "wb");
   REQUIRE(f && fprintf(f, text, first, second, port) > 0);
   REQUIRE(!fclose(f));
-  unlink(program);
-  const pid_t builder = fork();
-  REQUIRE(builder >= 0);
-  if (!builder) {
+  const char *edition = text == bad_wait ? "classic" : "2026";
+  if (!interpret) {
+    unlink(program);
+    const pid_t builder = fork();
+    REQUIRE(builder >= 0);
+    if (!builder) {
 #ifdef __APPLE__
-    static const char own[] = "--host";
+      static const char own[] = "--host";
 #else
-    static const char own[] = "--native";
+      static const char own[] = "--native";
 #endif
-    if (backend)
-      execl(erydan, erydan, "build", source, "--edition", "2026", "--backend",
-            backend, "--app", "--allow-net", "--out", program, (char *)NULL);
-    else
-      execl(erydan, erydan, "build", source, "--edition", "2026", own, "--app",
-            "--allow-net", "--out", program, (char *)NULL);
-    _exit(127);
+      if (backend)
+        execl(erydan, erydan, "build", source, "--edition", edition, "--backend",
+              backend, "--app", "--allow-net", "--out", program, (char *)NULL);
+      else
+        execl(erydan, erydan, "build", source, "--edition", edition, own, "--app",
+              "--allow-net", "--out", program, (char *)NULL);
+      _exit(127);
+    }
+    int status;
+    REQUIRE(waitpid(builder, &status, 0) == builder && WIFEXITED(status) &&
+            !WEXITSTATUS(status));
   }
-  int status, out[2];
-  REQUIRE(waitpid(builder, &status, 0) == builder && WIFEXITED(status) &&
-          !WEXITSTATUS(status));
+  int out[2];
   REQUIRE(!pipe(out));
   server = fork();
   REQUIRE(server >= 0);
@@ -152,7 +175,11 @@ static void start(const char *erydan, const char *text, int first, int second) {
     dup2(out[1], 1);
     close(out[0]);
     close(out[1]);
-    execl(program, program, (char *)NULL);
+    if (interpret)
+      execl(erydan, erydan, "run", source, "--edition", edition, "--app",
+            "--allow-net", (char *)NULL);
+    else
+      execl(program, program, (char *)NULL);
     _exit(127);
   }
   close(out[1]);
@@ -434,6 +461,52 @@ static void slow_reader(unsigned ms) {
   close(s);
   alive();
 }
+/* Alternate clients while their headers and a buffered body are incomplete. */
+static void fragmented(void) {
+  const int a = dial(), b = dial();
+  const char head[] = "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\n";
+  for (size_t i = 0; i < sizeof head - 1; i++) {
+    REQUIRE(put(a, head + i, 1));
+    if (i < sizeof HEALTH - 1)
+      REQUIRE(put(b, &HEALTH[i], 1));
+    rests(2);
+  }
+  ANSWERS(b, "200", OK);
+  REQUIRE(put(a, "ab", 2));
+  REQUIRE(put(b, HEALTH, sizeof HEALTH - 1));
+  ANSWERS(b, "200", OK);
+  REQUIRE(put(a, "cd" HEALTH, sizeof "cd" HEALTH - 1));
+  ANSWERS(a, "200", OK);
+  ANSWERS(a, "200", OK);
+  const char bad[] = "GET /health HTTP/1.1\r\nHost: a\r\n";
+  REQUIRE(put(b, bad, sizeof bad - 1));
+  rests(10);
+  const char duplicate[] = "Host: b\r\n\r\n";
+  REQUIRE(put(b, duplicate, sizeof duplicate - 1));
+  ANSWERS(b, "400", NULL);
+  close(a);
+  close(b);
+}
+static void header_limit(void) {
+  static const char prefix[] = "GET /health HTTP/1.1\r\nHost: a\r\nX-Pad: ";
+  static const char end[] = "\r\n\r\n";
+  char head[8192];
+  memcpy(head, prefix, sizeof prefix - 1);
+  memset(head + sizeof prefix - 1, 'x', sizeof head - sizeof prefix + 1);
+  const int s = dial();
+  memcpy(head + sizeof head - sizeof end + 1, end, sizeof end - 1);
+  REQUIRE(put(s, head, sizeof head - 1));
+  rests(10);
+  REQUIRE(put(s, head + sizeof head - 1, 1));
+  ANSWERS(s, "200", OK);
+  head[sizeof head - 1] = '\r';
+  head[sizeof head - 2] = '\n';
+  head[sizeof head - 3] = '\r';
+  head[sizeof head - 4] = 'x';
+  REQUIRE(put(s, head, sizeof head));
+  ANSWERS(s, "431", NULL);
+  close(s);
+}
 int main(int argc, char **argv) {
   REQUIRE(argc == 2 || argc == 3);
   backend = argv[2];
@@ -442,25 +515,31 @@ int main(int argc, char **argv) {
   snprintf(source, sizeof source, "%s/app.ery", directory);
   snprintf(program, sizeof program, "%s/app", directory);
   atexit(clean);
-  start(argv[1], app, PLACES, 5000);
+  start(argv[1], bad_wait, PLACES, 5000, true);
+  awaits_exit(3);
+  start(argv[1], bad_wait, PLACES, 5000, false);
+  awaits_exit(3);
+  start(argv[1], app, PLACES, 5000, false);
   const double before = spent();
   full();
   together();
+  fragmented();
+  header_limit();
   beside_streams();
   unread();
   ends();
   REQUIRE(spent() - before < 1.5); /* of the 3 s in which it was full */
-  start(argv[1], app, PLACES, 500);
+  start(argv[1], app, PLACES, 500, false);
   patient();
   ends();
-  start(argv[1], wide_app, BIG, 262144);
+  start(argv[1], wide_app, BIG, 262144, false);
   heavy(false);
   const double late = spent();
   slow_reader(300);
   slow_reader(2200);
   ends();
   REQUIRE(spent() - late < 0.6); /* of more than 1.4 s in which it was idle */
-  start(argv[1], wide_app, 1000, 1024);
+  start(argv[1], wide_app, 1000, 1024, false);
   heavy(false);
   heavy(true);
   ends();

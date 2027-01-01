@@ -10,6 +10,15 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME serve_burst COMMAND serve_burst_test $<TARGET_FILE:erydan>)
   set_tests_properties(serve_burst PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
 
+  # A system that refuses to watch a socket for the server.
+  add_executable(serve_watch_test tests/conformance/serve_watch.c)
+  target_link_libraries(serve_watch_test PRIVATE ery ery_netx)
+  add_test(NAME serve_watch COMMAND ${CMAKE_COMMAND} -Dcli=$<TARGET_FILE:erydan>
+    -Dtool=$<TARGET_FILE:serve_watch_test> -Dtarget=${host_target} -Droot=${PROJECT_SOURCE_DIR}
+    -Dcompiles=${native} -Ddirect=${links}
+    -P ${PROJECT_SOURCE_DIR}/tests/differential/serve_watch.cmake)
+  set_tests_properties(serve_watch PROPERTIES TIMEOUT 120 RESOURCE_LOCK running_program)
+
   # The examples that are servers and clients of their own, used as such.
   add_executable(shortener_test tests/differential/shortener.c)
   add_test(NAME shortener COMMAND shortener_test $<TARGET_FILE:erydan>

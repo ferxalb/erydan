@@ -1,0 +1,221 @@
+import std::args
+import std::netx
+import std::serve
+import std::site
+
+fn good(r: netx::Result) { r.status == netx::Status::Ok }
+
+fn nowhere() { 8191 }
+
+fn place_of(handle: u64) { 32 + (handle & 4095) }
+
+fn slot(place: u64) { 4128 + place * 10 }
+
+fn started(connections: u64, each: u64) {
+    serve::open(site::with_timeout(site::server_with(false, connections, each, each), 20000), 0)
+}
+
+fn quiet(handle: u64) { good(netx::watch(handle, netx::watch_none())) }
+
+fn dial(state: u64[]) {
+    let port = cast(u16, netx::port(state[1]).count)
+    let made = netx::connect_until(b"127.0.0.1", port, 0, netx::deadline(5000))
+    if good(made) && quiet(made.count) { return made.count }
+    0
+}
+
+fn asks(handle: u64) {
+    let sent = netx::send_all_until(handle, b"GET / HTTP/1.1\r\nHost: a\r\n\r\n", netx::deadline(5000))
+    good(sent) && quiet(handle)
+}
+
+fn answered(handle: u64) {
+    let mut bytes = array(u8, 512)
+    let got = netx::recv_until(handle, bytes, netx::deadline(5000))
+    good(got) && quiet(handle) && got.count > 12 && bytes[9] == 50u8
+}
+
+fn ended(handle: u64) {
+    let mut bytes = array(u8, 512)
+    let got = netx::recv_until(handle, bytes, netx::deadline(5000))
+    got.status == netx::Status::Closed || got.status == netx::Status::End
+}
+
+fn gone(handle: u64) { netx::port(handle).status == netx::Status::Missing }
+
+fn one_event(state: mut u64[], events: mut u8[], handle: u64) {
+    events[0] = cast(u8, handle & 255)
+    events[1] = cast(u8, (handle >> 8) & 255)
+    events[2] = cast(u8, (handle >> 16) & 255)
+    events[3] = cast(u8, (handle >> 24) & 255)
+    events[4] = netx::ev_read()
+    state[6] = 0
+    state[7] = 1
+}
+
+fn loses(state: mut u64[], place: u64) {
+    let handle = state[slot(place)]
+    state[slot(place)] = nowhere()
+    state[place_of(nowhere())] = place + 1
+    handle
+}
+
+fn clears(state: u64[], listener: u64) {
+    let mut place = 0
+    while place < state[2] {
+        if state[slot(place)] != 0 { let client = netx::close(state[slot(place)]) }
+        place = place + 1
+    }
+    let last = netx::close(listener)
+    0
+}
+
+fn listener_comes_back() {
+    let mut host = started(2, 8192)
+    let listener = host.state[1]
+    let a = dial(host.state)
+    let c = dial(host.state)
+    if a == 0 || c == 0 || !asks(a) || !asks(c) { return 1 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 2 }
+    serve::reply(host.state, host.input, host.output, site::status(200))
+    if !serve::next(host.state, host.input, host.output, host.events) { return 3 }
+    serve::reply(host.state, host.input, host.output, site::status(200))
+    if host.state[28] != 1 || !answered(a) { return 4 }
+    host.state[1] = nowhere()
+    let over = netx::close(a)
+    let mut k = 0
+    while k < 20 && host.state[8] == 2 {
+        if !asks(c) || !serve::next(host.state, host.input, host.output, host.events) { return 5 }
+        serve::reply(host.state, host.input, host.output, site::status(200))
+        k = k + 1
+    }
+    if host.state[8] != 1 { return 6 }
+    if host.state[28] != 1 { return 7 }
+    host.state[1] = listener
+    let b = dial(host.state)
+    if b == 0 || !asks(b) { return 8 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 9 }
+    if host.state[8] != 2 { return 10 }
+    serve::reply(host.state, host.input, host.output, site::status(200))
+    if !asks(c) || !serve::next(host.state, host.input, host.output, host.events) { return 11 }
+    if !answered(b) { return 12 }
+    let all = netx::close(b) let too = netx::close(c)
+    clears(host.state, listener)
+}
+
+fn listener_is_lost() {
+    let mut host = started(1, 8192)
+    let listener = host.state[1]
+    let a = dial(host.state)
+    if a == 0 || !asks(a) { return 21 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 22 }
+    serve::reply(host.state, host.input, host.output, site::status(200))
+    host.state[1] = nowhere()
+    let over = netx::close(a)
+    let start = netx::now()
+    if serve::next(host.state, host.input, host.output, host.events) { return 23 }
+    let took = netx::now() - start
+    if serve::close(host.state) != 3 { return 24 }
+    if took < 1000000000 || took > 15000000000 { return 25 }
+    clears(host.state, listener)
+}
+
+fn listener_stays_on() {
+    let mut host = started(2, 8192)
+    let listener = host.state[1]
+    let c = dial(host.state)
+    if c == 0 || !asks(c) { return 31 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 32 }
+    serve::reply(host.state, host.input, host.output, site::status(200))
+    let client = host.state[slot(0)]
+    host.state[1] = nowhere()
+    one_event(host.state, host.events, nowhere())
+    if !asks(c) { return 33 }
+    if serve::next(host.state, host.input, host.output, host.events) { return 34 }
+    if serve::close(host.state) != 3 { return 35 }
+    if !gone(client) { return 36 }
+    let first = answered(c)
+    if !ended(c) { return 37 }
+    let all = netx::close(c)
+    let last = netx::close(listener)
+    0
+}
+
+fn parked(breaks_at: u64) {
+    let mut host = started(3, 160000)
+    let listener = host.state[1]
+    if host.state[24] != 2 { return 41 }
+    let a = dial(host.state)
+    let b = dial(host.state)
+    let s = dial(host.state)
+    if a == 0 || b == 0 || s == 0 || !good(netx::send(a, b"GET / HTT")) { return 42 }
+    let mut k = 0
+    while k < 20 && (k == 0 || host.state[slot(0) + 8] == 0) {
+        if k > 0 { serve::reply(host.state, host.input, host.output, site::status(200)) }
+        if !asks(s) || !serve::next(host.state, host.input, host.output, host.events) { return 43 }
+        k = k + 1
+    }
+    if host.state[slot(0) + 8] == 0 || host.state[slot(2) + 8] == 0 { return 44 }
+    let mut client = host.state[slot(1)]
+    if breaks_at == 1 { client = loses(host.state, 1) }
+    one_event(host.state, host.events, host.state[slot(1)])
+    if !good(netx::send(a, b"P/1.1\r\nHost: a\r\n\r\n")) { return 45 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 46 }
+    if host.state[5] != 0 { return 47 }
+    if breaks_at == 1 {
+        if host.state[slot(1)] != 0 || host.state[8] != 2 { return 48 }
+    } else {
+        if host.state[slot(1) + 7] != netx::watch_none() { return 49 }
+        if breaks_at == 2 {
+            client = loses(host.state, 1)
+            if !asks(s) { return 50 }
+        } else if !asks(b) { return 51 }
+        serve::reply(host.state, host.input, host.output, site::status(200))
+        if !serve::next(host.state, host.input, host.output, host.events) { return 52 }
+        if breaks_at == 2 {
+            if host.state[slot(1)] != 0 || host.state[8] != 2 || host.state[5] != 2 { return 53 }
+        } else if host.state[5] != 1 || host.state[slot(1) + 7] != netx::watch_read() { return 54 }
+    }
+    if breaks_at != 0 { let lost = netx::close(client) }
+    let one = netx::close(a) let two = netx::close(b) let three = netx::close(s)
+    clears(host.state, listener)
+}
+
+fn streamed(breaks: bool) {
+    let mut host = started(2, 8192)
+    let listener = host.state[1]
+    let a = dial(host.state)
+    if a == 0 || !asks(a) { return 61 }
+    if !serve::next(host.state, host.input, host.output, host.events) { return 62 }
+    let mut client = 0
+    if breaks { client = loses(host.state, 0) }
+    serve::stream_done(host.state, host.input, host.output, site::status(200))
+    if breaks {
+        if host.state[slot(0)] != 0 || host.state[8] != 0 || host.state[13] != 0 { return 63 }
+        let lost = netx::close(client)
+    } else if host.state[slot(0) + 7] != netx::watch_read() || host.state[13] != 1 { return 64 }
+    let all = netx::close(a)
+    clears(host.state, listener)
+}
+
+fn chosen(which: u8) {
+    if which == 48u8 { return listener_comes_back() }
+    if which == 49u8 { return parked(0) }
+    if which == 50u8 { return parked(1) }
+    if which == 51u8 { return parked(2) }
+    if which == 52u8 { return streamed(false) }
+    if which == 53u8 { return streamed(true) }
+    if which == 54u8 { return listener_stays_on() }
+    if which == 55u8 { return listener_is_lost() }
+    80
+}
+
+fn main() {
+    let mut which = array(u8, 1)
+    let got = args::get(0, which)
+    if got.status != args::Status::Ok { return 81 }
+    let code = chosen(which[0])
+    if code != 0 { return code }
+    if netx::live_count() != 0 { return 70 }
+    42
+}

@@ -112,6 +112,25 @@ set(f compiler/std/serve.ery)
 plant(${f} "if tail_n > spare {" "if false {")
 plant(${f} "(960000 - both) / both" "(960000 - server.output) / both")
 plant(${f} "state[at + 6] = 9" "state[at + 6] = 0")
-plant(${f} "    let ig = netx::watch(state[at], netx::watch_read())
+plant(${f} "    if !watches(state[at], netx::watch_read()) {
+        drop_place(state, place)
+        return
+    }
     state[at + 7] = netx::watch_read()
 " "")
+# A new request on the same socket must start with fresh parser state.
+plant(${f} "    c[9] = c[9] & 0xfffffffffffffff7\n" "")
+# A permanent event error must end the worker even if no socket is ready.
+plant(${f} "                    failed(state, b\"server event wait failed\\n\")\n                    return false" "                    state[7] = 0")
+# A change of what a socket is watched for that the system refuses, and one that
+# is not needed.
+plant(${f} "if !watches(c[0], want) { return false }" "let ignored = watches(c[0], want)")
+plant(${f} "    if c[7] == want { return true }\n" "")
+plant(${f} "if watches(state[1], netx::watch_read()) {" "if watches(state[1], netx::watch_read()) || true {")
+plant(${f} "if watches(state[1], netx::watch_none()) {" "if watches(state[1], netx::watch_none()) || true {")
+plant(${f} "if state[31] == 0 { listens(state) }" "listens(state)")
+plant(${f} "            else { clear_place(state, p) }\n" "")
+plant(${f} "if !watch(c, netx::watch_none()) {" "if !watch(c, netx::watch_none()) && false {")
+plant(${f} "if !watches(state[1], netx::watch_none()) {" "if !watches(state[1], netx::watch_none()) && false {")
+plant(${f} "if !watches(state[at], netx::watch_read()) {" "if !watches(state[at], netx::watch_read()) && false {")
+plant(${f} "if state[9] == 0 && state[31] >= most_refusals() {" "if false {")

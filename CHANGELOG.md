@@ -4,6 +4,7 @@
 
 - **Fixed: one request could end a server of `use web`.** A body longer than the buffer, for a route that does not exist or that `app.before` refuses, stopped the server with E401. One in chunks was read as the next request. Such a body now ends its connection after the response, and nobody else notices. v0.0.1 has this, so update servers that others can reach.
 - **Fixed in servers of `use web`:** a full server used a whole processor while one more client waited, a client was cut off after a handler that took longer than the timeout, and a request behind the body of a streaming request got no answer and no end of the connection.
+- **Fixed in servers of `use web`:** when the system refused to change what a socket is watched for, the server went on as if it had. A client then waited until the timeout, a full server never accepted again, or a whole processor was used. The connection is closed now, and a server whose listener cannot be watched ends with status 3 after a few attempts.
 - **Fixed with TLS on Linux:** the mistake of one client could close the connection of another, and requests that came together could wait until the timeout.
 - **Fixed in `std::netx` on Linux:** a program that waited to write to a slow reader used a whole processor. `pending_bytes` there is now what has not been sent yet.
 - Requests that come together on one connection are answered with one write, about twice as many each second as before over HTTP and three times over HTTPS. See [results](benchmarks/results.md#servers-of-the-edition-on-linux).

@@ -575,7 +575,40 @@ static void responses(void) {
     release(p);
   }
 }
+static void checkpoints(void) {
+  static const char source[] =
+      "import std::http "
+      "fn feed(bytes:u8[]){ "
+      "let mut words=own(u64,http::parser_words()) "
+      "http::parser_save(words,http::parser_new()) "
+      "let mut n=0 while n<len(bytes){ n=n+1 "
+      "let p=http::parse_stream_step(http::parser_load(words),bytes[..n]) "
+      "http::parser_save(words,p) "
+      "if p.status!=http::Status::Partial{return p} } http::parser_load(words) } "
+      "fn main(){ "
+      "let p=feed(b\"POST /kept HTTP/1.1\\r\\nHost: a\\r\\nContent-Length: 4\\r\\n\\r\\n\") "
+      "if p.status!=http::Status::Ok || p.verb!=http::Method::Post || "
+      "p.target!=5 || p.target_end!=10 || p.head!=51 || p.body!=4 {return 1} "
+      "let q=feed(b\"GET / HTTP/1.1\\r\\nHost: a\\r\\nHost: b\\r\\n\\r\\n\") "
+      "if q.status!=http::Status::Invalid {return 2} 0 }";
+  Program *p = build(source);
+  uint64_t value;
+  Error error;
+  REQUIRE(evaluate(p, &value, &error) && value == 0);
+#if RUNS_NATIVE
+  Object o;
+  static Loaded loaded;
+  static const uint64_t none[8];
+  REQUIRE(emit_native(p, find_target("x86_64-linux"), &o, &error));
+  REQUIRE(run_load(&loaded, &o, NULL, 0));
+  const Outcome ran = run_call(&loaded, loaded.main, none);
+  REQUIRE(!ran.trapped && !ran.broken && !ran.held && ran.value == 0);
+  free_object(&o);
+#endif
+  release(p);
+}
 int main(int argc, char **argv) {
+  checkpoints();
   program = build(parser);
 #if RUNS_NATIVE
   Object o;

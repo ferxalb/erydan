@@ -244,6 +244,62 @@ pub fn parser_new() {
     }
 }
 
+pub fn parser_words() { 21 }
+
+pub fn parser_save(words: mut u64[], p: StreamParser) {
+    words[0] = cast(u64, p.stage)
+    words[1] = cast(u64, cast(u8, p.verb))
+    words[2] = cast(u64, p.minor)
+    words[3] = cast(u64, cast(u8, p.status))
+    words[4] = 0
+    if p.close { words[4] = 1 }
+    words[5] = 0
+    if p.keep { words[5] = 1 }
+    words[6] = 0
+    if p.valid { words[6] = 1 }
+    words[7] = 0
+    if p.chunked { words[7] = 1 }
+    words[8] = cast(u64, p.cursor)
+    words[9] = cast(u64, p.mark)
+    words[10] = cast(u64, p.name_start)
+    words[11] = cast(u64, p.name_end)
+    words[12] = cast(u64, p.line_end)
+    words[13] = cast(u64, p.count)
+    words[14] = cast(u64, p.hosts)
+    words[15] = cast(u64, p.lengths)
+    words[16] = cast(u64, p.codings)
+    words[17] = cast(u64, p.target)
+    words[18] = cast(u64, p.target_end)
+    words[19] = cast(u64, p.head)
+    words[20] = p.body
+}
+
+pub fn parser_load(words: u64[]) {
+    StreamParser {
+        stage: cast(u8, words[0]),
+        verb: cast(Method, cast(u8, words[1])),
+        minor: cast(u8, words[2]),
+        status: cast(Status, cast(u8, words[3])),
+        close: words[4] != 0,
+        keep: words[5] != 0,
+        valid: words[6] != 0,
+        chunked: words[7] != 0,
+        cursor: cast(u32, words[8]),
+        mark: cast(u32, words[9]),
+        name_start: cast(u32, words[10]),
+        name_end: cast(u32, words[11]),
+        line_end: cast(u32, words[12]),
+        count: cast(u16, words[13]),
+        hosts: cast(u16, words[14]),
+        lengths: cast(u16, words[15]),
+        codings: cast(u16, words[16]),
+        target: cast(u32, words[17]),
+        target_end: cast(u32, words[18]),
+        head: cast(u32, words[19]),
+        body: words[20]
+    }
+}
+
 pub fn parsed_request(p: StreamParser) {
     Request {
         status: p.status, method: p.verb, minor: p.minor,

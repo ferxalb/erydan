@@ -6,6 +6,8 @@ The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). P
 
 ## Loops over bytes and `ewc`
 
+In `a371d6b`, `std::text::find_bytes` scanned the pattern to choose its first pair even when the starting offset ruled out a match. The `std_edges` reproducer returned E003 on `macOS 26 x86_64` with a 65,536-byte pattern and repeated offsets past the last possible match. It was the only failure in the 99-suite local pass before the fix. The library now checks the offset before choosing a pair. After the fix, 15 focused Release suites passed on `macOS 26 x86_64`, including `std_edges` in the interpreter and with C and native programs for that host. The full local profile remains to be rerun before pushing. `tooling/affected.cmake` selects the planted defects of `compiler/std/text.ery` for CI.
+
 Native code for x86-64 has three new ways to be shorter in loops ([ADR 037](docs/adr/037-loops-over-bytes.md), [contract](docs/internals/native.md#shorter-loops)): bytes sixteen at a time, the element that the next turn reads kept in a register, and a multiplier for `x + 1` in place of one of 65 bits. EryIR, the C backend and ARM64 are as they were. [examples/ewc](examples/ewc/ewc.ery) counts lines, words, characters and bytes with `std::text` and such loops. Measurements are in [benchmarks/results.md](benchmarks/results.md#loops-over-bytes-on-linux).
 
 Follow-up patches on top of `1441031`:
@@ -122,6 +124,8 @@ Left to do:
 
 ## Servers of `use web`
 
+The server keeps an HTTP parser checkpoint in each active buffer pair and invalidates it before dispatch, so a partial header resumes at its cursor and a completed header stays available while a buffered body arrives. The checkpoint costs 168 bytes per pair. On `macOS 26 x86_64`, all 99 Release suites of the local profile passed, including `http`, `serve_burst` and `stream_web`. Removing the checkpoint reset made `serve_burst` receive 404 for a pipelined request whose expected status was 200. The affected defect campaign remains for CI. The [fragmented-header comparison](#fragmented-http-headers-on-macos) measured a 27% reduction in median CPU per request on `macOS 26 x86_64`, with overlapping whole-header CPU and peak RSS ranges.
+
 Found by reading the code of the server and by programs that use it, each with a reproducer that fails before:
 
 | Defect | Test |
@@ -144,6 +148,21 @@ The defects 798 to 807 of tests/defects_netx.cmake break the rules for the serve
 | `local` gates, Release | `Ubuntu 24 x86_64` | 94 suites passed |
 
 What `tooling/affected.cmake` names has to pass on the last commit before a merge, and the pull request names the run.
+
+### Fragmented HTTP headers on macOS
+
+Host and target: `macOS 26 x86_64`, Release compiler, `--host --app --allow-net`. The two builds use the same worktree based on `a371d6b`, with the event-wait failure handling present on both sides. The baseline uses that revision's server parser path and the other build saves parser state across reads. One worker and one persistent loopback connection serve `GET /health` with an 8,192-byte header and a two-byte body. The client checks status, length and body on every response, and compares every response with the first one in its run.
+
+There are seven alternating rounds. Whole headers are offered in one write, 10,000 measured requests per round after 100 warm-up requests. Split headers are offered in 32 writes of 256 bytes with a requested pause of 250 µs between writes, 240 measured requests after 12 warm-up requests. Write boundaries describe the client workload. TCP determines the read boundaries. Throughput and p99 exclude warm-up. CPU is user plus system time of the server process, including startup and teardown, divided by all requests. RSS is the server process peak. Each result is a median with its range in brackets.
+
+| Writes per header | Server | Req/s | CPU, µs/request | p99, µs | Peak RSS, KiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 32 | Reparse | 92.52 [91.71–93.72] | 951.04 [915.71–972.98] | 12,292 [11,267–13,287] | 9,328 [9,328–9,372] |
+| 32 | Resume | 92.19 [92.04–96.76] | 691.65 [575.92–706.69] | 11,489 [11,100–13,391] | 9,332 [9,332–9,400] |
+| 1 | Reparse | 21,563 [21,241–21,851] | 35.81 [34.98–36.22] | 86 [66–88] | 9,328 [9,328–9,444] |
+| 1 | Resume | 21,671 [21,420–21,933] | 35.60 [35.10–36.02] | 85 [84–87] | 9,332 [9,332–9,404] |
+
+CPU per split request fell by 27% by the median, with separated ranges. The client pacing controls the split request rate. The ranges for whole-header CPU, p99, throughput and peak RSS overlap. These short runs cover one host and workload.
 
 ### Runs of the checks by change (#9)
 
@@ -178,8 +197,33 @@ On `Ubuntu 24 x86_64`, Release, 93 of 94 suites of the `local` gates passed (`ne
 
 `exhaustive.yml` (`sanitizers-macos`, run 52987530722, commit `0113db9`): passed on the first attempt on both runners — `macOS 26 x86_64` (141 of 141 suites, 1753.34 s) and `macOS 26 arm64` (140 of 140 suites, 919.21 s). Key timings on `macOS 26 x86_64` with sanitizers: `watch` 131.14 s / 420 s, `direct` 111.51 s / 240 s, `compose_random` 105.42 s / 270 s, `compose_random_1` 101.25 s / 270 s, `typed_programs` 85.48 s / 240 s, `update` 81.60 s / 180 s, `protocol` 80.45 s / 240 s, `typed_native_1` 79.44 s / 240 s, `edition_web` 75.17 s / 300 s, `typed_random_1` 70.63 s / 240 s, `typed_native` 70.51 s / 240 s, `streams_programs` 70.65 s / 180 s, `typed_random` 68.25 s / 240 s, `streams_random` 67.74 s / 180 s, `access_programs` 58.76 s / 180 s, `native_random` 55.08 s / 200 s, `native_random_1` 53.92 s / 200 s, `memory_random` 50.12 s / 200 s, `memory_native` 48.59 s / 200 s, `memory_random_1` 48.29 s / 200 s, `native` 45.16 s / 200 s and `driver` 17.10 s / 120 s.
 
+A failed event wait now closes the worker's sockets and returns status 3. An empty event buffer reproduced the old loop in `serve_burst` and is checked in the interpreter and the built server. All 99 Release suites of the local profile passed on `macOS 26 x86_64` with the event-wait fix. `tooling/affected.cmake` selects the defect campaign for CI.
+
+### A change of interest that the system refuses
+
+compiler/std/serve.ery stored the mask that it asked for also when `netx::watch` failed. It stores one now only after `Ok`. `Failed` does not say what the system has: on macOS a change from reading to writing is two changes in one `kevent`, and the first can have been made while the runtime keeps the old mask. So a connection is closed and not asked for again. The listener only goes between reading and nothing, which is one step, so there a refusal leaves it as it was.
+
+| What is refused | Before, reproduced | Now |
+| --- | --- | --- |
+| a client, for writing or for reading after a handler with a stream | open and not heard of until the timeout | closed at once |
+| a client, for reading after its response | 8,161 waits without a pause, until the fuel of the interpreter ended | closed at once |
+| a client that waits for a buffer, when it is parked or taken up again | open, with a mask that the system does not have | closed at once |
+| the listener, to rest while every place is taken | 27,743 waits without a pause, until the fuel ended | the worker closes everything and returns 3 |
+| the listener, to be watched again | never accepted again | tried again by `sweep`, at most once in 250 ms, and given up with status 3 after ten refusals |
+| the listener, to rest while the server ends | 21,462 waits without a pause, until the fuel ended | closed, and what was begun is answered |
+
+`serve_watch` is the suite, in the interpreter, as C and as native code. A refusal by the system itself was not provoked: the test refuses in its place, before the system hears of it or, for one case on macOS, after the first of the two changes. A refusal during a TLS handshake and while a closing connection lingers takes the same path as the others and has no case of its own. **The cost of the path without a refusal was not measured.** The suite shows that it makes no more calls of `netx::watch` than it needs: none for 20 requests on one connection, and one for each mask after a write that had to wait.
+
+| Check of this change | Host and target | Result |
+| --- | --- | --- |
+| `local` gates, Release, one suite at a time, with `serve_watch` | `macOS 26 x86_64` | 100 suites passed |
+| Ten new planted defects of compiler/std/serve.ery against `serve_watch`, and the two whose text changed | `macOS 26 x86_64` | each noticed, the one of the event wait by `serve_burst` |
+
+Not run: sanitizers, anything on Linux or arm64, and the planted defects that `tooling/affected.cmake` selects for CI. They have to pass on the last commit before a merge.
+
 ### Left to do in the server
 
+- **A refused change inside a wait for one socket.** `recv_until` and `send_all_until` change the mask themselves. If that is refused halfway on macOS, the runtime still has the old mask, so the `watch` after a streaming handler finds nothing to do and is `Ok`. Reproduced by hand with the host of tests/conformance/serve_watch.c: the head of the response was lost, the rest was sent, and the connection was closed only at its timeout (10.05 s with one of 10 s), without use of the processor. It is so for every write of a handler that fails, also one that expired: nothing tells `stream_done`, which keeps the connection. A correction belongs there or in both runtimes, not in the callers of `netx::watch`.
 - **`Expect: 100-continue` is not answered.** A client that waits for it sends its body after its own time, 1 s in many.
 - **After a streaming handler that took long, its connection may stay idle for longer than the timeout**, by the time of the handler.
 - **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.

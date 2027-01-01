@@ -74,6 +74,7 @@ pub fn find_bytes(haystack: u8[], needle: u8[], from: u64) {
     if len(needle) == 1 { return find_byte(haystack, needle[0], from) }
     let nlen = len(needle)
     let limit = len(haystack) - nlen
+    if from > limit { return Found { index: len(haystack), ok: false } }
     let mut off = 0
     if nlen >= 3 {
         let mut k = 0

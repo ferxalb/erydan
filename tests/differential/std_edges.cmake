@@ -86,6 +86,30 @@ ${calls}    if io::write_all(out[..at]).count != ${count} { return 1 }
 ")
 gives(case "${answers}")
 
+# The last possible start still matches, and later starts cannot fit. Repeated
+# misses with a long pattern must finish within the interpreter's normal fuel.
+file(WRITE "${work}/search.ery" [=[
+import std::text
+fn main() -> u64 {
+    let haystack = own(u8, 65537)
+    let needle = own(u8, 65536)
+    let hit = text::find_bytes(haystack, needle, 1)
+    if !hit.ok || hit.index != 1 { return 1 }
+    let mut from = 2
+    while from < 26 {
+        let miss = text::find_bytes(haystack, needle, from)
+        if miss.ok || miss.index != len(haystack) { return 2 }
+        from = from + 1
+    }
+    let far = text::find_bytes(haystack, needle, 18446744073709551615u64)
+    if far.ok || far.index != len(haystack) { return 3 }
+    let empty = text::find_bytes(haystack, b"", 18446744073709551615u64)
+    if !empty.ok || empty.index != len(haystack) { return 4 }
+    0
+}
+]=])
+gives(search "")
+
 # Reads a file into room for 200,000 bytes and writes what it got to another. Then
 # it says both counts and both statuses.
 file(WRITE "${work}/copies.ery" "import std::args import std::fs import std::io import std::text

@@ -20,6 +20,7 @@
 | `text::trim_ascii(bytes)` | `Range { start: u64, end: u64 }`, the bytes without space, tab, CR and LF at both ends |
 
 Without a match `ok` is false and `index` is the length of the bytes. Results are positions and never slices, since a function returns no slice.
+If a nonempty pattern cannot fit at or after `from`, `find_bytes` decides from the lengths before scanning for a match.
 
 ## Numbers
 

@@ -155,3 +155,9 @@ plant(${f} "does not store its state\";
 plant(${f} "does not store its state\";
   return skip[0] == r->at && skip[1] == r->at" "does not store its state\";
   return skip[0] == r->at")
+
+set(f compiler/backend/check/wide_two.c)
+plant(${f} "static const unsigned char cmp16[] = {0x48, 0x83, 0xf8, LANES};" "static const unsigned char cmp16[] = {0x48, 0x83, 0xf8, LANES - 1};")
+plant(${f} "return t->wrote;" "return true;")
+plant(${f} "if (!same_len && exit_src != flush)" "if (false && exit_src != flush)")
+plant(${f} "skip_large == r->at && skip_overlap == r->at && skip_src == r->at &&" "skip_large == r->at && skip_src == r->at &&")

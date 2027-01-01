@@ -262,6 +262,8 @@ bool lasting_learns(const Witness *, uint32_t block);
 bool wide_loop(Witness *, uint32_t block);
 /* Whether that code begins here. */
 bool wide_loop_at(const Witness *, uint32_t at);
+/* wide_two.c. Independent checker for two-slice wide byte loops. */
+bool wide_loop_two(Witness *, const Widened *, const Block *);
 /* Whether a narrow unsigned sum, difference or shift fits in its type. */
 bool narrow_fits(Witness *, unsigned op, unsigned type, Term a, Term b);
 /* storage.c. The operations on storage and structs, true if this is one of them

@@ -605,6 +605,20 @@ static void apply(Writer *o, const Ranges *r) {
       continue;
     }
     within(o, low, high);
+    if (r->itself && kind == PIECE_ADD) {
+      /* Ranges are disjoint and X_RESULT starts as X_BYTES, so add delta directly. */
+      if (!is)
+        continue;
+      unsigned reg;
+      if (has_constant(o, (unsigned char)(0 - is), &reg)) {
+        vector(o, V_AND, X_MASK, reg);
+        vector(o, V_SUB, X_RESULT, X_MASK);
+      } else {
+        vector(o, V_AND, X_MASK, constant(o, is));
+        vector(o, V_ADD, X_RESULT, X_MASK);
+      }
+      continue;
+    }
     if (r->itself) { /* clear what was there in this range */
       vector(o, V_MOVE, X_OTHER, X_MASK);
       vector(o, V_WITHOUT, X_OTHER, X_RESULT);
@@ -935,6 +949,7 @@ void x64_widen(Work *w, const Loop *loop) {
   Widened *say = &w->widened[w->nwide];
   if (all_turns(&t, &of) && write_wide(w, &t, &of, to, say)) {
     say->before = loop->before;
+    say->dst_base = say->dst_length = 0;
     w->nwide++;
     return;
   }
@@ -952,8 +967,13 @@ void x64_widen(Work *w, const Loop *loop) {
                 .state_slot = s};
     if (all_turns_state(&ts, s, &of) && write_wide_state(w, &ts, &of, to, say)) {
       say->before = loop->before;
+      say->dst_base = say->dst_length = 0;
       w->nwide++;
       return;
     }
+  }
+  if (x64_widen_two(w, loop, to, say)) {
+    say->before = loop->before;
+    w->nwide++;
   }
 }

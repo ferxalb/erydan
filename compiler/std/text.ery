@@ -72,16 +72,40 @@ pub fn find_bytes(haystack: u8[], needle: u8[], from: u64) {
     }
     if len(needle) > len(haystack) { return Found { index: len(haystack), ok: false } }
     if len(needle) == 1 { return find_byte(haystack, needle[0], from) }
-    let limit = len(haystack) - len(needle)
-    let first = cast(u16, needle[0]) | (cast(u16, needle[1]) << 8)
-    let mut i = from
-    while i <= limit {
-        let hit = bulk_pair(haystack, first, i)
-        if hit > limit { return Found { index: len(haystack), ok: false } }
-        if len(needle) == 2 || starts_with(haystack[hit..], needle) {
-            return Found { index: hit, ok: true }
+    let nlen = len(needle)
+    let limit = len(haystack) - nlen
+    let mut off = 0
+    if nlen >= 3 {
+        let mut k = 0
+        while k + 1 < nlen {
+            let b = needle[k]
+            if b == needle[k + 1] && b != 0u8 && b != 32u8 {
+                off = k
+                k = nlen
+            } else {
+                k = k + 1
+            }
         }
-        i = hit + 1
+    }
+    let mut pair = cast(u16, needle[off]) | (cast(u16, needle[off + 1]) << 8)
+    let mut i = from
+    let first_b = needle[0]
+    let last_b = needle[nlen - 1]
+    while i <= limit {
+        let hit = bulk_pair(haystack, pair, i + off)
+        if hit > limit + off { return Found { index: len(haystack), ok: false } }
+        let start = hit - off
+        if haystack[start] == first_b && haystack[start + nlen - 1] == last_b {
+            if nlen <= 3 || starts_with(haystack[start..], needle) {
+                return Found { index: start, ok: true }
+            }
+        }
+        if nlen >= 3 {
+            off = off + 1
+            if off + 1 == nlen { off = 0 }
+            pair = cast(u16, needle[off]) | (cast(u16, needle[off + 1]) << 8)
+        }
+        i = start + 1
     }
     Found { index: len(haystack), ok: false }
 }

@@ -1,0 +1,7 @@
+import ed25519_core
+
+pub fn verify(signature: u8[], key: u8[], message: u8[]) -> u32 {
+    ed25519_core::verify(signature, key, message)
+}
+
+fn main() { 0 }

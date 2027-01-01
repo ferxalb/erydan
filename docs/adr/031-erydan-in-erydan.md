@@ -59,7 +59,13 @@ The record of a part now covers its products as well as its inputs, so a product
 
 ## Extension: SHA-512 and BLAKE2b
 
-The two hashes behind `ery update` are a part, digest64.ery with the modules sha512 and blake2b, one for each hash. The C of both is gone, and driver/digest64.c has the calls alone. Bytes go in as whole blocks, at most 1,048,576 of them at a time, and the end takes what is left. `minisign` holds the results against another tool around the ends of a block and of such a piece. The curve is still C.
+The two hashes behind `ery update` are a part, digest64.ery with the modules sha512 and blake2b, one for each hash. The C of both is gone, and driver/digest64.c has the calls alone. Bytes go in as whole blocks, at most 1,048,576 of them at a time, and the end takes what is left. `minisign` holds the results against another tool around the ends of a block and of such a piece. At that point the curve verifier was still C.
+
+## Extension: Ed25519 verification
+
+`tooling/erydan/ed25519_core.ery` verifies Ed25519 signatures and imports `sha512.ery`. `tooling/erydan/ed25519.ery` exports that function for the driver part. `driver/ed25519.c` keeps the driver interface and calls the part. The input limit, strict scalar check, point decoding and signature result are the same as before. The public part returns `u32` with 0 or 1 so the generated C part can use the unsigned-only part interface on hosts without native libraries. On x86_64 Linux and macOS the entry is native code accepted by the validator and witness.
+
+The C implementation is kept only as `tests/conformance/ed25519_reference.c`. `minisign` compares it with the Erydan part over the RFC 8032 vectors, bit changes, malformed scalars, a null pointer for an empty message and messages at and above the 1,088-byte limit. `ed25519_engines` checks the same Erydan core in the interpreter and native output against invalid scalar and point encodings. The RFC vectors and the test signer provide independent expected signatures.
 
 ## Consequences
 

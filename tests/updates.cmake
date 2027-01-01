@@ -1,12 +1,18 @@
 # The suites of `ery update` (included from CMakeLists.txt).
 if(UNIX AND NOT CMAKE_CROSSCOMPILING)
-  # The hashes, the curve and the format, and the signer for the suite below.
+  # The hashes, Ed25519 reference, signature format and signer for the suite below.
   add_executable(minisign_test tests/conformance/minisign.c tests/conformance/signer.c
-    driver/minisign.c driver/ed25519.c driver/digest64.c)
+    tests/conformance/ed25519_reference.c driver/minisign.c driver/ed25519.c
+    driver/digest64.c)
   add_dependencies(minisign_test made)
-  target_link_libraries(minisign_test PRIVATE ${digest64_object})
+  target_link_libraries(minisign_test PRIVATE ${digest64_object} ${ed25519_object})
   add_test(NAME minisign COMMAND minisign_test)
   set_tests_properties(minisign PROPERTIES TIMEOUT 60)
+  add_test(NAME ed25519_engines COMMAND ${CMAKE_COMMAND}
+    -Dcli=$<TARGET_FILE:erydan> -Droot=${PROJECT_SOURCE_DIR} -Dlinks=${links}
+    -Dtarget=${host_target}
+    -P ${PROJECT_SOURCE_DIR}/tests/differential/ed25519.cmake)
+  set_tests_properties(ed25519_engines PROPERTIES TIMEOUT 120)
   add_executable(release_test tests/conformance/release.c driver/release.c)
   add_test(NAME release COMMAND release_test)
   set_tests_properties(release PROPERTIES TIMEOUT 60)

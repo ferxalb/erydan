@@ -79,7 +79,9 @@ Left to do:
 
 - **ARM64 has another runtime**, whose `new` did not change.
 - **Loops that stay slower than optimized C**: see [loops over bytes](#loops-over-bytes-and-ewc).
-- **C that is next**: driver/ed25519.c, then the parts of the native backend that `stage` links and that so stay twice. The frontend, the validator and the witness need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
+- **Ed25519**: `tooling/erydan/ed25519_core.ery` verifies signatures with SHA-512 from `sha512.ery`; `ed25519.ery` exports it and `driver/ed25519.c` is the adapter. `minisign` compares the Erydan verifier with the C test reference and checks the RFC vectors and message-size boundary. `ed25519_engines` compares interpreter and native results for invalid scalar and point encodings. The next C implementation to move is in the native backend. The frontend, validator and witness still need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
+
+On `macOS 26 x86_64` in Release, `minisign` passed with both the verified native part and `-DERYDAN_C_PARTS=ON`, in 6.4 s and 5.4 s. `ed25519_engines` and `format` passed in 0.5 s each; `built_parts` passed in 3.5 s. These are suite runtimes, not an Ed25519 throughput comparison. The local gates, sanitizers and checks selected by `tooling/affected.cmake` have not run for this change.
 
 | Check of this change | Host | Result |
 | --- | --- | --- |
@@ -177,21 +179,21 @@ The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_6
 
 What failed and is corrected:
 
-* **`serve_tls`, a limit of the test.** TLS of macOS waited for the rest of what a client without TLS had sent, and the idle connection of the test was over by then. The test ends its side now. A client that stops in the middle of a record shows the same on Linux.
-* **`watch`, a limit of the test.** Its first case starts 150 processes, which took nearly all of the 20 s for a case. The limit is 50 s, and a wake that is lost still fails.
-* **Three defects that 0bc7e73 had and v0.0.1 has not**, found by the review of the pull request while every check was green. `serve_burst` has them since 5d9437a, and the planted defects 808 to 811 stand for them. A body that was there whole could take the last memory of a server with large limits (E405). A response that could not be sent in time was followed by another one on the same connection. A connection whose responses had waited used a processor while it was idle.
+- **`serve_tls`, a limit of the test.** TLS of macOS waited for the rest of what a client without TLS had sent, and the idle connection of the test was over by then. The test ends its side now. A client that stops in the middle of a record shows the same on Linux.
+- **`watch`, a limit of the test.** Its first case starts 150 processes, which took nearly all of the 20 s for a case. The limit is 50 s, and a wake that is lost still fails.
+- **Three defects that 0bc7e73 had and v0.0.1 has not**, found by the review of the pull request while every check was green. `serve_burst` has them since 5d9437a, and the planted defects 808 to 811 stand for them. A body that was there whole could take the last memory of a server with large limits (E405). A response that could not be sent in time was followed by another one on the same connection. A connection whose responses had waited used a processor while it was idle.
 
 ### Time limits on `macOS 26 x86_64`
 
 **Corrected** on the follow-up branch without reducing program counts or checks:
 
-* **`native` split** into `native` (handwritten, traps, non-termination), `native_random` (generated cases 0..19) and `native_random_1` (20..39), `TIMEOUT 200`. `native_random` and `native_random_1` were added to tests/harness.cmake.
-* **`memory_native` split** into `memory_native` (handwritten, traps, non-termination), `memory_random` (2,000 generated, 12 native) and `memory_random_1` (2,000 generated, 12 native), `TIMEOUT 200`, and `memory_random` / `memory_random_1` were added to tests/defects.cmake.
-* **`compose_random` and `compose_random_1` balanced** to 12 native cases each (from 24 / 0) across the 10,000 generated programs, `TIMEOUT 270`.
-* **`typed_native` split** into `typed_native` (examples and sweeps) and `typed_native_1` (traps, legacy numbers and allocation failures), and **`typed_random` split** into `typed_random` (5,000 generated, 12 native) and `typed_random_1` (5,000 generated, 12 native) with a 180 s generator limit in tests/differential/typed.cmake; `TIMEOUT 240` for all typed differential suites.
-* **`driver`:** `TOOL_DEADLINE_MS=2500` and `TIMEOUT 120` in CMakeLists.txt, with `stray` child pause raised to 6,000 ms (`< 2.5` check), `hang` child pause raised to 4,000 ms, `hang` lower bound `>= 2.25`, and `survived` wait raised to 4,500 ms in tests/conformance/driver.c. Planting the defect that removes `kill(-child, SIGKILL)` in driver/posix.c was noticed by `driver` (`failed line 362: access("survived", F_OK) != 0`).
-* **Sanitizer margins:** under `SANITIZE`, `edition` and `edition_web` have `TIMEOUT 300`, `watch` `TIMEOUT 420`, `direct` and `protocol` `TIMEOUT 240`, and `streams_programs`, `access_programs`, `streams_random` and `update` `TIMEOUT 180`.
-* `scalar_native_*` and `campaign_*` moved to tests/campaigns.cmake so CMakeLists.txt stays under 1,000 lines (944 lines).
+- **`native` split** into `native` (handwritten, traps, non-termination), `native_random` (generated cases 0..19) and `native_random_1` (20..39), `TIMEOUT 200`. `native_random` and `native_random_1` were added to tests/harness.cmake.
+- **`memory_native` split** into `memory_native` (handwritten, traps, non-termination), `memory_random` (2,000 generated, 12 native) and `memory_random_1` (2,000 generated, 12 native), `TIMEOUT 200`, and `memory_random` / `memory_random_1` were added to tests/defects.cmake.
+- **`compose_random` and `compose_random_1` balanced** to 12 native cases each (from 24 / 0) across the 10,000 generated programs, `TIMEOUT 270`.
+- **`typed_native` split** into `typed_native` (examples and sweeps) and `typed_native_1` (traps, legacy numbers and allocation failures), and **`typed_random` split** into `typed_random` (5,000 generated, 12 native) and `typed_random_1` (5,000 generated, 12 native) with a 180 s generator limit in tests/differential/typed.cmake; `TIMEOUT 240` for all typed differential suites.
+- **`driver`:** `TOOL_DEADLINE_MS=2500` and `TIMEOUT 120` in CMakeLists.txt, with `stray` child pause raised to 6,000 ms (`< 2.5` check), `hang` child pause raised to 4,000 ms, `hang` lower bound `>= 2.25`, and `survived` wait raised to 4,500 ms in tests/conformance/driver.c. Planting the defect that removes `kill(-child, SIGKILL)` in driver/posix.c was noticed by `driver` (`failed line 362: access("survived", F_OK) != 0`).
+- **Sanitizer margins:** under `SANITIZE`, `edition` and `edition_web` have `TIMEOUT 300`, `watch` `TIMEOUT 420`, `direct` and `protocol` `TIMEOUT 240`, and `streams_programs`, `access_programs`, `streams_random` and `update` `TIMEOUT 180`.
+- `scalar_native_*` and `campaign_*` moved to tests/campaigns.cmake so CMakeLists.txt stays under 1,000 lines (944 lines).
 
 On `Ubuntu 24 x86_64`, Release, 93 of 94 suites of the `local` gates passed (`netx_engines` exited 41 because the container hard file-descriptor limit is 4,096) and all 17 modified/split differential, `driver`, `edition_web` and `affected` suites passed; `watch` failed on this container kernel because `wait4` reports `ru_maxrss == 0` for an immediately exiting child (`plain, in time: used.ru_maxrss > 0`), while passing on CI `Ubuntu 24 x86_64` and `macOS 26`. `tooling/affected.cmake` selects no extra checks.
 
@@ -228,7 +230,7 @@ Not run: sanitizers, anything on Linux or arm64, and the planted defects that `t
 - **After a streaming handler that took long, its connection may stay idle for longer than the timeout**, by the time of the handler.
 - **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
 - **tests/harness.cmake takes `serve_tls` for granted** where /usr/bin has `openssl` and `curl`. CMakeLists.txt makes that suite on Linux only if it finds the development files of OpenSSL too, so without them tests/defects.cmake ends before it plants anything.
-- **A redirect has no reason phrase**, `HTTP/1.1 303 `, which is allowed.
+- **A redirect has no reason phrase**, `HTTP/1.1 303`, which is allowed.
 - **HTTPS on Linux needs the C backend** and OpenSSL. Native code there has no TLS.
 
 ### Runners of macOS

@@ -19,6 +19,15 @@
       exit(1);                                                                 \
     }                                                                          \
   while (0)
+bool ed25519_check_reference(const uint8_t signature[64], const uint8_t key[32],
+                             const uint8_t *message, size_t n);
+static bool verifies(const uint8_t signature[64], const uint8_t key[32],
+                     const uint8_t *message, size_t n) {
+  const bool erydan = ed25519_check(signature, key, message, n);
+  const bool reference = ed25519_check_reference(signature, key, message, n);
+  NEED(erydan == reference);
+  return erydan;
+}
 static size_t bytes_of(const char *hex, uint8_t *out) {
   size_t n = 0;
   for (; hex[2 * n]; n++) {
@@ -99,22 +108,30 @@ static void curve(void) {
     bytes_of(known[k].key, key);
     bytes_of(known[k].signature, signature);
     const size_t n = bytes_of(known[k].message, message);
-    NEED(ed25519_check(signature, key, message, n));
+    NEED(verifies(signature, key, message, n));
+    if (!n)
+      NEED(verifies(signature, key, NULL, 0));
     signer_ed25519(seed, message, n, of, made);
     NEED(!memcmp(of, key, 32) && !memcmp(made, signature, 64));
     const unsigned step = k ? 7 : 1; /* every bit of the first */
     for (unsigned b = 0; b < 64 * 8; b += step) {
       signature[b / 8] ^= (uint8_t)(1 << b % 8);
-      NEED(!ed25519_check(signature, key, message, n));
+      NEED(!verifies(signature, key, message, n));
       signature[b / 8] ^= (uint8_t)(1 << b % 8);
     }
     for (unsigned b = 0; b < 32 * 8; b += step) {
       key[b / 8] ^= (uint8_t)(1 << b % 8);
-      NEED(!ed25519_check(signature, key, message, n));
+      NEED(!verifies(signature, key, message, n));
       key[b / 8] ^= (uint8_t)(1 << b % 8);
     }
-    NEED(!n || !ed25519_check(signature, key, message, n - 1));
+    NEED(!n || !verifies(signature, key, message, n - 1));
   }
+  uint8_t seed[32], longest[SIGNED_MOST], longest_key[32], longest_signature[64];
+  bytes_of(known[0].seed, seed);
+  memset(longest, 0xa5, sizeof longest);
+  signer_ed25519(seed, longest, sizeof longest, longest_key, longest_signature);
+  NEED(verifies(longest_signature, longest_key, longest, sizeof longest));
+  NEED(!verifies(longest_signature, longest_key, longest, sizeof longest + 1));
   /* The same signature with the order added to its second half is another
      spelling, and none is accepted. */
   static const uint8_t order[32] = {
@@ -130,9 +147,9 @@ static void curve(void) {
     signature[32 + k] = (uint8_t)carry;
     carry >>= 8;
   }
-  NEED(!ed25519_check(signature, key, NULL, 0));
+  NEED(!verifies(signature, key, NULL, 0));
   /* A message longer than there is room for is refused and not read. */
-  NEED(!ed25519_check(signature, key, NULL, SIGNED_MOST + 1));
+  NEED(!verifies(signature, key, NULL, SIGNED_MOST + 1));
 }
 static Checked check(const char *key, const char *bytes, const char *text,
                        size_t length) {

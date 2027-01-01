@@ -1,0 +1,18 @@
+import ed25519_core
+
+fn main() -> u64 {
+    let signature = array(u8, 64)
+    let mut noncanonical = copy(signature)
+    noncanonical[63] = 255u8
+    let key = array(u8, 32)
+    if ed25519_core::verify(noncanonical, key, b"") != 0u32 { return 1 }
+    let mut invalid_key = copy(key)
+    let mut i = 0
+    while i < 32 {
+        invalid_key[i] = 255u8
+        i = i + 1
+    }
+    invalid_key[31] = 127u8
+    if ed25519_core::verify(signature, invalid_key, b"") != 0u32 { return 2 }
+    0
+}

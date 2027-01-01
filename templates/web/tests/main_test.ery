@@ -1,0 +1,14 @@
+use web
+use routes
+
+test "health is ok"
+    res = routes.health(web.request("GET", "/health", ""))
+    assert res.code == 200
+    assert res.content() == "\{\"status\":\"ok\"\}"
+end
+
+test "a name comes from the route"
+    req = web.request_for("/hello/:name", "GET", "/hello/Ada", "")
+    res = routes.hello(move(req))
+    assert res.content() == "\{\"hello\":\"Ada\"\}"
+end

@@ -1,0 +1,25 @@
+# These ask for no file, so a test run leaves the notes as they are.
+use web
+use notes
+
+test "health is ok"
+    res = notes.health(web.request("GET", "/health", ""))
+    assert res.code == 200
+end
+
+test "a title is one line"
+    assert notes.acceptable("buy bread")
+    assert not notes.acceptable("")
+    assert not notes.acceptable("two\nlines")
+end
+
+test "a body that is no note is refused"
+    res = notes.create(web.request("POST", "/notes", "nothing"))
+    assert res.code == 422
+end
+
+test "a number that is none is not found"
+    req = web.request_for("/notes/:id", "GET", "/notes/zero", "")
+    res = notes.show(move(req))
+    assert res.code == 404
+end

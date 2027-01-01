@@ -1,0 +1,25 @@
+use args
+use fs
+use measure
+
+def main()
+    if args.count() != 1
+        print_error("usage: ery run -- FILE")
+        return 2
+    end
+    name = own(Byte, 255)
+    named = args.get(0, name)
+    if named.status != args.Status.Ok
+        print_error("the name of the file is too long")
+        return 2
+    end
+    data = own(Byte, 65536)
+    got = fs.read_file(name[..named.count], data)
+    if got.status != fs.Status.Ok
+        print_error("the file cannot be read")
+        return 1
+    end
+    text = data[..got.count]
+    print("{measure.lines(text)} lines, {measure.words(text)} words, {got.count} bytes")
+    0
+end

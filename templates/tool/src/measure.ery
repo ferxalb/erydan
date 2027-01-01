@@ -1,0 +1,17 @@
+# What is counted needs nothing of the host, so tests can reach it.
+pub def lines(data: Bytes) -> UInt
+    data.count('\n')
+end
+
+pub def words(data: Bytes) -> UInt
+    total = 0
+    inside = false
+    for c in data
+        blank = c == ' ' or c == '\n' or c == '\t' or c == '\r'
+        if not blank and not inside
+            total += 1
+        end
+        inside = not blank
+    end
+    total
+end

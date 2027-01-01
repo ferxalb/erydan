@@ -31,6 +31,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | Subsystem | Owns | Writes | Lives | Interface |
 | --- | --- | --- | --- | --- |
 | driver | arguments, paths, the sources of the modules (`Loaded`), JSON output, child processes | driver | one command | the command line, [JSON schemas](../schemas) |
+| templates | the files that a new project gets. The build turns them into bytes of the driver (driver/starter.c.in) | nobody | the driver | `starter_named` in driver/project.h |
 | compile.c | the program allocation, the order of the stages | see `IR` below | until `release` | include/erydan/ery.h |
 | compiler/std | the source of the standard library, which the build turns into bytes of the compiler | nobody | the compiler | library.h, `standard_source` |
 | compiler/frontend | tokens, scope, bindings, owners and loans in the source (`Parser`); names, module items, generics and instances (`Frontend`) | frontend | one call of `parse` | parser.h, program.h, `parse` in internal.h |

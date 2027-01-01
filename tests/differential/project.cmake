@@ -296,6 +296,185 @@ expect(1 "a project is there")
 ery(run)
 expect(0 "the project runs")
 
+# Every kind of project is one: checked, laid out, tested and built.
+set(at ${work})
+ery(templates)
+expect(0 templates)
+string(REGEX MATCHALL "\n  [a-z]+ " kinds "\n${out}")
+string(REGEX REPLACE "[\n ]" "" kinds "${kinds}")
+same("${kinds}" "cli;web;api;tool;wasm")
+file(GLOB there RELATIVE ${root}/templates ${root}/templates/*)
+list(LENGTH there count)
+same("${count}" 5)
+foreach(kind ${kinds})
+  set(at ${work})
+  ery(new from-${kind} --template ${kind})
+  expect(0 "a project of the kind ${kind}")
+  set(at ${work}/from-${kind})
+  # What the project got is what the repository shows.
+  file(GLOB_RECURSE sources RELATIVE ${root}/templates/${kind} ${root}/templates/${kind}/*.ery)
+  foreach(source ${sources})
+    file(SHA256 ${root}/templates/${kind}/${source} want)
+    file(SHA256 ${at}/${source} got)
+    same("${got}" "${want}")
+  endforeach()
+  ery(check)
+  expect(0 "${kind} is checked")
+  ery(fmt --check)
+  expect(0 "${kind} is laid out")
+  ery(test)
+  expect(0 "the tests of ${kind}")
+  says(" 0 failed")
+  ery(build)
+  expect(0 "${kind} is built")
+endforeach()
+# --web is the short way to say one of them, and only one may be said.
+set(at ${work})
+ery(new short --web)
+expect(0 "--web")
+file(READ ${work}/short/src/routes.ery got)
+file(READ ${root}/templates/web/src/routes.ery want)
+same("${got}" "${want}")
+foreach(bad "--template;nothing" "--web;--template;api" "--template")
+  ery(new refused ${bad})
+  expect(2 "${bad}")
+  says("E012")
+  if(EXISTS ${work}/refused)
+    message(FATAL_ERROR "a refused project left a directory")
+  endif()
+endforeach()
+ery(run --template cli)
+expect(2 "a template is for a new project")
+file(MAKE_DIRECTORY ${work}/init-api)
+set(at ${work}/init-api)
+ery(init --template api)
+expect(0 "init of a kind")
+
+# The API keeps what it is sent, and refuses what is one byte too long.
+string(REPEAT "a" 200 longest)
+file(WRITE ${at}/tests/kept_test.ery "use web
+use notes
+
+test \"notes are kept and found\"
+    first = notes.create(web.request(\"POST\", \"/notes\", \"\\{\\\"title\\\":\\\"${longest}\\\"\\}\"))
+    assert first.code == 201
+    second = notes.create(web.request(\"POST\", \"/notes\", \"\\{\\\"title\\\":\\\"two\\\"\\}\"))
+    assert second.content() == \"\\{\\\"id\\\":2,\\\"title\\\":\\\"two\\\"\\}\"
+    req = web.request_for(\"/notes/:id\", \"GET\", \"/notes/2\", \"\")
+    found = notes.show(move(req))
+    assert found.content() == \"\\{\\\"id\\\":2,\\\"title\\\":\\\"two\\\"\\}\"
+    counted = notes.index(web.request(\"GET\", \"/notes\", \"\"))
+    assert counted.content() == \"\\{\\\"count\\\":2\\}\"
+    long = notes.create(web.request(\"POST\", \"/notes\", \"\\{\\\"title\\\":\\\"${longest}a\\\"\\}\"))
+    assert long.code == 422
+end
+")
+ery(test tests/kept_test.ery)
+expect(0 "notes")
+file(READ ${at}/note-2 got)
+same("${got}" "two")
+if(EXISTS ${at}/note-3)
+  message(FATAL_ERROR "a refused note was kept")
+endif()
+
+# A damaged note is an answer and never the end of the server. A file cut short
+# can end inside a character. The others are no UTF-8 either: too long a form, a
+# surrogate, a number past the last one and a byte that only continues.
+string(ASCII 99 97 102 195 cut)
+string(ASCII 226 130 cut_three)
+string(ASCII 240 159 152 cut_four)
+string(ASCII 192 175 overlong)
+string(ASCII 237 160 128 surrogate)
+string(ASCII 244 144 128 128 beyond)
+string(ASCII 128 lone)
+string(ASCII 99 97 102 195 169 32 226 130 172 32 240 159 152 128 whole)
+set(n 0)
+foreach(damaged cut cut_three cut_four overlong surrogate beyond lone whole)
+  math(EXPR n "${n} + 1")
+  file(WRITE ${at}/note-${n} "${${damaged}}")
+  set(code 500)
+  if(damaged STREQUAL "whole")
+    set(code 200)
+  endif()
+  file(WRITE ${at}/tests/damaged_test.ery "use web
+use notes
+
+test \"what is no UTF-8 is an error\"
+    req = web.request_for(\"/notes/:id\", \"GET\", \"/notes/${n}\", \"\")
+    res = notes.show(move(req))
+    assert res.code == ${code}
+end
+")
+  ery(test tests/damaged_test.ery)
+  expect(0 "a note that is ${damaged}")
+endforeach()
+file(REMOVE ${at}/tests/damaged_test.ery)
+
+# A lookup that fails stops the count, and no note is made after it. A link to
+# itself cannot be opened by anybody.
+file(MAKE_DIRECTORY ${work}/lookup/sealed)
+set(at ${work}/lookup)
+ery(init --template api)
+expect(0 "a project whose lookups fail")
+file(WRITE ${at}/src/main.ery "use web
+use notes
+
+def main()
+    listed = notes.index(web.request(\"GET\", \"/notes\", \"\"))
+    made = notes.create(web.request(\"POST\", \"/notes\", \"\\{\\\"title\\\":\\\"a\\\"\\}\"))
+    print(\"{listed.code} {made.code}\")
+    0
+end
+")
+ery(build)
+expect(0 "build")
+file(CREATE_LINK note-1 ${at}/note-1 SYMBOLIC)
+execute_process(COMMAND ${at}/build/debug/lookup WORKING_DIRECTORY ${at} TIMEOUT 20
+  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+expect(0 "a note that cannot be opened")
+same("${out}" "500 500\n")
+# In a directory that may not be searched every lookup fails, which the count
+# once took for a note each time, until its number overflowed. Root may search.
+execute_process(COMMAND id -u OUTPUT_VARIABLE user OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT user STREQUAL "0")
+  execute_process(COMMAND /bin/sh -c "chmod 600 . && exec \"$1\"" sh ${at}/build/debug/lookup
+    WORKING_DIRECTORY ${at}/sealed TIMEOUT 20
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  file(CHMOD ${at}/sealed PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  expect(0 "lookups that all fail")
+  same("${out}" "500 500\n")
+endif()
+
+# init over a program that is there says what it allows it and what it left.
+file(MAKE_DIRECTORY ${work}/adopt/src)
+set(at ${work}/adopt)
+file(WRITE ${at}/src/main.ery "def main()\n    0\nend\n")
+file(WRITE ${at}/.gitignore "mine\n")
+ery(init --template api)
+expect(0 "init over a program")
+says("ery.toml allows the program: network, files\n")
+says("kept src/main.ery, which was there\n")
+says("kept .gitignore, which was there\n")
+says("add these lines to .gitignore if they are missing:\n/build/\n/note-*\n")
+file(READ ${at}/.gitignore got)
+same("${got}" "mine\n")
+# A kind without permissions in a new directory has nothing to say.
+set(at ${work})
+ery(new silent)
+expect(0 "nothing to say")
+same("${out}" "created silent\n  cd silent\n  ery run\n")
+
+# The command of the template `tool` counts a file.
+set(at ${work}/from-tool)
+file(WRITE ${at}/words.txt "one two\nthree\n")
+ery(run -- words.txt)
+expect(0 "the tool")
+same("${out}" "2 lines, 3 words, 14 bytes\n")
+ery(run)
+expect(2 "the tool without a file")
+ery(run -- absent)
+expect(1 "the tool with a file that is not there")
+
 # One program on every backend, with one output.
 set(at ${work})
 configure_file(${root}/examples/edition/tour.ery ${work}/tour.ery COPYONLY)
@@ -327,7 +506,8 @@ expect(0 "with permission")
 file(MAKE_DIRECTORY ${work}/documents)
 file(WRITE ${work}/documents/names.ery "pub def function()\nend\n")
 set(programs 0)
-foreach(document README.md docs/language/edition.md docs/language/web.md docs/projects.md)
+foreach(document README.md docs/language/edition.md docs/language/web.md docs/projects.md
+    skills/erydan/SKILL.md skills/erydan-backend/SKILL.md)
   file(READ ${root}/${document} rest)
   while(TRUE)
     string(FIND "${rest}" "```erydan\n" from)

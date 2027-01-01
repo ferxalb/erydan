@@ -21,6 +21,28 @@ macos define cli,cli_unix,cli_posix HOST_NETX=1
 macos flags netx -mmacosx-version-min=13.0
 macos frameworks Security CoreFoundation
 std io args fs text net http json netx web core console model site serve
+# The files of the projects that `ery new` makes: a name and its file.
+starter cli_readme templates/cli/README.md
+starter cli_main templates/cli/src/main.ery
+starter cli_module templates/cli/src/greeting.ery
+starter cli_test templates/cli/tests/main_test.ery
+starter web_readme templates/web/README.md
+starter web_main templates/web/src/main.ery
+starter web_module templates/web/src/routes.ery
+starter web_test templates/web/tests/main_test.ery
+starter api_readme templates/api/README.md
+starter api_main templates/api/src/main.ery
+starter api_module templates/api/src/notes.ery
+starter api_store templates/api/src/store.ery
+starter api_test templates/api/tests/main_test.ery
+starter tool_readme templates/tool/README.md
+starter tool_main templates/tool/src/main.ery
+starter tool_module templates/tool/src/measure.ery
+starter tool_test templates/tool/tests/main_test.ery
+starter wasm_readme templates/wasm/README.md
+starter wasm_main templates/wasm/src/main.ery
+starter wasm_module templates/wasm/src/math.ery
+starter wasm_test templates/wasm/tests/main_test.ery
 source core compiler/compile.c
 source core compiler/ir/arena.c
 source core compiler/ir/graph.c

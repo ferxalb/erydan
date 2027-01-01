@@ -24,7 +24,8 @@
 /* What the options of these commands say. */
 typedef struct {
   const char *file; /* or NULL for the project */
-  bool release, debug, wasm, web, check, json, out_json, files, net;
+  const char *kind; /* of a new project, or NULL */
+  bool release, debug, wasm, check, json, out_json, files, net;
   Backend backend;
   unsigned edition; /* 0 none, 1 Classic, 2 the 2026 edition */
   unsigned seconds; /* for one test */
@@ -48,8 +49,10 @@ static const char help[] =
     "  ery test                  run its tests\n"
     "\n"
     "Projects\n"
-    "  ery new NAME [--web]     a new directory with a project in it\n"
-    "  ery init [--web]         a project in this directory\n"
+    "  ery new NAME             a new directory with a project in it\n"
+    "  ery init                 a project in this directory\n"
+    "  --template T | --web     the kind of project, cli if not said\n"
+    "  ery templates            the kinds there are\n"
     "  ery run [-- WORDS]       build and run the project\n"
     "  ery check                find errors without a build\n"
     "  ery build                a native program in build/debug\n"
@@ -116,8 +119,10 @@ static bool options(int argc, char **argv, Options *o) {
       o->backend = BACKEND_C, k++;
     else if (!strcmp(w, "--backend") && !strcmp(next, "wasm"))
       o->backend = BACKEND_WASM, k++;
-    else if (!strcmp(w, "--web"))
-      o->web = true;
+    else if (!strcmp(w, "--web") && !o->kind)
+      o->kind = "web";
+    else if (!strcmp(w, "--template") && !o->kind && *next && *next != '-')
+      o->kind = next, k++;
     else if (!strcmp(w, "--check"))
       o->check = true;
     else if (!strcmp(w, "--json"))
@@ -540,6 +545,14 @@ static int format(Work *w) {
 }
 static int create(const Options *o, bool here) {
   char name[65], path[PATH_ROOM];
+  const Starter *kind = starter_named(o->kind ? o->kind : "cli");
+  if (!kind)
+    return refuse(o,
+                  (Error){12,
+                          {0, 0},
+                          "there is no such template, see ery templates",
+                          0},
+                  NULL);
   if (here) {
     const char *slash = getcwd(path, sizeof path) ? strrchr(path, '/') : NULL;
     if (!slash || !project_name(slash + 1, name))
@@ -568,7 +581,7 @@ static int create(const Options *o, bool here) {
       return refuse(o, (Error){19, {0, 0}, "the directory cannot be used", 0},
                     name);
   }
-  if (!write_project(name, o->web))
+  if (!write_project(name, kind))
     return refuse(o, (Error){19, {0, 0}, "a file cannot be written", 0}, name);
   printf("created %s\n%s%s%s  ery run\n", name, here ? "" : "  cd ",
          here ? "" : name, here ? "" : "\n");
@@ -675,7 +688,7 @@ static bool sensible(const char *c, const Options *o) {
   if (makes)
     return o->file && !o->release && !o->debug && !o->wasm && !o->backend &&
            !o->out_json && !o->check && !o->count;
-  if (o->web && !begins)
+  if (o->kind && !begins)
     return false;
   if (o->release && o->debug)
     return false;
@@ -712,7 +725,7 @@ static bool shows_classic(const char *path) {
 bool develop(int argc, char **argv, int *status) {
   static const char *const commands[] = {
       "new",   "init",   "run",     "check", "build",   "test",  "fmt",
-      "clean", "doctor", "targets", "version"};
+      "clean", "doctor", "targets", "version", "templates"};
   if (argc == 1 ||
       (argc == 2 && (!strcmp(argv[1], "help") || !strcmp(argv[1], "--help") ||
                      !strcmp(argv[1], "-h")))) {
@@ -751,6 +764,8 @@ bool develop(int argc, char **argv, int *status) {
   *status = 0;
   if (!strcmp(c, "version"))
     printf("erydan %s\n", erydan_version);
+  else if (!strcmp(c, "templates"))
+    list_starters(stdout);
   else if (!strcmp(c, "targets"))
     *status = targets();
   else if (!strcmp(c, "doctor"))

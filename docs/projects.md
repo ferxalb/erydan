@@ -11,8 +11,9 @@ ery test
 
 | Command | Does |
 | --- | --- |
-| `ery new NAME [--web]` | makes the directory NAME with a program, or a server, and its test |
-| `ery init [--web]` | the same in this directory. Files that are there stay as they are |
+| `ery new NAME [--template T]` | makes the directory NAME with a [project](#templates) and its tests |
+| `ery init [--template T]` | the same in this directory. Files that are there stay as they are, and each is named |
+| `ery templates` | lists the kinds of project |
 | `ery run [-- WORDS]` | builds what changed and runs it. WORDS are its arguments |
 | `ery check` | reads the program and shows the first error |
 | `ery build [--debug \| --release] [--backend native \| c \| wasm] [--json]` | builds the project with an explicit profile and backend; compatible projects default to `native` in both debug and release |
@@ -32,6 +33,39 @@ Commands work from every directory of the project. `run`, `check` and `fmt` also
 | 2 | the command line or the manifest is wrong, or a permission is missing |
 
 `ery run` ends with the status of the program once that has started.
+
+## Templates
+
+| `--template` | Makes | Permissions |
+| --- | --- | --- |
+| `cli`, if none is named | a program with a module | none |
+| `web`, also `--web` | a web server with routes | network |
+| `api` | a JSON API on the port 8080: validation, and notes kept as files | network, files |
+| `tool` | a command that takes the name of a file and counts it | files |
+| `wasm` | functions for a [WebAssembly module](language/portable.md), with `target = "wasm"` | none |
+
+The permissions hold for whatever program is in the project, also one that was
+there before `ery init`, so a kind that has some prints them. A `.gitignore`
+that was there is not changed: the lines that it may lack are printed.
+
+Each has tests and a `README.md` that says what it does and does not. The
+[files](../templates/) are part of the compiler, so making a project reads
+nothing from the network. A name that is no template is E012, and nothing is
+made. The `api` project creates and reads records. It cannot update or delete
+one, as [`std::fs`](language/files.md#files) cannot.
+
+## Skills for coding agents
+
+[`skills/`](../skills/) teaches an agent the language and the commands
+(`erydan`) and how to write a server (`erydan-backend`). Each is a directory
+with a `SKILL.md`, the format of skills.sh:
+
+```sh
+npx skills add ferxalb/erydan
+```
+
+That command is not part of Erydan. It needs Node.js, and `ery` never runs it.
+Every program in the skills is checked by the `project` suite.
 
 ## Files
 

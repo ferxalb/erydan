@@ -1,0 +1,3 @@
+pub def hello(name: Text)
+    "Hello, {name}!"
+end

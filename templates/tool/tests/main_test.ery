@@ -1,0 +1,10 @@
+use measure
+
+test "counts words and lines"
+    assert measure.words("one two\nthree\n") == 3
+    assert measure.lines("one two\nthree\n") == 2
+end
+
+test "nothing has nothing"
+    assert measure.words("") == 0
+end

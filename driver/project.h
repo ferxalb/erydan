@@ -17,9 +17,15 @@ typedef struct {
    whose text is then given and is the caller's, or with *text NULL if there is
    no manifest. */
 bool open_project(Project *, unsigned char **text, size_t *bytes, Error *);
+/* A kind of project: templates/NAME. */
+typedef struct Starter Starter;
+/* The kind of this name, or NULL. */
+const Starter *starter_named(const char *name);
+/* A line for each kind. */
+void list_starters(FILE *);
 /* A new project in the working directory. A file that is there stays as it is,
    but an ery.toml is refused. False if one cannot be written. */
-bool write_project(const char *name, bool web);
+bool write_project(const char *name, const Starter *);
 /* The name of a directory as one of a project, or false. */
 bool project_name(const char *from, char out[65]);
 #endif

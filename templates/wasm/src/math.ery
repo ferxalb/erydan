@@ -1,0 +1,11 @@
+# Functions that need nothing of their host, for native code and WebAssembly.
+pub def gcd(first: UInt, second: UInt) -> UInt
+    a = first
+    b = second
+    while b != 0
+        rest = a % b
+        a = b
+        b = rest
+    end
+    a
+end

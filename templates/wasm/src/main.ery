@@ -1,0 +1,13 @@
+use math
+
+# The public functions of this file are the exports of the module.
+pub def gcd(first: UInt, second: UInt) -> UInt
+    math.gcd(first, second)
+end
+
+def main()
+    if gcd(48, 36) != 12
+        return 1
+    end
+    0
+end

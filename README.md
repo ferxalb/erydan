@@ -36,6 +36,11 @@ ery new hello
 (cd hello && ery run && ery test)
 ```
 
+`ery new NAME --template api` starts a JSON backend instead, and `ery templates`
+lists the [other kinds](docs/projects.md#templates). A coding agent can learn
+Erydan from the [skills](docs/projects.md#skills-for-coding-agents):
+`npx skills add ferxalb/erydan`.
+
 See [installation](docs/installation.md) for custom prefixes, verification and manual downloads. To build from source, you need CMake 4.5+ and a C17 compiler:
 
 ```sh

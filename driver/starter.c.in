@@ -1,0 +1,24 @@
+/* Made from templates/ by CMakeLists.txt or ery-build: the bytes of each file
+   that a new project gets, with a null behind them. tooling/sources.txt names
+   the files and driver/project.c says which project gets which. */
+const unsigned char starter_cli_readme[] = {@cli_readme_BYTES@0};
+const unsigned char starter_cli_main[] = {@cli_main_BYTES@0};
+const unsigned char starter_cli_module[] = {@cli_module_BYTES@0};
+const unsigned char starter_cli_test[] = {@cli_test_BYTES@0};
+const unsigned char starter_web_readme[] = {@web_readme_BYTES@0};
+const unsigned char starter_web_main[] = {@web_main_BYTES@0};
+const unsigned char starter_web_module[] = {@web_module_BYTES@0};
+const unsigned char starter_web_test[] = {@web_test_BYTES@0};
+const unsigned char starter_api_readme[] = {@api_readme_BYTES@0};
+const unsigned char starter_api_main[] = {@api_main_BYTES@0};
+const unsigned char starter_api_module[] = {@api_module_BYTES@0};
+const unsigned char starter_api_store[] = {@api_store_BYTES@0};
+const unsigned char starter_api_test[] = {@api_test_BYTES@0};
+const unsigned char starter_tool_readme[] = {@tool_readme_BYTES@0};
+const unsigned char starter_tool_main[] = {@tool_main_BYTES@0};
+const unsigned char starter_tool_module[] = {@tool_module_BYTES@0};
+const unsigned char starter_tool_test[] = {@tool_test_BYTES@0};
+const unsigned char starter_wasm_readme[] = {@wasm_readme_BYTES@0};
+const unsigned char starter_wasm_main[] = {@wasm_main_BYTES@0};
+const unsigned char starter_wasm_module[] = {@wasm_module_BYTES@0};
+const unsigned char starter_wasm_test[] = {@wasm_test_BYTES@0};

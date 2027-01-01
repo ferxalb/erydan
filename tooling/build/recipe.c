@@ -25,8 +25,17 @@ typedef struct {
   unsigned nmembers;
   bool archive;
 } Product;
+/* A file of C that holds files as bytes. With `as` its compile has the settings
+   of that group and it holds the files of the `starter` lines, and otherwise the
+   standard library. */
+typedef struct {
+  const char *group, *out, *in, *as;
+} Template;
 typedef struct {
   Member source[LINES];
+  Member starter[TOKENS];
+  Template template[2];
+  unsigned nstarters, ntemplates;
   Part part[FLAGS];
   Flag flag[FLAGS];
   Product product[16];
@@ -35,8 +44,6 @@ typedef struct {
   unsigned ncflags, nframeworks;
   const char *framework[16];
   const char *version, *keys, *maker;
-  const char *template_group, *template_out, *template_in;
-  uint32_t template_action;
   char version_text[32], keys_text[320];
 } Recipe;
 
@@ -142,10 +149,13 @@ static bool one_line(Build *b, Recipe *r, char *line, unsigned depth) {
     r->flag[r->nflags++] = (Flag){token[1], token[2], false};
     return true;
   }
-  if (!strcmp(verb, "template") && n == 4) {
-    r->template_group = token[1];
-    r->template_out = token[2];
-    r->template_in = token[3];
+  if (!strcmp(verb, "starter") && n == 3 && r->nstarters < TOKENS) {
+    r->starter[r->nstarters++] = (Member){token[1], token[2]};
+    return true;
+  }
+  if (!strcmp(verb, "template") && (n == 4 || n == 5) && r->ntemplates < 2) {
+    r->template[r->ntemplates++] =
+        (Template){token[1], token[2], token[3], n == 5 ? token[4] : NULL};
     return true;
   }
   if (!strcmp(verb, "version") && n == 2) {
@@ -315,10 +325,14 @@ static bool take(Build *b, const Recipe *r, Objects *o, const char *source,
 static bool members(Build *b, const Recipe *r, const Product *p, Objects *o) {
   for (unsigned k = 0; k < p->nmembers; k++) {
     const char *member = p->member[k];
-    if (r->template_group && !strcmp(member, r->template_group)) {
+    const Template *t = NULL;
+    for (unsigned j = 0; j < r->ntemplates; j++)
+      if (!strcmp(member, r->template[j].group))
+        t = &r->template[j];
+    if (t) {
       char name[1024];
-      snprintf(name, sizeof name, "@/made/%s", r->template_out);
-      if (!take(b, r, o, keep(b, name, strlen(name)), member))
+      snprintf(name, sizeof name, "@/made/%s", t->out);
+      if (!take(b, r, o, keep(b, name, strlen(name)), t->as ? t->as : member))
         return false;
       continue;
     }
@@ -347,17 +361,22 @@ static bool members(Build *b, const Recipe *r, const Product *p, Objects *o) {
 }
 static bool graph_of(Build *b, Recipe *r) {
   char path[1024];
-  if (r->template_group) {
+  for (unsigned t = 0; t < r->ntemplates; t++) {
+    const Template *made = &r->template[t];
     Action *a = add_action(b, TEMPLATE);
-    if (!a || !input(b, a, r->template_in))
+    if (!a || !input(b, a, made->in))
       return false;
-    for (unsigned k = 0; k < r->nstd; k++) {
-      snprintf(path, sizeof path, "compiler/std/%s.ery", r->std[k]);
-      if (!input(b, a, path) || !add_word(b, r->std[k]))
+    for (unsigned k = 0; k < (made->as ? r->nstarters : r->nstd); k++) {
+      const char *name = made->as ? r->starter[k].group : r->std[k];
+      if (made->as)
+        snprintf(path, sizeof path, "%s", r->starter[k].path);
+      else
+        snprintf(path, sizeof path, "compiler/std/%s.ery", name);
+      if (!input(b, a, path) || !add_word(b, name))
         return false;
     }
     a->nflag = b->nwords - a->flag;
-    snprintf(path, sizeof path, "@/made/%s", r->template_out);
+    snprintf(path, sizeof path, "@/made/%s", made->out);
     output(b, a, path);
   }
   for (unsigned k = 0; k < r->nparts; k++) {

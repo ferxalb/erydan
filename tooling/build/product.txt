@@ -7,7 +7,9 @@
 #   version FILE                    the file with the project() line of CMake
 #   keys FILE                       the public keys of releases
 #   cflags FLAG...                  for every C source
-#   template GROUP OUT INPUT        the C of the standard library
+#   template GROUP OUT INPUT [AS]   the C of the standard library, or with AS
+#                                   that of the `starter` files, compiled with
+#                                   the settings of the group AS
 #   flags GROUPS FLAG               for the sources of these groups or paths
 #   define GROUPS NAME=VALUE        a macro for them; the value is the rest
 #   maker PROGRAM                   the program that makes the parts
@@ -23,6 +25,7 @@ version CMakeLists.txt
 keys tooling/release.pub
 cflags -std=c17 -O3 -DNDEBUG
 template library library.c compiler/std/library.c.in
+template starters starter.c driver/starter.c.in cli_posix
 flags netx -Iruntime/netx
 define driver/identity.c ERYDAN_VERSION="@version@"
 define driver/identity.c RELEASE_KEYS="@keys@"
@@ -32,7 +35,7 @@ maker stage
 program stage tooling/stage.c core c_writers library
 archive made/libwasm.a wasm
 archive made/libself.a core ery_writers library
-program erydan cli cli_unix cli_posix @/made/libwasm.a @/made/libself.a @/libery_netx.a
+program erydan cli cli_unix cli_posix starters @/made/libwasm.a @/made/libself.a @/libery_netx.a
 program ery-build builder driver/sha256.c
 archive libery_netx.a netx
 goal erydan libery_netx.a ery-build

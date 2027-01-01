@@ -1,0 +1,13 @@
+use web
+use notes
+
+def main()
+    app = web.server()
+    app.workers(2)
+    app.connections(256)
+    app.get("/health", notes.health)
+    app.get("/notes", notes.index)
+    app.get("/notes/:id", notes.show)
+    app.post("/notes", notes.create)
+    app.listen(8080)
+end

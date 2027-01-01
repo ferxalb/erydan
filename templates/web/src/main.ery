@@ -1,0 +1,10 @@
+use web
+use routes
+
+def main()
+    app = web.server()
+    app.get("/", routes.home)
+    app.get("/health", routes.health)
+    app.get("/hello/:name", routes.hello)
+    app.listen(8080)
+end

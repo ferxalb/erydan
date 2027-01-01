@@ -1,0 +1,5 @@
+use greeting
+
+test "greets by name"
+    assert greeting.hello("you") == "Hello, you!"
+end

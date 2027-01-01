@@ -1,0 +1,69 @@
+# Notes are files of the working directory, named note-1, note-2 and so on. Each
+# is made once and never changed, so two workers cannot take one number.
+use fs
+
+pub struct Count
+    ok: Bool
+    value: UInt
+end
+
+pub struct Added
+    ok: Bool
+    id: UInt
+end
+
+def path_of(id: UInt)
+    "note-{id}"
+end
+
+# What a look into note id says. Ok and Small mean that it is there and Missing
+# that it is not. Anything else says neither.
+def look(id: UInt)
+    none = own(Byte, 0)
+    fs.read_file(path_of(id), none).status
+end
+
+# Numbers have no gaps, so about 2 * log2(n) looks find the last one.
+pub def count() -> Count
+    high = 1
+    status = look(high)
+    while status == fs.Status.Ok or status == fs.Status.Small
+        high = high * 2
+        status = look(high)
+    end
+    if status != fs.Status.Missing
+        return Count(ok: false, value: 0)
+    end
+    low = high / 2
+    while low + 1 < high
+        middle = (low + high) / 2
+        status = look(middle)
+        if status == fs.Status.Missing
+            high = middle
+        else
+            if status != fs.Status.Ok and status != fs.Status.Small
+                return Count(ok: false, value: 0)
+            end
+            low = middle
+        end
+    end
+    Count(ok: true, value: low)
+end
+
+pub def read(id: UInt, into: mut Bytes)
+    fs.read_file(path_of(id), into)
+end
+
+pub def add(title: Text) -> Added
+    found = count()
+    if not found.ok
+        return Added(ok: false, id: 0)
+    end
+    id = found.value + 1
+    made = fs.create_file(path_of(id), title)
+    while made.status == fs.Status.Exists
+        id = id + 1
+        made = fs.create_file(path_of(id), title)
+    end
+    Added(ok: made.status == fs.Status.Ok, id: id)
+end

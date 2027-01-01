@@ -1,0 +1,5 @@
+use math
+
+test "greatest common divisor"
+    assert math.gcd(84, 126) == 42
+end

@@ -111,76 +111,88 @@ bool project_name(const char *from, char out[65]) {
   out[n] = 0;
   return n > 0;
 }
-static const char cli_main[] =
-    "use greeting\n"
-    "\n"
-    "def main()\n"
-    "    values = [10, 20, 30]\n"
-    "    total = 0\n"
-    "\n"
-    "    for value in values\n"
-    "        total += value\n"
-    "    end\n"
-    "\n"
-    "    print(greeting.hello(\"Erydan\"))\n"
-    "    print(\"Total: {total}\")\n"
-    "end\n";
-static const char cli_module[] = "pub def hello(name: Text)\n"
-                                 "    \"Hello, {name}!\"\n"
-                                 "end\n";
-static const char cli_test[] = "use greeting\n"
-                               "\n"
-                               "test \"greets by name\"\n"
-                               "    assert greeting.hello(\"you\") == "
-                               "\"Hello, you!\"\n"
-                               "end\n";
-static const char web_main[] = "use web\n"
-                               "use routes\n"
-                               "\n"
-                               "def main()\n"
-                               "    app = web.server()\n"
-                               "    app.get(\"/\", routes.home)\n"
-                               "    app.get(\"/health\", routes.health)\n"
-                               "    app.get(\"/hello/:name\", routes.hello)\n"
-                               "    app.listen(8080)\n"
-                               "end\n";
-static const char web_module[] = "use web\n"
-                                 "\n"
-                                 "pub def home(req: web.Request)\n"
-                                 "    web.text(\"Hello, Erydan!\")\n"
-                                 "end\n"
-                                 "\n"
-                                 "pub def health(req: web.Request)\n"
-                                 "    web.json(status: \"ok\")\n"
-                                 "end\n"
-                                 "\n"
-                                 "pub def hello(req: web.Request)\n"
-                                 "    name = req.param(\"name\")\n"
-                                 "    web.json(hello: name)\n"
-                                 "end\n";
-static const char web_test[] =
-    "use web\n"
-    "use routes\n"
-    "\n"
-    "test \"health is ok\"\n"
-    "    res = routes.health(web.request(\"GET\", \"/health\", \"\"))\n"
-    "    assert res.code == 200\n"
-    "    assert res.content() == \"\\{\\\"status\\\":\\\"ok\\\"\\}\"\n"
-    "end\n"
-    "\n"
-    "test \"a name comes from the route\"\n"
-    "    req = web.request_for(\"/hello/:name\", \"GET\", \"/hello/Ada\", "
-    "\"\")\n"
-    "    res = routes.hello(move(req))\n"
-    "    assert res.content() == \"\\{\\\"hello\\\":\\\"Ada\\\"\\}\"\n"
-    "end\n";
-static const char ignored[] = "/build/\n";
-/* A new file from the parts, or true if there is one already. */
+/* The files of templates/, as driver/starter.c.in has them. */
+extern const unsigned char starter_cli_readme[], starter_cli_main[],
+    starter_cli_module[], starter_cli_test[], starter_web_readme[],
+    starter_web_main[], starter_web_module[], starter_web_test[],
+    starter_api_readme[], starter_api_main[], starter_api_module[],
+    starter_api_store[], starter_api_test[], starter_tool_readme[],
+    starter_tool_main[], starter_tool_module[], starter_tool_test[],
+    starter_wasm_readme[], starter_wasm_main[], starter_wasm_module[],
+    starter_wasm_test[];
+enum { STARTER_FILES = 4 };
+struct Starter {
+  const char *name, *about, *ignored;
+  bool wasm, net, files;
+  const unsigned char *readme;
+  struct {
+    const char *path;
+    const unsigned char *text;
+  } file[STARTER_FILES];
+};
+static const Starter starters[] = {
+    {.name = "cli",
+     .about = "a program with a module and its test",
+     .ignored = "/build/\n",
+     .readme = starter_cli_readme,
+     .file = {{"src/main.ery", starter_cli_main},
+              {"src/greeting.ery", starter_cli_module},
+              {"tests/main_test.ery", starter_cli_test}}},
+    {.name = "web",
+     .about = "a web server with routes and their tests",
+     .ignored = "/build/\n",
+     .net = true,
+     .readme = starter_web_readme,
+     .file = {{"src/main.ery", starter_web_main},
+              {"src/routes.ery", starter_web_module},
+              {"tests/main_test.ery", starter_web_test}}},
+    {.name = "api",
+     .about = "a JSON API that validates and keeps what it is sent",
+     .ignored = "/build/\n/note-*\n",
+     .net = true,
+     .files = true,
+     .readme = starter_api_readme,
+     .file = {{"src/main.ery", starter_api_main},
+              {"src/notes.ery", starter_api_module},
+              {"src/store.ery", starter_api_store},
+              {"tests/main_test.ery", starter_api_test}}},
+    {.name = "tool",
+     .about = "a command that takes arguments and reads a file",
+     .ignored = "/build/\n",
+     .files = true,
+     .readme = starter_tool_readme,
+     .file = {{"src/main.ery", starter_tool_main},
+              {"src/measure.ery", starter_tool_module},
+              {"tests/main_test.ery", starter_tool_test}}},
+    {.name = "wasm",
+     .about = "functions for a WebAssembly module",
+     .ignored = "/build/\n",
+     .wasm = true,
+     .readme = starter_wasm_readme,
+     .file = {{"src/main.ery", starter_wasm_main},
+              {"src/math.ery", starter_wasm_module},
+              {"tests/main_test.ery", starter_wasm_test}}},
+};
+const Starter *starter_named(const char *name) {
+  for (size_t k = 0; k < sizeof starters / sizeof *starters; k++)
+    if (!strcmp(starters[k].name, name))
+      return &starters[k];
+  return NULL;
+}
+void list_starters(FILE *out) {
+  for (size_t k = 0; k < sizeof starters / sizeof *starters; k++)
+    fprintf(out, "  %-6s %s\n", starters[k].name, starters[k].about);
+}
+/* A new file from the parts, or true if there is one already, which is said. */
 static bool write_new(const char *path, const char *const *part) {
   int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                 0666);
-  if (fd < 0)
-    return errno == EEXIST;
+  if (fd < 0) {
+    if (errno != EEXIST)
+      return false;
+    printf("kept %s, which was there\n", path);
+    return true;
+  }
   bool ok = true;
   for (; ok && *part; part++) {
     size_t n = strlen(*part), done = 0;
@@ -199,19 +211,37 @@ static bool directory(const char *path) {
   return !mkdir(path, 0777) ||
          (errno == EEXIST && !lstat(path, &st) && S_ISDIR(st.st_mode));
 }
-bool write_project(const char *name, bool web) {
+/* A .gitignore that was there lacks what the kind keeps out, perhaps. */
+static bool write_ignored(const char *lines) {
+  bool there = !access(".gitignore", F_OK);
+  if (!write_new(".gitignore", (const char *[]){lines, NULL}))
+    return false;
+  if (there)
+    printf("add these lines to .gitignore if they are missing:\n%s", lines);
+  return true;
+}
+/* A program that was there gets the permissions too, so they are said. */
+static bool say_permissions(const Starter *s) {
+  if (s->net || s->files)
+    printf("ery.toml allows the program:%s%s%s\n", s->net ? " network" : "",
+           s->net && s->files ? "," : "", s->files ? " files" : "");
+  return true;
+}
+bool write_project(const char *name, const Starter *s) {
   const char *const manifest[] = {"name = \"",
                                   name,
                                   "\"\n"
                                   "version = \"0.1.0\"\n"
                                   "edition = \"2026\"\n"
                                   "entry = \"src/main.ery\"\n"
-                                  "target = \"native\"\n"
+                                  "target = ",
+                                  s->wasm ? "\"wasm\"\n" : "\"native\"\n",
                                   "\n"
                                   "[permissions]\n"
                                   "network = ",
-                                  web ? "true\n" : "false\n",
-                                  "files = false\n",
+                                  s->net ? "true\n" : "false\n",
+                                  "files = ",
+                                  s->files ? "true\n" : "false\n",
                                   NULL};
   const char *const readme[] = {
       "# ",
@@ -220,18 +250,16 @@ bool write_project(const char *name, bool web) {
       "ery test           # the tests in tests/\n"
       "ery fmt            # one layout for all sources\n"
       "ery build --release\n```\n",
-      web ? "\nThe server listens on port 8080 of this host alone and ends on "
-            "Ctrl-C. Use\n`web.public_server()` to listen on every interface.\n"
-          : "",
+      (const char *)s->readme,
+      "\nSkills that teach a coding agent Erydan:\n\n"
+      "```sh\nnpx skills add ferxalb/erydan\n```\n",
       NULL};
-  return directory("src") && directory("tests") &&
-         write_new("src/main.ery",
-                   (const char *[]){web ? web_main : cli_main, NULL}) &&
-         write_new(web ? "src/routes.ery" : "src/greeting.ery",
-                   (const char *[]){web ? web_module : cli_module, NULL}) &&
-         write_new("tests/main_test.ery",
-                   (const char *[]){web ? web_test : cli_test, NULL}) &&
-         write_new("README.md", readme) &&
-         write_new(".gitignore", (const char *[]){ignored, NULL}) &&
-         write_new("ery.toml", manifest);
+  bool ok = directory("src") && directory("tests");
+  for (unsigned k = 0; ok && k < STARTER_FILES && s->file[k].path; k++)
+    ok = write_new(
+        s->file[k].path,
+        (const char *[]){(const char *)s->file[k].text, NULL});
+  return ok && write_new("README.md", readme) &&
+         write_ignored(s->ignored) && write_new("ery.toml", manifest) &&
+         say_permissions(s);
 }

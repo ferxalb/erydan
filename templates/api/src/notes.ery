@@ -1,0 +1,76 @@
+# The routes: what a request asks, what is allowed and what is answered.
+use web
+use store
+use fs
+use text
+
+const LONGEST = 200
+
+struct New
+    ok: Bool
+    title: Text
+end
+
+# A title is one line of 1 to LONGEST bytes.
+pub def acceptable(title: Text) -> Bool
+    if title.len == 0 or title.len > LONGEST
+        return false
+    end
+    for c in title.bytes()
+        if c < ' ' or c == 127
+            return false
+        end
+    end
+    true
+end
+
+# A file cut short, by a crash or a full disk, can end inside a character, and
+# Text() stops the program on that. A request with these bytes as its body says
+# whether they are UTF-8 without stopping.
+def is_utf8(bytes: Bytes) -> Bool
+    probe = web.request("GET", "/", bytes)
+    probe.is_text()
+end
+
+pub def health(req: web.Request)
+    web.json(status: "ok")
+end
+
+pub def index(req: web.Request)
+    found = store.count()
+    if not found.ok
+        return web.error(500, "the notes cannot be counted")
+    end
+    web.json(count: found.value)
+end
+
+pub def show(req: web.Request)
+    id = text.parse_u64(req.param("id"))
+    if id.status != text.Status.Ok or id.value == 0
+        return web.error(404, "no such note")
+    end
+    title = own(Byte, LONGEST)
+    got = store.read(id.value, title)
+    if got.status == fs.Status.Missing
+        return web.error(404, "no such note")
+    end
+    if got.status != fs.Status.Ok
+        return web.error(500, "the note cannot be read")
+    end
+    if not is_utf8(title[..got.count])
+        return web.error(500, "the note is damaged")
+    end
+    web.json(id: id.value, title: Text(title[..got.count]))
+end
+
+pub def create(req: web.Request)
+    new = req.json(New)
+    if not new.ok or not acceptable(new.title)
+        return web.error(422, "title is one line of 1 to 200 bytes")
+    end
+    added = store.add(new.title)
+    if not added.ok
+        return web.error(500, "the note was not kept")
+    end
+    web.json(201, id: added.id, title: new.title)
+end

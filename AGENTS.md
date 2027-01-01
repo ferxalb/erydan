@@ -29,6 +29,8 @@ A fresh Git clone is complete. Work may run in a temporary virtual machine that 
 | compiler/backend | code emission | consumes validated EryIR, never user spellings |
 | driver | paths, JSON output, processes | the only place for host access |
 | schemas | versioned JSON contracts | a published version never changes meaning |
+| templates | the files that `ery new` gives a project | data of the driver, with no logic. Each kind is checked, laid out, tested and built by `project` |
+| skills | instructions for coding agents, in the format of skills.sh | read by no build or command. `project` checks their programs |
 | tests, examples | evidence | expectations independent of the code under test |
 | tests/defects.cmake | defects to plant by hand | every rule it breaks must be noticed by a suite |
 | benchmarks | measurements against equivalent C | matched semantics and flags, inputs opaque to the compiler |

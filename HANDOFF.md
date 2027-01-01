@@ -2,6 +2,38 @@
 
 ## Current state
 
+The source says **v0.0.2**, which is not tagged or released. `ery new` and
+`init` take `--template`. The files of each kind are in [templates/](templates/)
+and are held in the driver as the standard library is, by
+driver/starter.c.in, with a `starter` line each in tooling/sources.txt. Adding a
+file needs that line, a line in starter.c.in and one in the table of
+driver/project.c. [skills/](skills/) holds two skills in the format of
+skills.sh. Their programs are checked by `project`; their prose is not, and
+installing them with the `skills` command has not been tried against the
+published repository.
+
+The templates are data in the C driver. No host work was moved to C for them,
+but the driver that writes them is still C. A template for update and delete
+waits for the storage operations of ADR 038.
+
+A review found, and `project` now covers: a note cut inside a character ended a
+worker of `api` with E407, a lookup that always failed ended it with E401, and
+`ery init` granted permissions to a program that was there without saying so.
+Erydan has no public check of UTF-8 for `Bytes`, so the template asks
+`web.request(...).is_text()`. A function in the library would say it directly.
+
+CHANGELOG.md says `Unreleased`. Rename the heading to `## v0.0.2` before the
+release, which tooling/release_notes.cmake requires.
+
+driver/develop.c is over 700 lines and keeps one responsibility, the commands
+for people. The files of templates are embedded by cmake/starters.cmake, which
+keeps CMakeLists.txt under 1,000 lines.
+
+On `macOS 26 x86_64`, Release: the 103 suites of the `local` profile and
+`bootstrap` passed (`bootstrap` before the corrections above, and not since), and `skills add` with `--list` on a clone found both skills.
+Not run: sanitizers, Linux, arm64, and `sanitizers-macos`, which
+tooling/affected.cmake names for driver/develop.c.
+
 The [web guide](docs/language/web.md#crud-and-storage) describes the gap between CRUD
 routes and the storage API. Persistent update and deletion still need a
 storage contract covering concurrent writers and interrupted writes. The
@@ -478,6 +510,6 @@ Not done:
 
 ## Release work
 
-- The tag `v0.0.1` is on `c9acd66`, here and on the remote. **GitHub lists no release and no draft for it**, though a packaging run of that day succeeded. The archives that the run was to publish, signed by key ID `3ABAAE4776B55D48` (`tooling/release.pub`), are therefore not offered there, and `get.sh` and `ery update` have nothing to install. A maintainer has to find out why before anything is published. Confirm that who may create or move tags `v*` is restricted by a tag ruleset or a required reviewer on the `release` environment.
-- Added `tooling/get.sh` as a one-command POSIX bootstrap installer (HTTPS-only `curl -q`, strict `erydan-release.txt` validation, minisign verification when available with warning + SHA-256 fallback or `--require-minisign`, archive path check, delegation to `install.sh`). `release-package.yml`, `tooling/release.cmake`, `tooling/release_notes.cmake` and `tooling/publish.sh` now check key sync, sign, verify and publish `get.sh` and `get.sh.minisig` (17 release assets) for releases after `v0.0.1`. `tooling/public.cmake` explicitly allowlists Erydan's own release and `get.sh` URLs. Added `tests/conformance/get.cmake` (`get` suite in `tests/updates.cmake` and `tests/profiles.cmake`) and updated `tests/conformance/publish.cmake` and `tests/conformance/release_notes.cmake`.
+- The tag `v0.0.1` is on `bca347d`, here and on the remote. GitHub lists its release as published, with 17 assets: the archives of `x86_64-linux`, `x86_64-macos` and `aarch64-macos`, the release index and `get.sh`, signed for the key in `tooling/release.pub`. Before v0.0.2 is published, confirm that who may create or move tags `v*` is restricted by a tag ruleset or a required reviewer on the `release` environment.
+- Added `tooling/get.sh` as a one-command POSIX bootstrap installer (HTTPS-only `curl -q`, strict `erydan-release.txt` validation, minisign verification when available with warning + SHA-256 fallback or `--require-minisign`, archive path check, delegation to `install.sh`). `release-package.yml`, `tooling/release.cmake`, `tooling/release_notes.cmake` and `tooling/publish.sh` now check key sync, sign, verify and publish `get.sh` and `get.sh.minisig` (17 release assets). `tooling/public.cmake` explicitly allowlists Erydan's own release and `get.sh` URLs. Added `tests/conformance/get.cmake` (`get` suite in `tests/updates.cmake` and `tests/profiles.cmake`) and updated `tests/conformance/publish.cmake` and `tests/conformance/release_notes.cmake`.
 - Fixed the stack-use-after-return in synthesized `Opt<T>`/`List<T>` names (`compiler/frontend/types.c`, `format` and `json_models` under ASan) and Linux `std::netx` backend selection in `tests/differential/serve_conc.c` and `tests/differential/stream_web.c`. Qualify the exact release commit in CI before running the [release procedure](DEVELOPMENT.md#publishing-a-release).

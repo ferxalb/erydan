@@ -1,0 +1,14 @@
+use web
+
+pub def home(req: web.Request)
+    web.text("Hello, Erydan!")
+end
+
+pub def health(req: web.Request)
+    web.json(status: "ok")
+end
+
+pub def hello(req: web.Request)
+    name = req.param("name")
+    web.json(hello: name)
+end

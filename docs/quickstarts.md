@@ -20,6 +20,24 @@ ery build --release --backend c
 ery build --debug
 ```
 
+## JSON API from nothing
+
+```sh
+ery new shop --template api
+cd shop
+ery test
+ery run
+```
+
+In another terminal:
+
+```sh
+curl -d '{"title":"buy bread"}' 127.0.0.1:8080/notes
+curl 127.0.0.1:8080/notes/1
+```
+
+[Templates](projects.md#templates) lists the other kinds of project.
+
 ## HTTP service (single or supervised workers)
 
 ```sh

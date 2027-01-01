@@ -16,6 +16,7 @@ static const char *current_source = "";
       exit(1);                                                                 \
     }                                                                          \
   } while (0)
+#include "graft.h"
 static Program *compile_src(const char *src) {
   current_source = src;
   Error e;
@@ -126,6 +127,48 @@ static void test_overlap_runtime(const Target *t) {
     const uint64_t args[8] = {(uintptr_t)dst_g, n, (uintptr_t)src_g, n};
     const Outcome out = run_call(&l, l.entry[0], args);
     REQUIRE(!out.broken && !out.trapped && out.value == n);
+    REQUIRE(!memcmp(got, want, sizeof got));
+  }
+  munmap(l.text, l.room);
+  free_object(&o);
+  release(p);
+}
+/* A turn that writes before it reads sees its own byte if both addresses are
+   equal. No program of Erydan can lend them so, but the code must still do what
+   the loop does, byte by byte. */
+static void test_store_before_read(const Target *t) {
+  const char *src = "fn work(d: mut u8[], s: u8[]) -> u64 {\n"
+                    "  let mut sum = 0\n let mut i = 0\n"
+                    "  while i < len(s) {\n"
+                    "    d[i] = 3u8\n sum = sum + cast(u64, s[i])\n i = i + 1\n"
+                    "  }\n"
+                    "  sum\n"
+                    "}\n"
+                    "fn main() -> u64 { 0 }\n";
+  Program *p = compile_src(src);
+  Error e;
+  Object o;
+  Observer obs = {.claimed = observe_wide};
+  seen_wide = seen_two = 0;
+  REQUIRE(emit_observed(p, t, &o, &e, &obs));
+  REQUIRE(!obs.repeated && seen_wide == 1 && seen_two == 1);
+  Loaded l = {0};
+  REQUIRE(run_load(&l, &o, NULL, 0));
+  static const int offsets[] = {-16, -1, 0, 1, 15, 16};
+  for (size_t k = 0; k < sizeof offsets / sizeof *offsets; k++) {
+    const uint64_t n = 100;
+    unsigned char got[256], want[256];
+    uint64_t sum = 0;
+    for (unsigned at = 0; at < sizeof got; at++)
+      got[at] = want[at] = (unsigned char)(at * 19 + 7);
+    for (uint64_t i = 0; i < n; i++) {
+      want[64 + offsets[k] + (int)i] = 3;
+      sum += want[64 + i];
+    }
+    const uint64_t args[8] = {(uintptr_t)(got + 64 + offsets[k]), n,
+                              (uintptr_t)(got + 64), n};
+    const Outcome out = run_call(&l, l.entry[0], args);
+    REQUIRE(!out.broken && !out.trapped && out.value == sum);
     REQUIRE(!memcmp(got, want, sizeof got));
   }
   munmap(l.text, l.room);
@@ -347,33 +390,66 @@ static void test_differential(const Target *t) {
       "}\n";
   REQUIRE(run_both(find_src, t, false, false) == 12);
 }
+/* One way each in which code could be wrong: what it changes, and how. */
+enum {
+  NEAR_CHUNKS,   /* cmp rax, 16 -> 15 */
+  TURNED_ORDER,  /* jb -> ja */
+  EQUAL_ADDRESS, /* jb -> jbe, which lets equal addresses in */
+  LEFT_OVERLAP,
+  LEFT_SOURCE,
+  LEFT_TARGET,
+  LEFT_ROUNDS,
+  FORGERIES
+};
 static unsigned forge_kind;
+/* The n-th `ja rel32` from `at`, counted from 0. */
+static uint32_t ja_after(const unsigned char *code, uint32_t size, uint32_t at,
+                         unsigned n) {
+  for (; at + 6 <= size; at++)
+    if (code[at] == 0x0f && code[at + 1] == 0x87) {
+      if (!n--)
+        return at;
+      at += 5;
+    }
+  REQUIRE(!"a branch to forge");
+  return 0;
+}
 static void forge_claim(void *context, unsigned k, Claim *c) {
   static unsigned char patched[65536];
   (void)context;
-  if (k || !c->nwidened || c->size > sizeof patched)
+  if (k || !c->nwidened)
     return;
+  REQUIRE(c->size <= sizeof patched);
   memcpy(patched, c->code, c->size);
-  const uint32_t at = c->widened[0].at;
-  uint32_t off = at;
+  uint32_t off = c->widened[0].at;
   /* Find `cmp rax, 16` (48 83 f8 10) inside the prologue. */
   while (off + 4 < c->size &&
          memcmp(patched + off, "\x48\x83\xf8\x10", 4) != 0)
     off++;
-  REQUIRE(off + 4 < c->size);
-  if (forge_kind == 0)
-    patched[off + 3] = 15; /* cmp rax, 15 */
-  else if (forge_kind == 1)
-    patched[off - 8] = 0x77; /* jbe -> ja */
-  else if (forge_kind == 2)
-    patched[off + 6] += 4; /* wrong skip_overlap target */
-  else if (forge_kind == 3) {
-    /* Break exit_src target in the loop epilogue. */
-    uint32_t e = off + 10;
-    while (e + 6 < c->size && !(patched[e] == 0x0f && patched[e + 1] == 0x87))
-      e++;
-    REQUIRE(e + 6 < c->size);
-    patched[e + 2] += 1;
+  REQUIRE(off + 10 < c->size && patched[off - 8] == 0x72);
+  switch (forge_kind) {
+  case NEAR_CHUNKS:
+    patched[off + 3] = 15;
+    break;
+  case TURNED_ORDER:
+    patched[off - 8] = 0x77;
+    break;
+  case EQUAL_ADDRESS:
+    patched[off - 8] = 0x76;
+    break;
+  case LEFT_OVERLAP:
+    patched[off + 6] += 4;
+    break;
+  default: {
+    /* Two guards of the lengths come first, then the way out of the rounds,
+       which follows `add counter, 16; lea rax, [counter + 16]`. */
+    const unsigned n = forge_kind - LEFT_SOURCE;
+    const uint32_t at = ja_after(patched, c->size, off + 10, n);
+    const uint32_t round = ja_after(patched, c->size, off + 10, 2);
+    REQUIRE(at <= round && patched[round + 9] == 0x0f &&
+            patched[round + 10] == 0x86); /* cmp rax, dst_len; jbe again */
+    patched[at + 2] += 1;
+  }
   }
   c->code = patched;
 }
@@ -388,7 +464,7 @@ static void test_forgeries(const Target *t) {
       "}\n"
       "fn main() -> u64 { 0 }\n";
   Program *p = compile_src(src);
-  for (unsigned kind = 0; kind < 4; kind++) {
+  for (unsigned kind = 0; kind < FORGERIES; kind++) {
     forge_kind = kind;
     Object o;
     Error e;
@@ -400,14 +476,64 @@ static void test_forgeries(const Target *t) {
   }
   release(p);
 }
+static Program *loop_of(const char *turn) {
+  static char text[512];
+  snprintf(text, sizeof text,
+           "fn work(d: mut u8[], s: u8[]) -> u64 {\n"
+           "  let mut sum = 0\n let mut i = 0\n"
+           "  while i < len(s) {\n    let c = s[i]\n    %s\n    i = i + 1\n  }\n"
+           "  sum\n"
+           "}\n"
+           "fn main() -> u64 { 0 }\n",
+           turn);
+  return compile_src(text);
+}
+static void emit_with(const char *turn, const Target *t,
+                      void (*with)(void *, unsigned, Claim *)) {
+  Program *p = loop_of(turn);
+  Error e;
+  Object o;
+  Observer obs = {.context = &p->ir, .claimed = with};
+  REQUIRE(emit_observed(p, t, &o, &e, &obs));
+  free_object(&o);
+  release(p);
+}
+/* The right code of one loop before another that does something else. */
+static void test_grafts(const Target *t) {
+  static const char more[] = "a turn of a two-slice wide loop asks for more",
+                    bytes[] = "a two-slice wide loop writes other bytes",
+                    adds[] = "a wide loop adds something else";
+  static const struct {
+    const char *is, *other, *why;
+  } pairs[] = {
+      /* A byte of the target that the loop leaves as it was. Not that for 0,
+         which comes first, since no target is known before a write. */
+      {"sum = sum + 1 if c != 200u8 { d[i] = c } else { d[i] = 0u8 }",
+       "sum = sum + 1 if c != 200u8 { d[i] = c }", more},
+      {"sum = sum + 1 d[i] = 7u8", "sum = sum + 1 d[i] = 8u8", bytes},
+      {"sum = sum + 1 d[i] = 7u8", "sum = sum + 2 d[i] = 7u8", adds},
+      {"sum = sum + 1 d[i] = 7u8", "sum = sum + 1 d[i] = 7u8 i = i + 1", more},
+      {"sum = sum + 1 d[i] = c", "sum = sum + 1 d[i] = wrapping_add(c, 1u8)", bytes},
+  };
+  for (size_t k = 0; k < sizeof pairs / sizeof *pairs; k++) {
+    emit_with(pairs[k].is, t, cut);
+    REQUIRE(part.say.dst_base);
+    emit_with(pairs[k].is, t, graft);
+    REQUIRE(accepted);
+    emit_with(pairs[k].other, t, graft);
+    REQUIRE(!accepted && !strcmp(refusal, pairs[k].why));
+  }
+}
 int main(void) {
   const Target *t = find_target("x86_64-linux");
   REQUIRE(t);
   test_differential(t);
 #if RUNS_NATIVE
   test_overlap_runtime(t);
+  test_store_before_read(t);
 #endif
   test_forgeries(t);
+  test_grafts(t);
   puts("wide_two: ok");
   return 0;
 }

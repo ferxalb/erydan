@@ -1,7 +1,7 @@
 /* Independent checker for two-slice wide byte loops (reads src[i], writes
    dst[i], and may add 0..255 to up to four u64 sums). Runs the loop turn in
    EryIR for all 256 byte values, verifies the runtime overlap and length checks
-   (dst <= src || dst - src >= 16, counter + 16 <= src_len and <= dst_len, all
+   (dst < src || dst - src >= 16, counter + 16 <= src_len and <= dst_len, all
    sizes and sums below 2^55), and symbolically executes the SSE2 loop body for
    all 256 values. */
 #include "backend/check/witness.h"
@@ -507,8 +507,8 @@ static const char *differs_two(Reader *r, const Deed *e, unsigned sb,
     ok = ok && with_rax(r, 0x09, sum[k], true);
   if (!ok || !same(r, large, sizeof large) || !leap(r, 5, &skip_large))
     return "a two-slice wide loop begins without its size check";
-  /* dst <= src || dst - src >= 16 */
-  if (!with_reg(r, 0x39, db, sb) || r->end - r->at < 2 || r->code[r->at++] != 0x76)
+  /* dst < src || dst - src >= 16 */
+  if (!with_reg(r, 0x39, db, sb) || r->end - r->at < 2 || r->code[r->at++] != 0x72)
     return "a two-slice wide loop begins without its overlap check";
   const unsigned char ok_disp = r->code[r->at++];
   const int64_t ok_to = (int64_t)r->at + (int8_t)ok_disp;

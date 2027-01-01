@@ -3,7 +3,7 @@
    depends only on src[i] and dst[i] is written on every byte value.
 
    The prologue checks that lengths, counter and sums are below 2^55, that
-   dst <= src or dst - src >= 16 (so a 16-byte chunk always produces the same
+   dst < src or dst - src >= 16 (so a 16-byte chunk always produces the same
    bytes as forward byte-by-byte execution), and that counter + 16 fits inside
    both src and dst. When any check fails, the scalar loop handles everything
    and keeps every trap and span. */
@@ -606,9 +606,10 @@ static bool write_wide_two(const Work *w, const Trial *t, const Turns *of,
   byte(&o, 0x85);
   four(&o, 0);
   const unsigned large = o.n;
-  /* Skip when dst > src && dst - src < 16. */
+  /* Skip when dst >= src && dst - src < 16. Equal addresses are among those: a
+     turn that writes before it reads would see its own byte. */
   general(&o, 0x39, db, sb); /* cmp db, sb */
-  byte(&o, 0x76);            /* jbe ok */
+  byte(&o, 0x72);            /* jb ok */
   const unsigned ok_disp = o.n;
   byte(&o, 0);
   general(&o, 0x89, RAX, db); /* mov rax, db */

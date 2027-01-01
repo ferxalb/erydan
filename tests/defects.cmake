@@ -42,7 +42,7 @@ set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
 set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
-set(code bulk bulk_read lasting wide form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(code bulk bulk_read lasting wide wide_two form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served ewc std_edges netx_servers streams access network http network_programs streams_programs access_programs)
 set(netx netx netx_engines netx_servers)
@@ -56,7 +56,7 @@ set(targets context_test whole_test guard_test compose_test hostile_test separat
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
   access_test forged_access_test access_generated network_test forged_network_test network_generated
-  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test lasting_test wide_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
+  library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test lasting_test wide_test wide_two_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
   wasm_test wasm_generated command_test stage)
 list(PREPEND code macho darwin arm64 inline netx_engines) # they take a second or two
 list(PREPEND direct netx_engines)

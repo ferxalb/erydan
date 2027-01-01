@@ -110,7 +110,8 @@ plant(${f} "SSL_has_pending((const SSL *)s->ssl)" "0")
 # The memory for a stream, and responses that wait before that of its handler.
 set(f compiler/std/serve.ery)
 plant(${f} "if tail_n > spare {" "if false {")
-plant(${f} "(960000 - both) / both" "(960000 - server.output) / both")
+plant(${f} "(960000 - both) / pair" "(960000 - server.output) / pair")
+plant(${f} "let pair = both + pair_words()" "let pair = both")
 plant(${f} "state[at + 6] = 9" "state[at + 6] = 0")
 plant(${f} "    if !watches(state[at], netx::watch_read()) {
         drop_place(state, place)

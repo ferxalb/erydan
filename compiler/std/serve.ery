@@ -16,6 +16,8 @@ fn parser_at(state: u64[], idx: u64) {
     buf_free_at(state, state[24]) + idx * http::parser_words()
 }
 
+fn pair_words() { 1 + http::parser_words() }
+
 fn unopened(code: u64, message: u8[]) {
     if len(message) > 0 { console::err(message) }
     let mut state = own(u64, 32)
@@ -56,8 +58,9 @@ fn places_of(server: site::Server) {
 
 fn buffers_of(server: site::Server) {
     let both = server.input + server.output
-    let mut pool = (960000 - both) / both
-    if pool == 0 { pool = (960000 - server.output) / both }
+    let pair = both + pair_words()
+    let mut pool = (960000 - both) / pair
+    if pool == 0 { pool = (960000 - server.output) / pair }
     let share = places_of(server)
     if pool > share { return share }
     pool
@@ -95,7 +98,7 @@ fn opened(server: site::Server, port: u64, flags: u64, is_worker: bool) {
     let bound = listening(server.public, port, flags)
     if bound.status != netx::Status::Ok { return unopened(3, b"the port cannot be opened\n") }
     let actual = netx::port(bound.count)
-    let mut state = own(u64, 4128 + per_worker * 10 + pool * (1 + http::parser_words()))
+    let mut state = own(u64, 4128 + per_worker * 10 + pool * pair_words())
     state[1] = bound.count
     state[2] = per_worker
     state[3] = server.input
@@ -589,7 +592,7 @@ pub fn stream_make(state: mut u64[], input: mut u8[], output: mut u8[]) {
     let head = state[19]
     let have = state[at + 2]
     let tail_n = have - head
-    let spare = 1000000 - state[24] * (state[3] + state[4]) - state[4]
+    let spare = 1000000 - state[24] * (state[3] + state[4] + pair_words()) - state[4]
     let mut handle = state[at]
     let until = netx::now() + state[15]
     if state[at + 3] > 0 {

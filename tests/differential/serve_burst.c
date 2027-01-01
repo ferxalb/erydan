@@ -68,6 +68,15 @@ static const char wide_app[] =
     "    app.get(\"/health\", health)\n"
     "    app.post_stream(\"/early\", early)\n"
     "    app.post_stream(\"/eats\", eats)\n    app.listen(%u)\nend\n";
+/* As many small buffers as the server makes, and a handler with one of its own. */
+static const char small_app[] =
+    "use web\n\n"
+    "def holds(req)\n    buf = own(Byte, %d)\n"
+    "    web.json(bytes: buf.len)\nend\n\n"
+    "def health(req)\n    web.json(status: \"ok\")\nend\n\n"
+    "def main()\n    app = web.server_with(false, %d, 1024, 1024)\n"
+    "    app.get(\"/holds\", holds)\n    app.get(\"/health\", health)\n"
+    "    app.listen(%u)\nend\n";
 /* A wait with no room for an event must end the loop and close the listener. */
 static const char bad_wait[] =
     "import std::serve import std::site import std::netx "
@@ -507,6 +516,28 @@ static void header_limit(void) {
   ANSWERS(s, "431", NULL);
   close(s);
 }
+/* What the server keeps for its clients leaves a handler 70,000 elements, in the
+   interpreter and the built program. 80,000 are more than the heap has beside
+   it, which is E405 and ends both. */
+static void beside_small_buffers(const char *erydan) {
+  static const char holds[] = "GET /holds HTTP/1.1\r\nHost: a\r\n\r\n";
+  for (int interpret = 0; interpret < 2; interpret++) {
+    start(erydan, small_app, 70000, 1000, interpret);
+    const int s = dial();
+    for (int k = 0; k < 2; k++) {
+      REQUIRE(put(s, holds, sizeof holds - 1));
+      ANSWERS(s, "200", "{\"bytes\":70000}");
+    }
+    close(s);
+    alive();
+    ends();
+    start(erydan, small_app, 80000, 1000, interpret);
+    const int t = dial();
+    REQUIRE(put(t, holds, sizeof holds - 1));
+    awaits_exit(121);
+    close(t);
+  }
+}
 int main(int argc, char **argv) {
   REQUIRE(argc == 2 || argc == 3);
   backend = argv[2];
@@ -543,5 +574,6 @@ int main(int argc, char **argv) {
   heavy(false);
   heavy(true);
   ends();
+  beside_small_buffers(argv[1]);
   return 0;
 }

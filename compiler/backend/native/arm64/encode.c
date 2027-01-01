@@ -100,6 +100,15 @@ static Address reach(Out *b, const Operand *o, unsigned size) {
   }
   if (!distance && !(a.indexed && base == STACK_POINTER))
     return a;
+  /* To the index and not to the base, if it is a number of elements: base +
+     (index + n) is how the witness writes the address of a[i + n]. */
+  if (a.indexed && base != STACK_POINTER && size && !(distance % size) &&
+      distance / size > -(1 << 24) && distance / size < 1 << 24) {
+    const int64_t n = distance / size;
+    step(b, n < 0, ADDRESS, a.index, (uint32_t)(n < 0 ? -n : n));
+    a.index = ADDRESS;
+    return a;
+  }
   a.base = ADDRESS;
   if (distance > -(1 << 24) && distance < 1 << 24)
     step(b, distance < 0, ADDRESS, base,

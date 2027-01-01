@@ -112,7 +112,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | backend/native/live.c, allocate.c | what needs a place and for how long, which place |
 | backend/native/inline.c | the program without calls of short functions, for the generator |
 | backend/native/turn.c, x64/steady.c | where the condition of a loop stands, which constants a loop keeps in registers |
-| backend/native/x64/lasting.c, wide.c | which element a loop keeps for its next turn, which loops over bytes go sixteen at a time and the code of these |
+| backend/native/x64/lasting.c, wide.c, wide_two.c | which element a loop keeps for its next turn, which loops over bytes (one or two slices) go sixteen at a time and the code of these |
 | backend/native/orders.c, facts.c, carry.c | the order of values in a block, what each instruction shows and makes unnecessary, what holds from one block to the next |
 | backend/native/reciprocal.c | the multiplier that divides by a constant |
 | backend/native/x64/select.c, encode.c | scalar operations and control flow, and the bytes of all instructions |
@@ -131,7 +131,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | backend/check/together.c | what one call reaches at once, and which region is open |
 | backend/check/library.c, library_arm64.c | the entries of a library |
 | backend/check/reciprocal.c | which division a multiplication is |
-| backend/check/lasting.c, wide.c | which element a register has from one turn of a loop to the next, what a loop over bytes does with each of the 256 and whether its code for sixteen does the same |
+| backend/check/lasting.c, wide.c, wide_two.c | which element a register has from one turn of a loop to the next, what a loop over bytes (one or two slices) does with each of the 256 and whether its code for sixteen does the same |
 | backend/check/memory.c, lifetime.c | which addresses there are and where arrays lie, what is there and held at a point |
 | backend/check/parts.c, term.c | the values of a function, which terms are equal |
 | backend/check/runtimes.c, digest.c | the known runtimes of both systems and where the calls of a text may lead, SHA-256 |

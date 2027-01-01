@@ -21,6 +21,23 @@ static const char *now = "";
   } while (0)
 /* Each returns a number that depends on all that it did, or traps. */
 static const char *const programs[] = {
+    /* Elements beside the one of a counter, of each width, below and above. */
+    "fn b(a:mut u8[])->u64{let mut i=1 let mut s=0 while i+1<len(a)"
+    "{if a[i+1]!=a[i-1]{s=s+i} a[i-1]=a[i+1] i=i+1} s+cast(u64,a[1])}"
+    "fn h(a:mut u16[])->u64{let mut i=1 let mut s=0 while i+1<len(a)"
+    "{s=s+cast(u64,a[i+1])*i a[i-1]=a[i+1] i=i+1} s+cast(u64,a[1])}"
+    "fn w(a:mut u32[])->u64{let mut i=1 let mut s=0 while i+1<len(a)"
+    "{s=s+cast(u64,a[i+1])*i a[i-1]=a[i+1] i=i+1} s+cast(u64,a[1])}"
+    "fn d(a:mut u64[])->u64{let mut i=1 let mut s=0 while i+1<len(a)"
+    "{s=s+a[i+1]*i a[i-1]=a[i+1] i=i+1} s+a[1]}"
+    "fn main()->u64{let mut p=[3u8,5u8,8u8,5u8,250u8] "
+    "let mut q=[3u16,5u16,8u16,500u16,65000u16] "
+    "let mut r=[3u32,5u32,8u32,70000u32,9u32] "
+    "let mut t=[3u64,5u64,8u64,5000000000u64,9u64] "
+    "b(p[..])+h(q[..])*7+w(r[..])*11+d(t[..])*13}",
+    "fn b(a:u8[])->u64{let mut i=0 let mut s=0 while i<len(a)"
+    "{if a[i+1]==3u8{s=s+1} i=i+1} s}"
+    "fn main()->u64{let p=[1u8,3u8,3u8] b(p[..])}",
     /* every operation on 64 bits, with operands that are not constants */
     "fn f(a:u64,b:u64)->u64{let s=wrapping_add(a,b) let d=wrapping_sub(a,b) "
     "let p=wrapping_mul(a,b) let q=a/(b|1) let r=a%(b|1) let x=(s^d)&~p "

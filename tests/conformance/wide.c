@@ -19,6 +19,7 @@ static const char *source = "";
       exit(1);                                                                 \
     }                                                                          \
   } while (0)
+#include "graft.h"
 /* What a turn does with the byte and with the two sums. */
 typedef unsigned char Byte;
 typedef Byte Model(Byte c, uint64_t *s, uint64_t *r);
@@ -455,13 +456,6 @@ static void alter(bool summed) {
   free_object(&object);
   release(taken);
 }
-/* The wide part of one loop before another, which does something else. Neither
-   function has a jump over the place where it goes. */
-typedef struct {
-  unsigned char code[WIDE_BYTES + 32];
-  uint32_t size;
-  Widened say;
-} Part;
 static Program *small(const char *body) {
   static char text[1024];
   snprintf(text, sizeof text,
@@ -513,66 +507,6 @@ static void before(void) {
     free_object(&object);
     release(p);
   }
-}
-static uint32_t end_of(const Claim *made) {
-  uint32_t end = made->widened->at;
-  while (made->code[end] != 0x0f || made->code[end + 1] != 0x85)
-    end++;
-  return end + 6 + made->code[end + 2] + 256u * made->code[end + 3];
-}
-static Part part;
-static void cut(void *context, unsigned function, Claim *made) {
-  (void)context;
-  if (function)
-    return;
-  REQUIRE(made->nwidened == 1);
-  part.say = *made->widened;
-  part.size = end_of(made) - part.say.at;
-  REQUIRE(part.size <= WIDE_BYTES);
-  memcpy(part.code, made->code + part.say.at, part.size);
-}
-static bool accepted;
-static void graft(void *context, unsigned function, Claim *made) {
-  if (function)
-    return;
-  unsigned char code[2048];
-  uint32_t block[16];
-  Link links[16];
-  /* Without a wide part of its own. */
-  uint32_t at = made->block[1], own = 0;
-  if (made->nwidened) {
-    at = made->widened->at;
-    own = end_of(made) - at;
-  } else if (made->code[at - 2] == 0xeb)
-    at -= 2;
-  REQUIRE(made->size + part.size <= sizeof code && made->blocks < 16 &&
-          made->nlinks <= 16);
-  memcpy(code, made->code, at);
-  memcpy(code + at, part.code, part.size);
-  memcpy(code + at + part.size, made->code + at + own, made->size - at - own);
-  const uint32_t more = part.size - own;
-  for (uint32_t b = 0; b <= made->blocks; b++)
-    block[b] = made->block[b] + (b ? more : 0);
-  for (uint32_t k = 0; k < made->nlinks; k++) {
-    links[k] = made->links[k];
-    links[k].at += more;
-  }
-  part.say.at = at;
-  part.say.before = 0;
-  Claim claim = *made;
-  claim.code = code;
-  claim.size += more;
-  claim.block = block;
-  claim.links = links;
-  claim.widened = &part.say;
-  claim.nwidened = 1;
-  const IR *p = context;
-  Layout layout;
-  layout_all(p, &layout);
-  Witness *w = witness_open(p, &layout);
-  REQUIRE(w);
-  accepted = witness_function(w, 0, &claim);
-  witness_close(w);
 }
 static uint32_t place_of(const Part *in, uint32_t at, const unsigned char *what,
                          uint32_t n) {

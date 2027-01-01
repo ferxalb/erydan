@@ -149,6 +149,8 @@ typedef struct {
   uint32_t at;     /* where that code begins */
   uint32_t base, length; /* registers with the address and the length of the
                             storage */
+  uint32_t dst_base, dst_length; /* second storage for two-slice loops; both 0
+                                    for single-slice loops */
 } Widened;
 /* What the maker says about the code of one function. Values are counted in the
    order of the registers of the function, then of its slots. One of them stands

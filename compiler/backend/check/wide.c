@@ -21,7 +21,7 @@
 enum { CASES = 256, LANES = 16, SUMS = 4, LONGEST = 128, HOPS = 40, NAMES = 16 };
 /* What the program has in a register or a slot in the course of a turn: `n`,
    and with it what slot `from` had when the turn began, or the length. */
-enum { ALONE = UINT32_MAX, LENGTH = UINT32_MAX - 1 };
+static const uint32_t ALONE = UINT32_MAX, LENGTH = UINT32_MAX - 1;
 typedef struct {
   bool has;
   uint32_t from;
@@ -926,6 +926,11 @@ bool wide_loop(Witness *w, uint32_t block) {
     for (uint32_t n = 0; n < c->nfacts; n++)
       if (c->facts[n].block == head && c->facts[n].kind == FACT_DONE)
         return refuse(w, "a wide loop keeps a division");
+    if (l->dst_base || l->dst_length) {
+      if (!wide_loop_two(w, l, b))
+        return false;
+      continue;
+    }
     Deed e;
     bool found = deed_of(w, b->to, &e);
     if (!found) {

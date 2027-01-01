@@ -64,6 +64,7 @@ set(suites
   straight:fast:1:all
   lasting:fast:1:all
   wide:fast:1:all
+  wide_two:fast:1:all
   arm64:fast:2:all
   image:fast:1:all
   macho:fast:1:all
@@ -225,7 +226,7 @@ set(local_suites
   netx_linux netx_engines netx_servers serve_c serve_conc_c serve_burst_c
   guard infer context whole types modules flow driver native modules_native built_parts
   direct streams_programs access_programs ewc network_programs ready
-  library_programs tools x64_selection x64_native streams_probe turned lasting wide bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)
+  library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

@@ -181,4 +181,6 @@ void x64_to_enum(Selection *, const Inst *, unsigned at);
 uint32_t x64_lasting_for(const Work *, unsigned at);
 void x64_next_element(Selection *, unsigned at);
 void x64_first_element(Selection *);
+/* wide_two.c. Two-slice byte copy and transform loops sixteen bytes at a time. */
+bool x64_widen_two(Work *, const Loop *, WideCode *, Widened *);
 #endif

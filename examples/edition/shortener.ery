@@ -83,8 +83,11 @@ def follow(req)
     end
     url = own(Byte, LONGEST)
     got = fs.read_file(path_of(code.value), url)
-    if got.status != fs.Status.Ok
+    if got.status == fs.Status.Missing
         return web.error(404, "no such link")
+    end
+    if got.status != fs.Status.Ok
+        return web.error(500, "could not read link")
     end
     web.redirect(Text(url[..got.count]))
 end

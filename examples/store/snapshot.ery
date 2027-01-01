@@ -1,0 +1,141 @@
+import records
+
+pub enum Status: u8 { Ok = 0, Small = 1, Invalid = 2, Exhausted = 3, Conflict = 4 }
+pub struct Result { status: Status, count: u64, generation: u64 }
+
+fn outcome(status: Status, count: u64, generation: u64) {
+    Result { status: status, count: count, generation: generation }
+}
+
+fn read_word(bytes: u8[], start: u64) {
+    let mut word = 0
+    let mut i = 0
+    while i < 8 {
+        word = word | (cast(u64, bytes[start + i]) << (i * 8))
+        i = i + 1
+    }
+    word
+}
+
+fn write_word(bytes: mut u8[], start: u64, word: u64) {
+    let mut i = 0
+    while i < 8 {
+        bytes[start + i] = cast(u8, (word >> (i * 8)) & 255)
+        i = i + 1
+    }
+}
+
+fn live_bytes(size: u64) {
+    if size == 0 { return 0 }
+    size - 1
+}
+
+fn format() { 0x00023150414e5345 }
+
+pub fn inspect_header(bytes: u8[]) {
+    if len(bytes) < 32 || read_word(bytes, 0) != format() {
+        return outcome(Status::Invalid, 0, 0)
+    }
+    let slots = read_word(bytes, 8)
+    let room = read_word(bytes, 16)
+    let generation = read_word(bytes, 24)
+    let payload = len(bytes) - 32
+    if slots == 0 || room == 0 || generation == 0 || payload < 16 ||
+       room > payload - 16 {
+        return outcome(Status::Invalid, 0, 0)
+    }
+    let stride = 16 + room
+    if payload / stride != slots || payload % stride != 0 {
+        return outcome(Status::Invalid, 0, 0)
+    }
+    outcome(Status::Ok, len(bytes), generation)
+}
+
+pub fn check_commit(proposed: u8[], expected: u64, current: u64) {
+    if expected == 18446744073709551615 {
+        return outcome(Status::Exhausted, 0, 0)
+    }
+    let candidate = inspect_header(proposed)
+    if candidate.status != Status::Ok || candidate.generation != expected + 1 {
+        return outcome(Status::Invalid, 0, 0)
+    }
+    if current != expected { return outcome(Status::Conflict, 0, current) }
+    candidate
+}
+
+pub fn encode(meta: u64[], data: u8[], previous: u64, out: mut u8[]) {
+    let room = records::width(meta, data, 0)
+    if room == 0 { return outcome(Status::Invalid, 0, 0) }
+    if previous == 18446744073709551615 { return outcome(Status::Exhausted, 0, 0) }
+    let generation = previous + 1
+    let slots = len(meta) / 2
+    let total = 32 + slots * (16 + room)
+    let mut key = 0
+    while key < slots {
+        if !records::valid_slot(meta[key * 2], meta[key * 2 + 1], room) {
+            return outcome(Status::Invalid, 0, 0)
+        }
+        key = key + 1
+    }
+    if len(out) < total { return outcome(Status::Small, total, 0) }
+    write_word(out, 0, format())
+    write_word(out, 8, slots)
+    write_word(out, 16, room)
+    write_word(out, 24, generation)
+    key = 0
+    while key < slots {
+        let start = 32 + key * (16 + room)
+        let size = meta[key * 2 + 1]
+        let count = live_bytes(size)
+        write_word(out, start, meta[key * 2])
+        write_word(out, start + 8, size)
+        let mut i = 0
+        while i < room {
+            let mut byte = 0u8
+            if i < count { byte = data[key * room + i] }
+            out[start + 16 + i] = byte
+            i = i + 1
+        }
+        key = key + 1
+    }
+    outcome(Status::Ok, total, generation)
+}
+
+pub fn restore(bytes: u8[], meta: mut u64[], data: mut u8[]) {
+    let room = records::width(meta, data, 0)
+    if room == 0 { return outcome(Status::Invalid, 0, 0) }
+    let slots = len(meta) / 2
+    let total = 32 + slots * (16 + room)
+    let header = inspect_header(bytes)
+    if header.status != Status::Ok || header.count != total ||
+       read_word(bytes, 8) != slots || read_word(bytes, 16) != room {
+        return outcome(Status::Invalid, 0, 0)
+    }
+    let mut key = 0
+    while key < slots {
+        let start = 32 + key * (16 + room)
+        let size = read_word(bytes, start + 8)
+        if !records::valid_slot(read_word(bytes, start), size, room) {
+            return outcome(Status::Invalid, 0, 0)
+        }
+        let mut i = live_bytes(size)
+        while i < room {
+            if bytes[start + 16 + i] != 0 { return outcome(Status::Invalid, 0, 0) }
+            i = i + 1
+        }
+        key = key + 1
+    }
+    key = 0
+    while key < slots {
+        let start = 32 + key * (16 + room)
+        meta[key * 2] = read_word(bytes, start)
+        meta[key * 2 + 1] = read_word(bytes, start + 8)
+        let mut i = 0
+        while i < room {
+            data[key * room + i] = bytes[start + 16 + i]
+            i = i + 1
+        }
+        key = key + 1
+    }
+    header
+}

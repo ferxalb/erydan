@@ -1,0 +1,53 @@
+import std::args
+import records
+import checkpoint
+
+fn main() {
+    let count = args::count()
+    if count == 0 || count > 3 { return 2 }
+    let mut name = own(u8, 255)
+    let path = args::get(0, name)
+    if path.status != args::Status::Ok { return 2 }
+
+    let mut meta = own(u64, 2)
+    let mut data = own(u8, 64)
+    let mut bytes = own(u8, 112)
+    if count == 1 {
+        let check = checkpoint::load(name[..path.count], bytes, meta, data)
+        if check.status != checkpoint::Status::Ok {
+            return 10 + cast(u64, cast(u8, check.status))
+        }
+        return 0
+    }
+
+    let mut previous = 0
+    let mut revision = 0
+    if count == 3 {
+        let mut source = own(u8, 255)
+        let from = args::get(2, source)
+        if from.status != args::Status::Ok { return 2 }
+        let loaded = checkpoint::load(source[..from.count], bytes, meta, data)
+        if loaded.status != checkpoint::Status::Ok {
+            return 10 + cast(u64, cast(u8, loaded.status))
+        }
+        previous = loaded.generation
+        let mut current = own(u8, 64)
+        let found = records::get(meta, data, 0, current)
+        if found.status == records::Status::Ok {
+            revision = found.revision
+        } else if found.status != records::Status::Missing {
+            return 3
+        }
+    }
+
+    let mut value = own(u8, 64)
+    let content = args::get(1, value)
+    if content.status != args::Status::Ok { return 2 }
+    let changed = records::put(meta, data, 0, revision, value[..content.count])
+    if changed.status != records::Status::Ok { return 3 }
+    let saved = checkpoint::save(name[..path.count], bytes, meta, data, previous)
+    if saved.status != checkpoint::Status::Ok {
+        return 20 + cast(u64, cast(u8, saved.status))
+    }
+    0
+}

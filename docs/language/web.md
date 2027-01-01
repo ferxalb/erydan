@@ -64,6 +64,90 @@ A path that no route has is answered with 404, a method that its routes do not h
 | `app.after(f)` | the response | the response that is sent |
 | `app.missing(f)` | the request that has no route | a response in place of 404 |
 
+## CRUD and storage
+
+For a CRUD service, route handlers can decode a request into a typed model,
+call a function that validates the operation, and turn its result into an HTTP
+response. A handler receives the request (and a stream for streaming routes).
+It cannot capture a binding from `main`. Helpers receive the values they need
+as parameters. See [function results](edition.md#results) and
+[call semantics](semantics.md#arguments-and-calls).
+
+The [file API](files.md#files) offers reads and exclusive creation. It has no
+operation to replace or remove a record and does not provide transactions.
+The shortener therefore illustrates create and read. The HTTP verbs by
+themselves supply no storage behavior. State held by one worker is local to
+that process. The shortener returns 404 for a missing link and 500 when the
+file cannot be read completely within its 500-byte limit.
+
+### Versioned records in memory
+
+[The record store example](../../examples/store/crud.ery) uses
+[an Erydan module](../../examples/store/records.ery) for the storage part of
+CRUD. Allocate two zeroed metadata words per slot and a separate byte buffer,
+with the same positive number of bytes reserved for each slot. Keep both
+buffers and their sizes together for the life of the store. Keys are zero-based
+slot indices. The example takes no host permissions and runs under the
+interpreter or as a native program.
+
+Call `put(meta, data, key, 0, value)` to create an absent record. Pass the
+revision returned by `get` to update or remove a live record. Every successful
+mutation increments that slot's revision, including removal. An old revision
+therefore cannot update a recreated record. Empty values are valid. A read
+into a short destination reports the required size and leaves it untouched.
+Writes that fail a precondition or capacity check leave both buffers unchanged.
+Keys and buffer geometry are checked before indexing. The metadata is private
+to the module's callers and must retain its contents between operations.
+
+The buffers belong to one program instance. Across requests, the caller must
+retain them and serialize access to the same instance. Deletion makes the
+record absent while its previous bytes may remain in its reserved space.
+
+### Record snapshots
+
+[The snapshot module](../../examples/store/snapshot.ery) encodes and restores
+these buffers. The example format starts with an eight-byte tag
+(`45 53 4e 41 50 31 02 00` in hexadecimal), then the slot count, slot
+width and snapshot generation as eight-byte little-endian integers.
+Each slot contains the revision,
+the length plus one (zero for an absent record), and exactly one slot width
+of payload. Unused payload bytes are zero, including bytes of deleted records.
+The required size is `32 + slots * (16 + width)` bytes. Pass the previous
+generation to `encode`, or zero for the first snapshot. It encodes the
+successor and refuses overflow. `restore` returns the saved generation.
+Preparing bytes with a successor generation does not confirm a write.
+
+`encode` reports the required size when its output is short. `restore`
+requires exactly one complete snapshot with the destination's geometry and
+validates all slots before it writes to the destination. Revisions of deleted
+records survive the round trip. Validation detects malformed representation.
+It provides no integrity check for a changed live payload or a rollback to an
+older well-formed snapshot. The module transforms bytes in memory. Disk
+publication, synchronization and coordination between workers are still
+outside this example.
+
+### Checkpoint files
+
+[The checkpoint CLI](../../examples/store/checkpoint_cli.ery) uses ordinary
+file permission to export a snapshot to a new file and validate it in a
+different process. It has one record of up to 64 bytes. From the repository
+root, using fresh file names:
+
+```sh
+erydan run examples/store/checkpoint_cli.ery --app --allow-files -- first one
+erydan run examples/store/checkpoint_cli.ery --app --allow-files -- second two first
+erydan run examples/store/checkpoint_cli.ery --app --allow-files -- second
+```
+
+The second command loads `first`, changes its record, then writes the next
+generation to `second`. The third command validates that checkpoint and
+returns zero. A destination that exists is refused. An unsuccessful create
+may leave a partial file under the ordinary [file contract](files.md#files).
+Checkpoint creation does not synchronize the file or directory. Distinct
+processes can export different successors of the same checkpoint.
+[ADR 038](../adr/038-store-publication.md) specifies the proposed runtime
+operation that would serialize publication of a live snapshot.
+
 ## Requests
 
 | | Gives |

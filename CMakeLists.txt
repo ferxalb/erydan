@@ -562,10 +562,10 @@ if(BUILD_TESTING)
   target_include_directories(infer_test PRIVATE compiler)
   # Sources whose header annotations must not matter.
   file(GLOB annotated CONFIGURE_DEPENDS examples/*.ery examples/*/*.ery benchmarks/kernels/*.ery)
-  # ewc, modules and portable hold programs of several files, whose modules are no
-  # programs by themselves, and the types of a library are its interface for C,
-  # which nothing in it decides.
-  list(FILTER annotated EXCLUDE REGEX "/examples/(ewc|modules|library|portable)/")
+  # ewc, modules, portable and store hold programs of several files, whose
+  # modules are no programs by themselves, and the types of a library are its
+  # interface for C, which nothing in it decides.
+  list(FILTER annotated EXCLUDE REGEX "/examples/(ewc|modules|library|portable|store)/")
   # The suite takes annotations of Classic away.
   list(FILTER annotated EXCLUDE REGEX "/edition/")
   add_test(NAME infer COMMAND infer_test ${annotated})

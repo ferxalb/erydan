@@ -2,6 +2,42 @@
 
 ## Current state
 
+The [web guide](docs/language/web.md#crud-and-storage) describes the gap between CRUD
+routes and the storage API. Persistent update and deletion still need a
+storage contract covering concurrent writers and interrupted writes. The
+shortener distinguishes a missing link from a failed or oversized file read.
+
+The [record store example](examples/store/crud.ery) exercises a bounded,
+versioned CRUD core in Erydan, with no host operations. The direct suite
+compares its interpreter and machine-code results against zero. The examples
+now include a versioned snapshot codec with validation before
+restore and preserved deletion revisions. The format is described in the
+[web guide](docs/language/web.md#record-snapshots).
+The remaining storage work is explicit file authority and a bounded,
+crash-tested publication protocol. Specify the writer lock and the distinction
+between publication and durable confirmation before adding host operations to
+the validator, native runtime and witness. Keep the record logic in Erydan.
+A handler context can then pass that authority explicitly to a route.
+
+The maintainer authorized replacing the live snapshot inside a dedicated
+store when necessary. [ADR 038](docs/adr/038-store-publication.md) specifies
+the proposed native read and commit boundary. The snapshot codec carries
+the generation needed for compare-and-publish. Store grants, EryIR host
+operations and native routines remain unimplemented.
+
+The snapshot module now checks a proposal's header and successor generation
+against the generation supplied by the caller. The restoration example
+models two distinct proposals for the same generation and checks that the
+second becomes stale after the first advances the generation. This verifies
+the comparison in isolation. OS locking and durable publication remain
+unverified.
+
+The [checkpoint CLI](examples/store/checkpoint_cli.ery) exercises export
+and restore across process boundaries through the existing file runtime.
+It writes only new files. The access suite checks the exact checkpoint
+bytes for the first two generations, refusal to replace the original and
+rejection of missing, truncated and oversized input.
+
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
 
 ## Loops over bytes and `ewc`

@@ -1,0 +1,33 @@
+import std::fs
+import snapshot
+
+pub enum Status: u8 {
+    Ok = 0, Missing = 1, Exists = 2, Invalid = 3, Small = 4, Failed = 5, Exhausted = 6
+}
+
+pub struct Result { status: Status, generation: u64 }
+
+fn outcome(status: Status, generation: u64) {
+    Result { status: status, generation: generation }
+}
+
+pub fn load(name: u8[], bytes: mut u8[], meta: mut u64[], data: mut u8[]) {
+    let file = fs::read_file(name, bytes)
+    if file.status == fs::Status::Missing { return outcome(Status::Missing, 0) }
+    if file.status == fs::Status::Small { return outcome(Status::Small, 0) }
+    if file.status != fs::Status::Ok { return outcome(Status::Failed, 0) }
+    let restored = snapshot::restore(bytes[..file.count], meta, data)
+    if restored.status != snapshot::Status::Ok { return outcome(Status::Invalid, 0) }
+    outcome(Status::Ok, restored.generation)
+}
+
+pub fn save(name: u8[], bytes: mut u8[], meta: u64[], data: u8[], previous: u64) {
+    let prepared = snapshot::encode(meta, data, previous, bytes)
+    if prepared.status == snapshot::Status::Exhausted { return outcome(Status::Exhausted, 0) }
+    if prepared.status == snapshot::Status::Small { return outcome(Status::Small, 0) }
+    if prepared.status != snapshot::Status::Ok { return outcome(Status::Invalid, 0) }
+    let file = fs::create_file(name, bytes[..prepared.count])
+    if file.status == fs::Status::Exists { return outcome(Status::Exists, 0) }
+    if file.status != fs::Status::Ok { return outcome(Status::Failed, 0) }
+    outcome(Status::Ok, prepared.generation)
+}

@@ -1,0 +1,79 @@
+pub enum Status: u8 {
+    Ok = 0, Missing = 1, Conflict = 2, Small = 3, Invalid = 4, Exhausted = 5
+}
+
+pub struct Result { status: Status, revision: u64, count: u64 }
+
+fn result(status: Status, revision: u64, count: u64) {
+    Result { status: status, revision: revision, count: count }
+}
+
+pub fn width(meta: u64[], data: u8[], key: u64) {
+    let slots = len(meta) / 2
+    if key >= slots || len(meta) % 2 != 0 || len(data) % slots != 0 {
+        return 0
+    }
+    len(data) / slots
+}
+
+pub fn valid_slot(revision: u64, size: u64, room: u64) {
+    size == 0 || (revision != 0 && size - 1 <= room)
+}
+
+pub fn get(meta: u64[], data: u8[], key: u64, out: mut u8[]) {
+    let room = width(meta, data, key)
+    if room == 0 { return result(Status::Invalid, 0, 0) }
+    let revision = meta[key * 2]
+    let size = meta[key * 2 + 1]
+    if size == 0 { return result(Status::Missing, revision, 0) }
+    let count = size - 1
+    if !valid_slot(revision, size, room) { return result(Status::Invalid, 0, 0) }
+    if count > len(out) { return result(Status::Small, revision, count) }
+    let start = key * room
+    let mut i = 0
+    while i < count {
+        out[i] = data[start + i]
+        i = i + 1
+    }
+    result(Status::Ok, revision, count)
+}
+
+pub fn put(meta: mut u64[], data: mut u8[], key: u64, expected: u64, value: u8[]) {
+    let room = width(meta, data, key)
+    if room == 0 { return result(Status::Invalid, 0, 0) }
+    let index = key * 2
+    let revision = meta[index]
+    let size = meta[index + 1]
+    if !valid_slot(revision, size, room) {
+        return result(Status::Invalid, 0, 0)
+    }
+    if (size == 0 && expected != 0) || (size != 0 && (expected == 0 || expected != revision)) {
+        return result(Status::Conflict, revision, 0)
+    }
+    if len(value) > room { return result(Status::Small, revision, len(value)) }
+    if revision == 18446744073709551615 { return result(Status::Exhausted, revision, 0) }
+    let start = key * room
+    let mut i = 0
+    while i < len(value) {
+        data[start + i] = value[i]
+        i = i + 1
+    }
+    meta[index] = revision + 1
+    meta[index + 1] = len(value) + 1
+    result(Status::Ok, revision + 1, len(value))
+}
+
+pub fn remove(meta: mut u64[], data: u8[], key: u64, expected: u64) {
+    let room = width(meta, data, key)
+    if room == 0 { return result(Status::Invalid, 0, 0) }
+    let index = key * 2
+    let revision = meta[index]
+    let size = meta[index + 1]
+    if size == 0 { return result(Status::Missing, revision, 0) }
+    if !valid_slot(revision, size, room) { return result(Status::Invalid, 0, 0) }
+    if expected != revision { return result(Status::Conflict, revision, 0) }
+    if revision == 18446744073709551615 { return result(Status::Exhausted, revision, 0) }
+    meta[index] = revision + 1
+    meta[index + 1] = 0
+    result(Status::Ok, revision + 1, 0)
+}

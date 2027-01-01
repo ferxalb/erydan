@@ -223,6 +223,12 @@ int main(int argc, char **argv) {
                                      "GET /99999999999999999999999"};
   for (size_t k = 0; k < sizeof none / sizeof *none; k++)
     said(asked(none[k], ""), "404");
+  FILE *oversized = fopen("link-42", "wbx");
+  REQUIRE(oversized);
+  memset(body, 'x', 501);
+  REQUIRE(fwrite(body, 1, 501, oversized) == 501 && !fclose(oversized));
+  REQUIRE(strstr(said(asked("GET /42", ""), "500"), "could not read link"));
+  REQUIRE(!unlink("link-42"));
   /* They are there for the next server, and are listed from the newest. */
   ends();
   start();

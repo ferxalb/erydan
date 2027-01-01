@@ -1,0 +1,82 @@
+import records
+import snapshot
+
+fn main() {
+    let mut meta = own(u64, 4)
+    let mut data = own(u8, 8)
+    let mut bytes = own(u8, 72)
+    let mut restored_meta = own(u64, 4)
+    let mut restored_data = own(u8, 8)
+    let input = [11u8, 22u8, 33u8, 44u8]
+    let first = records::put(meta, data, 0, 0, input)
+    if first.status != records::Status::Ok { return 1 }
+    let gone = records::remove(meta, data, 0, first.revision)
+    if gone.status != records::Status::Ok { return 2 }
+    let second = records::put(meta, data, 1, 0, input[..2])
+    if second.status != records::Status::Ok { return 3 }
+    bytes[0] = 255
+    let small = snapshot::encode(meta, data, 0, bytes[..71])
+    if small.status != snapshot::Status::Small || small.count != 72 || bytes[0] != 255 {
+        return 4
+    }
+    let saved = snapshot::encode(meta, data, 0, bytes)
+    if saved.status != snapshot::Status::Ok || saved.count != 72 { return 5 }
+    if bytes[0] != 69 || bytes[6] != 2 || bytes[8] != 2 || bytes[16] != 4 ||
+       bytes[24] != 1 || bytes[32] != 2 || bytes[48] != 0 || bytes[68] != 11 || bytes[69] != 22 {
+        return 6
+    }
+    let short = snapshot::restore(bytes[..71], restored_meta, restored_data)
+    if short.status != snapshot::Status::Invalid { return 7 }
+    restored_meta[0] = 99
+    restored_data[0] = 99
+    bytes[71] = 1
+    let corrupt = snapshot::restore(bytes, restored_meta, restored_data)
+    if corrupt.status != snapshot::Status::Invalid || restored_meta[0] != 99 ||
+       restored_data[0] != 99 {
+        return 8
+    }
+    bytes[71] = 0
+    bytes[6] = 3
+    let newer = snapshot::restore(bytes, restored_meta, restored_data)
+    if newer.status != snapshot::Status::Invalid { return 12 }
+    bytes[6] = 2
+    bytes[60] = 6
+    let oversized = snapshot::restore(bytes, restored_meta, restored_data)
+    if oversized.status != snapshot::Status::Invalid || restored_meta[0] != 99 {
+        return 13
+    }
+    bytes[60] = 3
+    let recovered = snapshot::restore(bytes, restored_meta, restored_data)
+    if recovered.status != snapshot::Status::Ok || recovered.generation != 1 { return 9 }
+    let mut out = own(u8, 4)
+    let read = records::get(restored_meta, restored_data, 1, out)
+    if read.status != records::Status::Ok || read.revision != 1 ||
+       read.count != 2 || out[0] != 11 || out[1] != 22 {
+        return 10
+    }
+    let again = records::put(restored_meta, restored_data, 0, 0, input)
+    if again.status != records::Status::Ok || again.revision != 3 { return 11 }
+    let next = snapshot::encode(restored_meta, restored_data, recovered.generation, bytes)
+    if next.status != snapshot::Status::Ok || next.generation != 2 || bytes[24] != 2 {
+        return 14
+    }
+    let exhausted = snapshot::encode(restored_meta, restored_data, 18446744073709551615, bytes)
+    if exhausted.status != snapshot::Status::Exhausted || bytes[24] != 2 { return 15 }
+    let mut rival = own(u8, 72)
+    let edit = records::put(restored_meta, restored_data, 0, again.revision, input[..1])
+    if edit.status != records::Status::Ok { return 16 }
+    let alternative = snapshot::encode(restored_meta, restored_data, recovered.generation, rival)
+    if alternative.status != snapshot::Status::Ok { return 17 }
+    let winner = snapshot::check_commit(bytes, 1, 1)
+    if winner.status != snapshot::Status::Ok || winner.generation != 2 { return 18 }
+    let loser = snapshot::check_commit(rival, 1, winner.generation)
+    if loser.status != snapshot::Status::Conflict || loser.generation != 2 { return 19 }
+    let skipped = snapshot::check_commit(rival, 0, 0)
+    if skipped.status != snapshot::Status::Invalid { return 20 }
+    rival[23] = 255
+    let bad_width = snapshot::check_commit(rival, 1, 1)
+    if bad_width.status != snapshot::Status::Invalid { return 21 }
+    let bad_length = snapshot::check_commit(bytes[..71], 1, 1)
+    if bad_length.status != snapshot::Status::Invalid { return 22 }
+    0
+}

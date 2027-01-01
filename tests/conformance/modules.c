@@ -354,7 +354,8 @@ static void library_limit(void) {
       "import std::text import std::io import std::fs import std::args "
       "import std::net import std::http import std::json import std::netx "
       "import std::web import std::core import std::console import std::model "
-      "import std::site import std::serve ";
+      "import std::site import std::serve import std::encoding "
+      "import std::crypto import std::client ";
   many(MODULES - 1, "import std::text ", 0);
   many(MODULES, "import std::text ", 2);
   many(MODULES - STANDARD_MODULES + 1, all, 2);

@@ -103,6 +103,10 @@ plant(${f} "{ let begun = proceed(state, input, output, place, false) }
     pauses(state)" "{ let begun = proceed(state, input, output, place, false) }
     }")
 plant(${f} "state[at + 5] + passed - 200000000" "state[at + 5]")
+# And the time of a connection after its stream, which begins when the server is
+# back to wait.
+plant(${f} "(state[at + 9] & 64) != 0" "false")
+plant(${f} "                state[at + 5] = state[14] + stay\n" "")
 # With TLS: the errors of another connection, and bytes that came with others.
 set(f compiler/backend/c/netx_tls.c)
 plant(${f} "ERR_clear_error();r=SSL_read(" "r=SSL_read(")
@@ -144,3 +148,10 @@ plant(${f} "    state[at + 9] = state[at + 9] & 0xffffffffffffffdf\n" "")
 plant(${f} "    if (site::stream_get_u64(data, 7) & 4) != 0 { return true }\n    let mut line" "    let mut line")
 set(f compiler/std/http.ery)
 plant(${f} "    if req.minor == 0 { return false }\n" "")
+# What a client writes may not end its own head or frame the request twice, and
+# a body without a length leaves no connection to use again.
+set(f compiler/std/client.ery)
+plant(${f} "\n        || !valid_fields(extra)" "")
+plant(${f} "        if is_owned(extra[from..i]) { return false }\n" "")
+plant(${f} " || extra[i] != '\\r' || extra[i + 1] != '\\n' { return false }\n        i" " { return false }\n        i")
+plant(${f} " else if p.status == Status::Ok && !chunked && !has_length { close = true }" "")

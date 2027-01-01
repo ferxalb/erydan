@@ -192,7 +192,7 @@ end
 
 ## Modules
 
-`use names` reads `names.ery` beside the entry, and `names.function()` calls it. Only what is `pub` can be reached. `io`, `args`, `fs`, `text`, `net`, `http`, `json`, `netx` and `web` are modules of the [library](../../README.md#standard-library) and not files. `use web` is the one for [whole applications](web.md). `use std.web` names the smaller module under it, which Classic knows as `std::web`.
+`use names` reads `names.ery` beside the entry, and `names.function()` calls it. Only what is `pub` can be reached. `io`, `args`, `fs`, `text`, `net`, `http`, `json`, `netx` and `web` are modules of the [library](../../README.md#standard-library) and not files. The others are named with `std.`, as in `use std.encoding`, `use std.crypto` and `use std.client`, and `encoding.is_utf8(bytes)` then calls one. Without it those three names are files of the project, as any other. `use web` is the one for [whole applications](web.md). `use std.web` names the smaller module under it, which Classic knows as `std::web`.
 
 ## Scripts
 

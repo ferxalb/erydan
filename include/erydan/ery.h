@@ -50,7 +50,7 @@ enum {
   NETX_INDEX_BITS = 12,
   NETX_LAST_GENERATION = 0xffffe,
   SOCKET_BYTES = 1024,    /* the most of a buffer that can hold sockets */
-  STANDARD_MODULES = 14,  /* of the standard library */
+  STANDARD_MODULES = 17,  /* of the standard library */
   ROUTES = 48,            /* that one server registers (2026 edition) */
   ASSERTIONS = 100        /* of one test */
 };

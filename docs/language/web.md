@@ -171,7 +171,7 @@ A model is a struct with `ok: Bool` whose fields may be numbers, `Bool`, `Text`,
 | `web.status(204)` | a status without content |
 | `web.error(422, "why")` | a status and `{"error":"why"}` |
 | `web.redirect("/login")` | 303 to another place |
-| `res.header(name, value)` | the response with one more field. A line break in it stops the program (E407) |
+| `res.header(name, value)` | the response with one more field. Invalid names, control bytes, or reserved framing headers (`Content-Length`, `Transfer-Encoding`, `Connection`) yield a 500 error response |
 
 Requests and responses are values, so a handler can be tested without a server:
 

@@ -19,8 +19,42 @@ waits for the storage operations of ADR 038.
 A review found, and `project` now covers: a note cut inside a character ended a
 worker of `api` with E407, a lookup that always failed ended it with E401, and
 `ery init` granted permissions to a program that was there without saying so.
-Erydan has no public check of UTF-8 for `Bytes`, so the template asks
-`web.request(...).is_text()`. A function in the library would say it directly.
+`templates/api/src/notes.ery` now uses `encoding.is_utf8()` from the new
+`std::encoding` module instead of probing via `web.request(...).is_text()`.
+
+Three pure-Erydan modules were added to the standard library (`STANDARD_MODULES`
+is now 17, keeping existing module order and adding `encoding`, `crypto`, and
+`client` at the end). The 2026 edition reaches them as `use std.encoding` and so
+on. They are not among the bare names of `compiler/frontend/head.c`, which would
+take the files of those names away from existing projects:
+
+- `compiler/std/encoding.ery` (`is_utf8`, `ct_equal`, strict RFC 4648 hex,
+  base64 and base64url, RFC 3986 percent coding, HTML escaping);
+- `compiler/std/crypto.ery` (SHA-256 one-shot and streaming, SHA-512,
+  HMAC-SHA256/512, HKDF-SHA256, PBKDF2-HMAC-SHA256);
+- `compiler/std/client.ery` (effect-free HTTP/1.1 request writer and strict
+  response head parser with `Content-Length`, chunked and bodiless handling).
+  It refuses `extra` that is not whole fields or that frames the request, and
+  reports `close` for a body that ends with the connection.
+
+`compiler/std/http.ery` now emits reason phrases for `202`, `301`, `302`, `303`,
+`307`, `308`, `502` and `504` (`304` left unchanged for `tests/conformance/http.c`)
+and exposes `find_header_after`, `query_param_after` and `find_cookie`.
+`compiler/std/serve.ery` marks a connection whose stream ended with bit 64, and
+`excuse()` restarts its time when the server is back to wait, so neither its own
+handler nor a later one of the same batch counts. `serve_watch` covers both, and
+the shorter time of a connection whose body nobody read.
+`open_tls()` no longer prints a macOS-only error message for all `Failed`
+results. Differential suites `std_encoding`, `std_crypto` and `std_client` live
+under `tests/backend_std.cmake` and `tests/profiles.cmake` (keeping
+`CMakeLists.txt` at 990 lines).
+
+Still left for backend completeness and reduced C dependence: unifying
+`tooling/erydan/sha256.ery` and `sha512.ery` with `compiler/std/crypto.ery`,
+implementing ADR 038 (`rt_store`), environment variables, wall clock, CSPRNG,
+byte-based `HEAP_BYTES` beyond 1 MiB, shared handler context, non-blocking
+streaming, IPv6/peer IP/`AF_UNIX`/UDP in `std::netx`, pure-Erydan DNS/TLS and
+`aarch64-linux` native code.
 
 CHANGELOG.md says `Unreleased`. Rename the heading to `## v0.0.2` before the
 release, which tooling/release_notes.cmake requires.
@@ -33,6 +67,12 @@ On `macOS 26 x86_64`, Release: the 103 suites of the `local` profile and
 `bootstrap` passed (`bootstrap` before the corrections above, and not since), and `skills add` with `--list` on a clone found both skills.
 Not run: sanitizers, Linux, arm64, and `sanitizers-macos`, which
 tooling/affected.cmake names for driver/develop.c.
+
+With the three modules and the corrections above, the 106 suites of the `local`
+profile passed on `macOS 26 x86_64`, Release, and each of the six new planted
+defects of `serve.ery` and `client.ery` was noticed there by `serve_watch` or
+`std_client`. Not run since: `bootstrap`, sanitizers, Linux, arm64, and the
+defects, mutation and `sanitizers-macos` that tooling/affected.cmake names.
 
 The [web guide](docs/language/web.md#crud-and-storage) describes the gap between CRUD
 routes and the storage API. Persistent update and deletion still need a
@@ -263,7 +303,7 @@ CPU per split request fell by 27% by the median, with separated ranges. The clie
 | 52975454321, first attempt | 5d9437a | **failed** on `macOS 26 x86_64`: 129 of 135 suites, [see below](#time-limits-on-macos-26-x86_64). The rest passed: 134 suites on `macOS 26 arm64`, 30 planted defects, campaigns, mutation |
 | 52975454321, second attempt | 5d9437a | passed: 135 suites on `macOS 26 x86_64`, though `memory_native` took 167.72 s of 170 s, `typed_native` 148.32 s, `compose_random` 144.86 s, `native` 133.85 s, `watch` 129.53 s and `typed_random` 128.57 s |
 
-The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_64`, passed on 0bc7e73, 5d9437a and 44cdf0b (run 52983581611, 137 suites). Of the four CodeRabbit comments on `compiler/std/serve.ery` on 0bc7e73, 5d9437a fixed three (restoring the read watch after `stream_done`, handling a failed flush in `stream_make`, and reserving heap capacity in `buffers_of`/`stream_make`), and the fourth (`excuse` extending newly reset streaming deadlines) remains recorded in [Left to do in the server](#left-to-do-in-the-server) as non-blocking for v0.0.2.
+The job of the pull request, every suite with ASan and UBSan on `Ubuntu 24 x86_64`, passed on 0bc7e73, 5d9437a and 44cdf0b (run 52983581611, 137 suites). Of the four CodeRabbit comments on `compiler/std/serve.ery` on 0bc7e73, 5d9437a fixed three (restoring the read watch after `stream_done`, handling a failed flush in `stream_make`, and reserving heap capacity in `buffers_of`/`stream_make`), and the fourth (`excuse` extending newly reset streaming deadlines) was left as non-blocking and has been corrected since.
 
 What failed and is corrected:
 
@@ -315,10 +355,8 @@ Not run: sanitizers, anything on Linux or arm64, and the planted defects that `t
 
 - **A refused change inside a wait for one socket.** `recv_until` and `send_all_until` change the mask themselves. If that is refused halfway on macOS, the runtime still has the old mask, so the `watch` after a streaming handler finds nothing to do and is `Ok`. Reproduced by hand with the host of tests/conformance/serve_watch.c: the head of the response was lost, the rest was sent, and the connection was closed only at its timeout (10.05 s with one of 10 s), without use of the processor. It is so for every write of a handler that fails, also one that expired: nothing tells `stream_done`, which keeps the connection. A correction belongs there or in both runtimes, not in the callers of `netx::watch`.
 - **A body that fits the buffer is asked for before its route is looked up**, so one for a route that is not there is sent in vain. Only longer ones are refused first.
-- **After a streaming handler that took long, its connection may stay idle for longer than the timeout**, by the time of the handler.
 - **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
 - **tests/harness.cmake takes `serve_tls` for granted** where /usr/bin has `openssl` and `curl`. CMakeLists.txt makes that suite on Linux only if it finds the development files of OpenSSL too, so without them tests/defects.cmake ends before it plants anything.
-- **A redirect has no reason phrase**, `HTTP/1.1 303`, which is allowed.
 - **HTTPS on Linux needs the C backend** and OpenSSL. Native code there has no TLS.
 
 ### Runners of macOS

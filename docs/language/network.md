@@ -173,15 +173,24 @@ These give a `Span { start: u64, end: u64, ok: bool }`, with positions in the by
 | Function | Finds |
 | --- | --- |
 | `http::find_header(bytes, head, name)` | the value of the first field of that name, which is written in lower case |
+| `http::find_header_after(bytes, head, name, from)` | the next field of that name starting at `from` or later (pass `prev.end + 2` to iterate) |
+| `http::find_cookie(bytes, head, name)` | the value of `name` across all `Cookie` headers |
 | `http::path_of(request, bytes)`, `http::query_of(request, bytes)` | the target before `?`, and after it |
-| `http::query_param(bytes, query, key)` | the value of a key in the span of a query |
+| `http::query_param(bytes, query, key)` | the value of the first matching key in the span of a query |
+| `http::query_param_after(bytes, query, key, from)` | the next matching key starting at `from` or later (pass `prev.end + 1` to iterate) |
 | `http::route_param(path, pattern, index)` | the part of the path at the parameter with that number, from 0 |
 
 `http::route_match(path, pattern)` says whether a path has the form of a pattern, in which `:name` stands for one part that is not empty.
 
 `http::expects_continue(request, bytes)` says whether the client waits for `HTTP/1.1 100 Continue` before it sends the body: an HTTP/1.1 request whose first `Expect` field has `100-continue`. The parser does not answer it. Servers of [`use web`](web.md#the-server) do, and a program with a loop of its own has to. Other expectations are ignored.
 
-Percent escapes are not decoded in any of them. HTTP/2 is not implemented.
+`import std::client` ([source](../../compiler/std/client.ery), `use std.client` in the 2026 edition) provides pure HTTP/1.1 outbound request formatting (`client::write_request`) and strict HTTP/1.1 response head parsing (`client::parse_response`, `client::response_parser_new`, `client::parse_response_step`, `client::response_of`) with zero network permissions. It supports `Content-Length`, `Transfer-Encoding: chunked`, and bodiless `1xx`, `204` and `304` responses, and rejects invalid methods/targets/hosts, bare LF, folded headers, duplicate `Content-Length`, mixed `Transfer-Encoding` and `Content-Length`, non-chunked transfer codings and HTTP versions outside `1.0`/`1.1`.
+
+The `extra` of `client::write_request` is empty or whole fields, each `name: value\r\n`. Anything else is `Invalid` and writes nothing: a name that is no token, a control byte in a value, a line without its end, an empty line, and the fields `Host`, `Content-Length` and `Transfer-Encoding`, which are the function's own or would frame the body in another way. So a value from a user cannot begin another request, but it can still add fields if it holds whole lines: refuse line breaks in it before.
+
+A response that may have a body and states neither a length nor chunks has one that ends with the connection. It has `has_length` and `chunked` false, `body` 0 and `close` true: read until the end of the stream, and do not use the connection again. The parser does not know the request, so after `HEAD` the caller knows that no body follows, whatever the fields say.
+
+Percent escapes are not decoded in any of `std::http`'s helpers; use [`std::encoding::percent_decode`](text.md#encoding-and-cryptography) where needed. HTTP/2 is not implemented.
 
 ## Web
 

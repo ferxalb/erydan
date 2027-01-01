@@ -35,6 +35,8 @@ static bool same(const unsigned char *s, Span w, const char *text) {
 bool edition_imports(const unsigned char *s, size_t bytes, Span names[MODULES],
                      unsigned char standard[MODULES], unsigned *count,
                      Error *error) {
+  /* No name joins these: a project may have a file of that name, which "std."
+     leaves to it. */
   static const char *const edition[] = {"io",  "args", "fs",   "text", "net",
                                         "http", "json", "netx", "web"};
   *count = 0;

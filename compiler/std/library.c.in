@@ -15,6 +15,9 @@ static const unsigned char console[] = {@console_BYTES@};
 static const unsigned char model[] = {@model_BYTES@};
 static const unsigned char site[] = {@site_BYTES@};
 static const unsigned char serve[] = {@serve_BYTES@};
+static const unsigned char encoding[] = {@encoding_BYTES@};
+static const unsigned char crypto[] = {@crypto_BYTES@};
+static const unsigned char client[] = {@client_BYTES@};
 const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::args", args, sizeof args},
                                  {"std::fs", fs, sizeof fs},
@@ -28,4 +31,7 @@ const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::console", console, sizeof console},
                                  {"std::model", model, sizeof model},
                                  {"std::site", site, sizeof site},
-                                 {"std::serve", serve, sizeof serve}};
+                                 {"std::serve", serve, sizeof serve},
+                                 {"std::encoding", encoding, sizeof encoding},
+                                 {"std::crypto", crypto, sizeof crypto},
+                                 {"std::client", client, sizeof client}};

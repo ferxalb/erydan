@@ -126,7 +126,7 @@ pub fn open_tls(server: site::Server, port: u64, identity: u8[], password: u8[])
     if start.code != 0 { return unopened(start.code, b"") }
     let known = netx::tls_set_identity(identity, password)
     if known.status == netx::Status::Failed {
-        return unopened(3, b"TLS identity import requires in-memory import support (macOS 15+); refusing login keychain persistence\n")
+        return unopened(3, b"TLS identity import failed (requires macOS 15+ in-memory import or Linux OpenSSL)\n")
     }
     if known.status != netx::Status::Ok {
         return unopened(3, b"the identity of the server is not valid\n")
@@ -483,11 +483,19 @@ fn sweep(state: mut u64[]) {
 }
 
 fn excuse(state: mut u64[], passed: u64) {
-    if passed < 400000000 { return }
     let mut place = 0
     while place < state[2] {
         let at = slot(place)
-        if state[at] != 0 { state[at + 5] = state[at + 5] + passed - 200000000 }
+        if state[at] != 0 {
+            if (state[at + 9] & 64) != 0 {
+                state[at + 9] = state[at + 9] & 0xffffffffffffffbf
+                let mut stay = state[15]
+                if state[at + 1] == 3 { stay = 250000000 }
+                state[at + 5] = state[14] + stay
+            } else if passed >= 400000000 {
+                state[at + 5] = state[at + 5] + passed - 200000000
+            }
+        }
         place = place + 1
     }
 }
@@ -897,7 +905,11 @@ pub fn stream_done(state: mut u64[], input: mut u8[], output: mut u8[], res: sit
         }
         state[at + 1] = 3
         state[at + 5] = netx::now() + 250000000
-    } else { state[at + 5] = netx::now() + state[15] }
+        state[at + 9] = state[at + 9] | 64
+    } else {
+        state[at + 5] = netx::now() + state[15]
+        state[at + 9] = state[at + 9] | 64
+    }
     state[at + 2] = 0
     state[at + 3] = 0
     state[at + 4] = 0

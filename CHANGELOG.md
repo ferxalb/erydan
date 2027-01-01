@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New pure-Erydan standard library modules for backend work:** `std::encoding` (`is_utf8`, `ct_equal`, strict RFC 4648 hex/base64/base64url, RFC 3986 percent encode/decode, HTML escaping), `std::crypto` (FIPS 180-4 SHA-256 and SHA-512, streaming SHA-256, RFC 2104/4231 HMAC-SHA256/512, RFC 5869 HKDF-SHA256, PBKDF2-HMAC-SHA256), and `std::client` (effect-free HTTP/1.1 outbound request writer and strict response head parser). The 2026 edition names them `use std.encoding`, `use std.crypto` and `use std.client`, so a project keeps files of its own with those names. See [text](docs/language/text.md#encoding-and-cryptography) and [network](docs/language/network.md#parts-of-a-request).
+- **`std::http` helpers and `303 See Other`:** added `find_header_after`, `query_param_after` and `find_cookie` for multi-value headers, repeated query parameters and cookies, and reason phrases for `202`, `301`, `302`, `303`, `307`, `308`, `502` and `504`.
+- **Fixed in `std::serve`:** after a streaming handler a connection has its whole idle time from when the server waits again, neither longer by the time of that handler nor shorter by that of others after it, and `open_tls()` reports an accurate failure message on both macOS and Linux.
 - **Project templates.** `ery new NAME --template cli|web|api|tool|wasm`, and `ery init --template`. `ery templates` lists them. `api` is a JSON backend with validation, file storage, two workers and tests; it creates and reads records and cannot update or delete them. `--web` works as before. `ery init` names the files that it kept, and a kind with permissions prints them. See [templates](docs/projects.md#templates).
 - **Skills for coding agents** in [`skills/`](skills/), for `npx skills add ferxalb/erydan`. See [skills](docs/projects.md#skills-for-coding-agents).
 - The `README.md` of a new project names the skills.

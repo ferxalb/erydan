@@ -352,6 +352,41 @@ static void mixed(void) {
   release(p);
   REQUIRE(!compile((const unsigned char *)"def main()\nend\n", 15, &e));
 }
+/* A project may have files named as modules that came to the library after this
+   edition. They stay its own, and "std." reaches the others. */
+static void own_names(void) {
+  static const char *const name[] = {"client", "crypto", "encoding"};
+  static const char own[] = "pub def own()\n    7\nend\n";
+  static const unsigned char edition[] = {EDITION_2026, EDITION_2026};
+  for (unsigned k = 0; k < sizeof name / sizeof *name; k++) {
+    char root[128];
+    int n = snprintf(root, sizeof root,
+                     "use %s\ndef main()\n    %s.own()\nend\n", name[k],
+                     name[k]);
+    const Source s[] = {{NULL, (const unsigned char *)root, (size_t)n},
+                        {name[k], (const unsigned char *)own, sizeof own - 1}};
+    Error e;
+    uint64_t v;
+    Program *p = compile_as(s, 2, &(Dialect){edition, 0}, &e);
+    REQUIRE(p && evaluate(p, &v, &e) && v == 7);
+    release(p);
+    Span at[MODULES];
+    unsigned count;
+    REQUIRE(imports_as(EDITION_2026, s[0].text, s[0].bytes, at, &count, &e) &&
+            count == 1);
+    /* Without the file the name is that of no module. */
+    REQUIRE(!compile_as(s, 1, &(Dialect){edition, 0}, &e));
+    n = snprintf(root, sizeof root, "use std.%s\ndef main()\n    7\nend\n",
+                 name[k]);
+    const Source library = {NULL, (const unsigned char *)root, (size_t)n};
+    REQUIRE(imports_as(EDITION_2026, library.text, library.bytes, at, &count,
+                       &e) &&
+            count == 0);
+    p = compile_as(&library, 1, &(Dialect){edition, 0}, &e);
+    REQUIRE(p && evaluate(p, &v, &e) && v == 7);
+    release(p);
+  }
+}
 static void editions(void) {
   static const struct {
     const char *s;
@@ -433,6 +468,7 @@ int main(int argc, char **argv) {
   tests();
   mixed();
   editions();
+  own_names();
   if (failures)
     fprintf(stderr, "%u cases failed\n", failures);
   return failures != 0;

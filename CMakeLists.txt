@@ -971,6 +971,7 @@ if(BUILD_TESTING AND UNIX AND NOT CMAKE_CROSSCOMPILING)
 endif()
 
 if(BUILD_TESTING)
+  include(tests/backend_std.cmake)
   include(tests/preview.cmake)
   include(tests/updates.cmake)
   if(UNIX AND NOT CMAKE_CROSSCOMPILING)

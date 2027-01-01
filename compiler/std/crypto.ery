@@ -1,0 +1,617 @@
+pub enum Status: u8 { Ok = 0, Invalid = 1, Small = 2 }
+
+fn rotr32(x: u32, n: u64) -> u32 {
+    (x >> n) | wrapping_mul(x, 1u32 << (32 - n))
+}
+
+fn add32(a: u32, b: u32) -> u32 { wrapping_add(a, b) }
+
+fn rotr64(x: u64, n: u64) -> u64 {
+    (x >> n) | wrapping_mul(x, 1u64 << (64 - n))
+}
+
+fn add64(a: u64, b: u64) -> u64 { wrapping_add(a, b) }
+
+fn sha256_init(s: mut u32[]) {
+    s[0] = 0x6a09e667u32
+    s[1] = 0xbb67ae85u32
+    s[2] = 0x3c6ef372u32
+    s[3] = 0xa54ff53au32
+    s[4] = 0x510e527fu32
+    s[5] = 0x9b05688cu32
+    s[6] = 0x1f83d9abu32
+    s[7] = 0x5be0cd19u32
+}
+
+fn sha256_k(k: mut u32[]) {
+    let all = [
+        0x428a2f98u32, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+        0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ]
+    let mut i = 0
+    while i < 64 {
+        k[i] = all[i]
+        i = i + 1
+    }
+}
+
+fn sha256_block(s: mut u32[], data: u8[], k: u32[]) {
+    let mut w = own(u32, 64)
+    let mut i = 0
+    while i < 16 {
+        let at = i * 4
+        w[i] = (cast(u32, data[at]) << 24) | (cast(u32, data[at + 1]) << 16)
+            | (cast(u32, data[at + 2]) << 8) | cast(u32, data[at + 3])
+        i = i + 1
+    }
+    while i < 64 {
+        let x = w[i - 15]
+        let y = w[i - 2]
+        let s0 = rotr32(x, 7) ^ rotr32(x, 18) ^ (x >> 3)
+        let s1 = rotr32(y, 17) ^ rotr32(y, 19) ^ (y >> 10)
+        w[i] = add32(add32(add32(w[i - 16], s0), w[i - 7]), s1)
+        i = i + 1
+    }
+    let mut a = s[0]
+    let mut b = s[1]
+    let mut c = s[2]
+    let mut d = s[3]
+    let mut e = s[4]
+    let mut f = s[5]
+    let mut g = s[6]
+    let mut h = s[7]
+    i = 0
+    while i < 64 {
+        let ep1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+        let ch = (e & f) ^ ((~e) & g)
+        let t1 = add32(add32(add32(add32(h, ep1), ch), k[i]), w[i])
+        let ep0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+        let maj = (a & b) ^ (a & c) ^ (b & c)
+        let t2 = add32(ep0, maj)
+        h = g
+        g = f
+        f = e
+        e = add32(d, t1)
+        d = c
+        c = b
+        b = a
+        a = add32(t1, t2)
+        i = i + 1
+    }
+    s[0] = add32(s[0], a)
+    s[1] = add32(s[1], b)
+    s[2] = add32(s[2], c)
+    s[3] = add32(s[3], d)
+    s[4] = add32(s[4], e)
+    s[5] = add32(s[5], f)
+    s[6] = add32(s[6], g)
+    s[7] = add32(s[7], h)
+}
+
+fn sha256_store(s: u32[], out: mut u8[]) {
+    let mut i = 0
+    while i < 8 {
+        let word = s[i]
+        out[i * 4] = cast(u8, (word >> 24) & 255u32)
+        out[i * 4 + 1] = cast(u8, (word >> 16) & 255u32)
+        out[i * 4 + 2] = cast(u8, (word >> 8) & 255u32)
+        out[i * 4 + 3] = cast(u8, word & 255u32)
+        i = i + 1
+    }
+}
+
+fn sha256_feed(s: mut u32[], tail: mut u8[], used: u64, data: u8[], k: u32[]) -> u64 {
+    let mut have = used
+    let mut at = 0
+    while at < len(data) {
+        if have == 0 && len(data) - at >= 64 {
+            sha256_block(s, data[at..at + 64], k)
+            at = at + 64
+        } else {
+            let mut take = 64 - have
+            if take > len(data) - at { take = len(data) - at }
+            let mut j = 0
+            while j < take {
+                tail[have + j] = data[at + j]
+                j = j + 1
+            }
+            have = have + take
+            at = at + take
+            if have == 64 {
+                sha256_block(s, tail[..64], k)
+                have = 0
+            }
+        }
+    }
+    have
+}
+
+fn sha256_close(s: mut u32[], tail: mut u8[], used: u64, total: u64, k: u32[], out: mut u8[]) {
+    let mut at = used
+    tail[at] = 0x80u8
+    at = at + 1
+    if at > 56 {
+        while at < 64 {
+            tail[at] = 0u8
+            at = at + 1
+        }
+        sha256_block(s, tail[..64], k)
+        at = 0
+    }
+    while at < 56 {
+        tail[at] = 0u8
+        at = at + 1
+    }
+    let bits = wrapping_mul(total, 8)
+    let hi_bits = total >> 61
+    tail[56] = cast(u8, (hi_bits >> 24) & 255)
+    tail[57] = cast(u8, (hi_bits >> 16) & 255)
+    tail[58] = cast(u8, (hi_bits >> 8) & 255)
+    tail[59] = cast(u8, hi_bits & 255)
+    tail[60] = cast(u8, (bits >> 24) & 255)
+    tail[61] = cast(u8, (bits >> 16) & 255)
+    tail[62] = cast(u8, (bits >> 8) & 255)
+    tail[63] = cast(u8, bits & 255)
+    sha256_block(s, tail[..64], k)
+    sha256_store(s, out)
+}
+
+fn copy_u32_8(dst: mut u32[], src: u32[]) {
+    let mut i = 0
+    while i < 8 {
+        dst[i] = src[i]
+        i = i + 1
+    }
+}
+
+fn wipe_u8(buf: mut u8[]) {
+    let mut i = 0
+    while i < len(buf) {
+        buf[i] = 0u8
+        i = i + 1
+    }
+}
+
+pub fn sha256(msg: u8[], out: mut u8[]) -> Status {
+    if len(out) < 32 { return Status::Small }
+    let mut k = own(u32, 64)
+    let mut s = own(u32, 8)
+    let mut tail = own(u8, 64)
+    sha256_k(k)
+    sha256_init(s)
+    let used = sha256_feed(s, tail, 0, msg, k)
+    sha256_close(s, tail, used, len(msg), k, out[..32])
+    Status::Ok
+}
+
+pub struct Sha256 {
+    h0: u32, h1: u32, h2: u32, h3: u32, h4: u32, h5: u32, h6: u32, h7: u32,
+    used: u64, total: u64, buf: own u8[]
+}
+
+pub fn sha256_new() -> Sha256 {
+    let mut s = own(u32, 8)
+    sha256_init(s)
+    Sha256 {
+        h0: s[0], h1: s[1], h2: s[2], h3: s[3], h4: s[4], h5: s[5], h6: s[6], h7: s[7],
+        used: 0, total: 0, buf: own(u8, 64)
+    }
+}
+
+pub fn sha256_update(st: Sha256, data: u8[]) -> Sha256 {
+    let mut q = move(st)
+    let mut k = own(u32, 64)
+    let mut s = own(u32, 8)
+    s[0] = q.h0
+    s[1] = q.h1
+    s[2] = q.h2
+    s[3] = q.h3
+    s[4] = q.h4
+    s[5] = q.h5
+    s[6] = q.h6
+    s[7] = q.h7
+    sha256_k(k)
+    q.used = sha256_feed(s, q.buf[..64], q.used, data, k)
+    q.total = wrapping_add(q.total, len(data))
+    q.h0 = s[0]
+    q.h1 = s[1]
+    q.h2 = s[2]
+    q.h3 = s[3]
+    q.h4 = s[4]
+    q.h5 = s[5]
+    q.h6 = s[6]
+    q.h7 = s[7]
+    move(q)
+}
+
+pub fn sha256_final(st: Sha256, out: mut u8[]) -> Status {
+    if len(out) < 32 { return Status::Small }
+    let mut q = move(st)
+    let mut k = own(u32, 64)
+    let mut s = own(u32, 8)
+    s[0] = q.h0
+    s[1] = q.h1
+    s[2] = q.h2
+    s[3] = q.h3
+    s[4] = q.h4
+    s[5] = q.h5
+    s[6] = q.h6
+    s[7] = q.h7
+    sha256_k(k)
+    sha256_close(s, q.buf[..64], q.used, q.total, k, out[..32])
+    Status::Ok
+}
+
+fn hmac256_pads(key: u8[], k: u32[], ipad_st: mut u32[], opad_st: mut u32[]) {
+    let mut kb = own(u8, 64)
+    let mut tmp = own(u32, 8)
+    let mut tail = own(u8, 64)
+    if len(key) > 64 {
+        sha256_init(tmp)
+        let u = sha256_feed(tmp, tail, 0, key, k)
+        sha256_close(tmp, tail, u, len(key), k, kb[..32])
+    } else {
+        let mut i = 0
+        while i < len(key) {
+            kb[i] = key[i]
+            i = i + 1
+        }
+    }
+    let mut pad = own(u8, 64)
+    let mut i = 0
+    while i < 64 {
+        pad[i] = kb[i] ^ 0x36u8
+        i = i + 1
+    }
+    sha256_init(ipad_st)
+    sha256_block(ipad_st, pad[..64], k)
+    i = 0
+    while i < 64 {
+        pad[i] = kb[i] ^ 0x5cu8
+        i = i + 1
+    }
+    sha256_init(opad_st)
+    sha256_block(opad_st, pad[..64], k)
+    wipe_u8(kb)
+    wipe_u8(pad)
+}
+
+pub fn hmac_sha256(key: u8[], msg: u8[], out: mut u8[]) -> Status {
+    if len(out) < 32 { return Status::Small }
+    let mut k = own(u32, 64)
+    let mut ipad_st = own(u32, 8)
+    let mut opad_st = own(u32, 8)
+    let mut tail = own(u8, 64)
+    let mut inner = own(u8, 32)
+    sha256_k(k)
+    hmac256_pads(key, k, ipad_st, opad_st)
+    let used = sha256_feed(ipad_st, tail, 0, msg, k)
+    sha256_close(ipad_st, tail, used, 64 + len(msg), k, inner)
+    let oused = sha256_feed(opad_st, tail, 0, inner, k)
+    sha256_close(opad_st, tail, oused, 96, k, out[..32])
+    Status::Ok
+}
+
+pub fn hkdf_sha256_extract(salt: u8[], ikm: u8[], prk_out: mut u8[]) -> Status {
+    if len(prk_out) < 32 { return Status::Small }
+    hmac_sha256(salt, ikm, prk_out[..32])
+}
+
+pub fn hkdf_sha256_expand(prk: u8[], info: u8[], okm_out: mut u8[]) -> Status {
+    if len(okm_out) > 255 * 32 { return Status::Invalid }
+    if len(okm_out) == 0 { return Status::Ok }
+    let mut k = own(u32, 64)
+    let mut ipad_base = own(u32, 8)
+    let mut opad_base = own(u32, 8)
+    let mut s = own(u32, 8)
+    let mut tail = own(u8, 64)
+    let mut prev = own(u8, 32)
+    let mut ctr = own(u8, 1)
+    sha256_k(k)
+    hmac256_pads(prk, k, ipad_base, opad_base)
+    let mut written = 0
+    let mut block_no = 1u8
+    while written < len(okm_out) {
+        let mut prev_len = 32
+        if block_no == 1u8 { prev_len = 0 }
+        copy_u32_8(s, ipad_base)
+        let mut u = sha256_feed(s, tail, 0, prev[..prev_len], k)
+        u = sha256_feed(s, tail, u, info, k)
+        ctr[0] = block_no
+        u = sha256_feed(s, tail, u, ctr, k)
+        sha256_close(s, tail, u, 64 + prev_len + len(info) + 1, k, prev)
+        copy_u32_8(s, opad_base)
+        let ou = sha256_feed(s, tail, 0, prev, k)
+        sha256_close(s, tail, ou, 96, k, prev)
+        let mut take = len(okm_out) - written
+        if take > 32 { take = 32 }
+        let mut j = 0
+        while j < take {
+            okm_out[written + j] = prev[j]
+            j = j + 1
+        }
+        written = written + take
+        block_no = wrapping_add(block_no, 1u8)
+    }
+    Status::Ok
+}
+
+pub fn pbkdf2_hmac_sha256(password: u8[], salt: u8[], iterations: u64, dk_out: mut u8[]) -> Status {
+    if iterations == 0 || len(dk_out) == 0 || len(dk_out) > 0xffffffff * 32 {
+        return Status::Invalid
+    }
+    let mut k = own(u32, 64)
+    let mut ipad_base = own(u32, 8)
+    let mut opad_base = own(u32, 8)
+    let mut s = own(u32, 8)
+    let mut tail = own(u8, 64)
+    let mut u_cur = own(u8, 32)
+    let mut t_acc = own(u8, 32)
+    let mut idx_be = own(u8, 4)
+    sha256_k(k)
+    hmac256_pads(password, k, ipad_base, opad_base)
+    let mut written = 0
+    let mut block_idx = 1
+    while written < len(dk_out) {
+        idx_be[0] = cast(u8, (block_idx >> 24) & 255)
+        idx_be[1] = cast(u8, (block_idx >> 16) & 255)
+        idx_be[2] = cast(u8, (block_idx >> 8) & 255)
+        idx_be[3] = cast(u8, block_idx & 255)
+        copy_u32_8(s, ipad_base)
+        let mut u = sha256_feed(s, tail, 0, salt, k)
+        u = sha256_feed(s, tail, u, idx_be, k)
+        sha256_close(s, tail, u, 64 + len(salt) + 4, k, u_cur)
+        copy_u32_8(s, opad_base)
+        let ou0 = sha256_feed(s, tail, 0, u_cur, k)
+        sha256_close(s, tail, ou0, 96, k, u_cur)
+        let mut j = 0
+        while j < 32 {
+            t_acc[j] = u_cur[j]
+            j = j + 1
+        }
+        let mut iter = 1
+        while iter < iterations {
+            copy_u32_8(s, ipad_base)
+            let iu = sha256_feed(s, tail, 0, u_cur, k)
+            sha256_close(s, tail, iu, 96, k, u_cur)
+            copy_u32_8(s, opad_base)
+            let ou = sha256_feed(s, tail, 0, u_cur, k)
+            sha256_close(s, tail, ou, 96, k, u_cur)
+            j = 0
+            while j < 32 {
+                t_acc[j] = t_acc[j] ^ u_cur[j]
+                j = j + 1
+            }
+            iter = iter + 1
+        }
+        let mut take = len(dk_out) - written
+        if take > 32 { take = 32 }
+        j = 0
+        while j < take {
+            dk_out[written + j] = t_acc[j]
+            j = j + 1
+        }
+        written = written + take
+        block_idx = block_idx + 1
+    }
+    Status::Ok
+}
+
+fn sha512_k(k: mut u64[]) {
+    let all = [
+        0x428a2f98d728ae22u64, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
+        0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
+        0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
+        0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
+        0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+        0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
+        0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
+        0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
+        0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
+        0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+        0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
+        0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
+        0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
+        0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
+        0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+        0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
+        0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
+        0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
+        0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
+        0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817
+    ]
+    let mut i = 0
+    while i < 80 {
+        k[i] = all[i]
+        i = i + 1
+    }
+}
+
+fn sha512_init(s: mut u64[]) {
+    s[0] = 0x6a09e667f3bcc908
+    s[1] = 0xbb67ae8584caa73b
+    s[2] = 0x3c6ef372fe94f82b
+    s[3] = 0xa54ff53a5f1d36f1
+    s[4] = 0x510e527fade682d1
+    s[5] = 0x9b05688c2b3e6c1f
+    s[6] = 0x1f83d9abfb41bd6b
+    s[7] = 0x5be0cd19137e2179
+}
+
+fn sha512_block(s: mut u64[], data: u8[], k: u64[]) {
+    let mut w = own(u64, 80)
+    let mut i = 0
+    while i < 16 {
+        let mut val = 0
+        let mut b = 0
+        while b < 8 {
+            val = wrapping_mul(val, 256) | cast(u64, data[i * 8 + b])
+            b = b + 1
+        }
+        w[i] = val
+        i = i + 1
+    }
+    while i < 80 {
+        let x = w[i - 15]
+        let y = w[i - 2]
+        let s0 = rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
+        let s1 = rotr64(y, 19) ^ rotr64(y, 61) ^ (y >> 6)
+        w[i] = add64(add64(add64(w[i - 16], s0), w[i - 7]), s1)
+        i = i + 1
+    }
+    let mut a = s[0]
+    let mut b = s[1]
+    let mut c = s[2]
+    let mut d = s[3]
+    let mut e = s[4]
+    let mut f = s[5]
+    let mut g = s[6]
+    let mut h = s[7]
+    i = 0
+    while i < 80 {
+        let ep1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41)
+        let ch = ((f ^ g) & e) ^ g
+        let t1 = add64(add64(add64(add64(h, ep1), ch), k[i]), w[i])
+        let ep0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39)
+        let maj = (a & b) | (c & (a | b))
+        let t2 = add64(ep0, maj)
+        h = g
+        g = f
+        f = e
+        e = add64(d, t1)
+        d = c
+        c = b
+        b = a
+        a = add64(t1, t2)
+        i = i + 1
+    }
+    s[0] = add64(s[0], a)
+    s[1] = add64(s[1], b)
+    s[2] = add64(s[2], c)
+    s[3] = add64(s[3], d)
+    s[4] = add64(s[4], e)
+    s[5] = add64(s[5], f)
+    s[6] = add64(s[6], g)
+    s[7] = add64(s[7], h)
+}
+
+fn sha512_feed(s: mut u64[], tail: mut u8[], used: u64, data: u8[], k: u64[]) -> u64 {
+    let mut have = used
+    let mut at = 0
+    while at < len(data) {
+        if have == 0 && len(data) - at >= 128 {
+            sha512_block(s, data[at..at + 128], k)
+            at = at + 128
+        } else {
+            let mut take = 128 - have
+            if take > len(data) - at { take = len(data) - at }
+            let mut j = 0
+            while j < take {
+                tail[have + j] = data[at + j]
+                j = j + 1
+            }
+            have = have + take
+            at = at + take
+            if have == 128 {
+                sha512_block(s, tail[..128], k)
+                have = 0
+            }
+        }
+    }
+    have
+}
+
+fn sha512_close(s: mut u64[], tail: mut u8[], used: u64, total: u64, k: u64[], out: mut u8[]) {
+    let mut at = used
+    tail[at] = 0x80u8
+    at = at + 1
+    if at > 112 {
+        while at < 128 {
+            tail[at] = 0u8
+            at = at + 1
+        }
+        sha512_block(s, tail[..128], k)
+        at = 0
+    }
+    while at < 119 {
+        tail[at] = 0u8
+        at = at + 1
+    }
+    tail[119] = cast(u8, total >> 61)
+    let bits = wrapping_mul(total, 8)
+    let mut b = 0
+    while b < 8 {
+        tail[127 - b] = cast(u8, (bits >> (8 * b)) & 255)
+        b = b + 1
+    }
+    sha512_block(s, tail[..128], k)
+    let mut i = 0
+    while i < 64 {
+        out[i] = cast(u8, (s[i / 8] >> (56 - 8 * (i % 8))) & 255)
+        i = i + 1
+    }
+}
+
+pub fn sha512(msg: u8[], out: mut u8[]) -> Status {
+    if len(out) < 64 { return Status::Small }
+    let mut k = own(u64, 80)
+    let mut s = own(u64, 8)
+    let mut tail = own(u8, 128)
+    sha512_k(k)
+    sha512_init(s)
+    let used = sha512_feed(s, tail, 0, msg, k)
+    sha512_close(s, tail, used, len(msg), k, out[..64])
+    Status::Ok
+}
+
+pub fn hmac_sha512(key: u8[], msg: u8[], out: mut u8[]) -> Status {
+    if len(out) < 64 { return Status::Small }
+    let mut k = own(u64, 80)
+    let mut kb = own(u8, 128)
+    let mut s = own(u64, 8)
+    let mut tail = own(u8, 128)
+    let mut inner = own(u8, 64)
+    sha512_k(k)
+    if len(key) > 128 {
+        sha512_init(s)
+        let u = sha512_feed(s, tail, 0, key, k)
+        sha512_close(s, tail, u, len(key), k, kb[..64])
+    } else {
+        let mut i = 0
+        while i < len(key) {
+            kb[i] = key[i]
+            i = i + 1
+        }
+    }
+    let mut pad = own(u8, 128)
+    let mut i = 0
+    while i < 128 {
+        pad[i] = kb[i] ^ 0x36u8
+        i = i + 1
+    }
+    sha512_init(s)
+    sha512_block(s, pad[..128], k)
+    let used = sha512_feed(s, tail, 0, msg, k)
+    sha512_close(s, tail, used, 128 + len(msg), k, inner)
+    i = 0
+    while i < 128 {
+        pad[i] = kb[i] ^ 0x5cu8
+        i = i + 1
+    }
+    sha512_init(s)
+    sha512_block(s, pad[..128], k)
+    let oused = sha512_feed(s, tail, 0, inner, k)
+    sha512_close(s, tail, oused, 192, k, out[..64])
+    wipe_u8(kb)
+    wipe_u8(pad)
+    Status::Ok
+}

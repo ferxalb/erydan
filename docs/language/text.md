@@ -67,3 +67,33 @@ fn main() {
 ```
 
 `put` takes every `at`: one past the end does not fit, and nothing fits at the end but no bytes. The buffer is exclusive, so `bytes` may come from the same storage only as a range [shown to be disjoint](memory.md#disjoint-ranges), as in `text::put(a[..n], 0, a[n..])`. It is the way to copy many bytes: native code moves 16 at a time where a loop moves one and checks two indexes. On x86_64, `equals`, `starts_with`, `find_byte` and `count_byte` likewise lower to verified SSE2 sequences. A search costs what it looks at and nothing for the bytes that are left behind its answer, so a large buffer can be searched line by line.
+
+## Encoding and cryptography
+
+Both modules are pure Erydan, need no permission and never trap.
+
+`import std::encoding` ([source](../../compiler/std/encoding.ery), `use std.encoding` in the 2026 edition):
+
+| Function | Does |
+| --- | --- |
+| `encoding::is_utf8(bytes)` | returns whether `bytes` is valid UTF-8 |
+| `encoding::ct_equal(a, b)` | compares equal-length slices without stopping at the first differing byte |
+| `hex_encode`, `hex_decode` | RFC 4648 base16; lowercase output, accepts upper and lower input, rejects odd lengths and invalid digits |
+| `base64_encode`, `base64_decode` | standard RFC 4648 base64 with `=` padding; rejects whitespace, wrong alphabet and non-zero unused pad bits |
+| `base64url_encode(src, pad, dst)`, `base64url_decode` | URL-safe `-_` alphabet; decode accepts canonical padding or unpadded input, rejects partial padding and non-zero unused pad bits |
+| `percent_encode`, `percent_decode(src, plus_as_space, dst)` | RFC 3986 percent coding; strict decoding with optional `+` as space |
+| `html_escape` | escapes `&`, `<`, `>`, `"` and `'` for HTML text and quoted attributes |
+
+Encoding and decoding functions return `encoding::Result { count, status }` with `Status::Ok`, `Invalid` or `Small` (where `count` holds the required output size and `dst` is left untouched).
+
+`import std::crypto` ([source](../../compiler/std/crypto.ery), `use std.crypto` in the 2026 edition):
+
+| Function | Standard |
+| --- | --- |
+| `sha256`, `sha256_new` / `sha256_update` / `sha256_final` | FIPS 180-4 SHA-256 (32-byte digest) |
+| `sha512` | FIPS 180-4 SHA-512 (64-byte digest) |
+| `hmac_sha256`, `hmac_sha512` | RFC 2104 / RFC 4231 keyed MAC |
+| `hkdf_sha256_extract`, `hkdf_sha256_expand` | RFC 5869 key derivation (up to `255 * 32` bytes) |
+| `pbkdf2_hmac_sha256` | RFC 2898 / RFC 6070 password derivation (`iterations >= 1`, `len(dk_out) >= 1`) |
+
+They return `crypto::Status` (`Ok`, `Invalid` or `Small`). The language provides no randomness source yet; callers must supply keys, salts and nonces explicitly.

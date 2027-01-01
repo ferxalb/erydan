@@ -1,0 +1,295 @@
+import std::http
+import std::text
+
+pub enum Status: u8 { Ok = 0, Partial = 1, Invalid = 2, Large = 3, Coding = 4, Version = 5 }
+
+pub struct Response {
+    status: Status, code: u64, minor: u8,
+    close: bool, chunked: bool, has_length: bool,
+    head: u64, body: u64
+}
+
+pub struct ResponseParser {
+    stage: u8, status: Status, code: u64, minor: u8,
+    close: bool, keep: bool, valid: bool, chunked: bool, has_length: bool,
+    cursor: u32, mark: u32, name_start: u32, name_end: u32,
+    count: u16, lengths: u16, codings: u16, head: u32, body: u64
+}
+
+fn is_token(c: u8) -> bool {
+    if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' { return true }
+    c == '-' || c == '_' || c == '.' || c == '!' || c >= '#' && c <= '\'' || c == '*' || c == '+'
+        || c == '^' || c == '`' || c == '|' || c == '~'
+}
+
+fn is_vtext(c: u8) -> bool {
+    c >= 32 && c != 127 || c == '\t'
+}
+
+fn is_host_char(c: u8) -> bool {
+    c > 32 && c < 127 && c != ',' && c != '/'
+}
+
+fn put(out: mut u8[], at: u64, bytes: u8[]) -> u64 {
+    if at <= len(out) && text::put(out, at, bytes) { return at + len(bytes) }
+    len(out) + 1
+}
+
+fn put_u64(out: mut u8[], at: u64, value: u64) -> u64 {
+    text::append_u64(out, at, value)
+}
+
+fn valid_method(m: u8[]) -> bool {
+    if len(m) == 0 || len(m) > 32 { return false }
+    let mut i = 0
+    while i < len(m) {
+        if !is_token(m[i]) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn valid_target(method: u8[], target: u8[]) -> bool {
+    if len(target) == 0 { return false }
+    if target[0] != '/' {
+        return target[0] == '*' && len(target) == 1 && text::equals(method, b"OPTIONS")
+    }
+    let mut i = 0
+    while i < len(target) {
+        if target[i] <= 32 || target[i] >= 127 || target[i] == '#' { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn valid_host(host: u8[]) -> bool {
+    if len(host) == 0 { return false }
+    let mut i = 0
+    while i < len(host) {
+        if !is_host_char(host[i]) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn is_owned(name: u8[]) -> bool {
+    text::equals_ascii_ci(name, b"host") || text::equals_ascii_ci(name, b"content-length")
+        || text::equals_ascii_ci(name, b"transfer-encoding")
+}
+
+fn valid_fields(extra: u8[]) -> bool {
+    let mut i = 0
+    while i < len(extra) {
+        let from = i
+        while i < len(extra) && is_token(extra[i]) { i = i + 1 }
+        if i == from || i == len(extra) || extra[i] != ':' { return false }
+        if is_owned(extra[from..i]) { return false }
+        i = i + 1
+        while i < len(extra) && is_vtext(extra[i]) { i = i + 1 }
+        if i + 1 >= len(extra) || extra[i] != '\r' || extra[i + 1] != '\n' { return false }
+        i = i + 2
+    }
+    true
+}
+
+pub fn write_request(
+    out: mut u8[], method: u8[], target: u8[], host: u8[], extra: u8[], body: u8[]
+) -> http::Response {
+    if !valid_method(method) || !valid_target(method, target) || !valid_host(host)
+        || !valid_fields(extra) {
+        return http::Response { count: 0, status: http::Status::Invalid }
+    }
+    let mut at = put(out, 0, method)
+    at = put(out, at, b" ")
+    at = put(out, at, target)
+    at = put(out, at, b" HTTP/1.1\r\nHost: ")
+    at = put(out, at, host)
+    at = put(out, at, b"\r\n")
+    at = put(out, at, extra)
+    if len(body) > 0 || text::equals(method, b"POST")
+        || text::equals(method, b"PUT") || text::equals(method, b"PATCH") {
+        at = put(out, at, b"Content-Length: ")
+        at = put_u64(out, at, len(body))
+        at = put(out, at, b"\r\n")
+    }
+    at = put(out, at, b"\r\n")
+    at = put(out, at, body)
+    if at > len(out) { return http::Response { count: 0, status: http::Status::Large } }
+    http::Response { count: at, status: http::Status::Ok }
+}
+
+fn has_option(value: u8[], lower: u8[]) -> bool {
+    let mut from = 0
+    let mut i = 0
+    let mut found = false
+    while i <= len(value) {
+        if i == len(value) || value[i] == ',' {
+            let mut low = from
+            let mut high = i
+            while low < high && (value[low] == ' ' || value[low] == '\t') { low = low + 1 }
+            while high > low && (value[high - 1] == ' ' || value[high - 1] == '\t') { high = high - 1 }
+            if text::equals_ascii_ci(value[low..high], lower) { found = true }
+            from = i + 1
+        }
+        i = i + 1
+    }
+    found
+}
+
+fn fail_res(p0: ResponseParser, st: Status) -> ResponseParser {
+    let mut p = p0
+    p.stage = 9u8
+    p.status = st
+    p.valid = false
+    p.close = true
+    p
+}
+
+fn apply_field(p0: ResponseParser, name: u8[], value: u8[]) -> ResponseParser {
+    let mut p = p0
+    if text::equals_ascii_ci(name, b"content-length") {
+        if len(value) == 0 || len(value) > 18 || p.lengths > 0 { p.valid = false }
+        let mut total = 0
+        let mut i = 0
+        while i < len(value) && p.valid {
+            let c = value[i]
+            if c < '0' || c > '9' { p.valid = false }
+            else { total = total * 10 + cast(u64, c - '0') }
+            i = i + 1
+        }
+        p.lengths = p.lengths + 1u16
+        p.body = total
+        p.has_length = true
+        return p
+    }
+    if text::equals_ascii_ci(name, b"transfer-encoding") {
+        p.codings = p.codings + 1u16
+        if text::equals_ascii_ci(value, b"chunked") { p.chunked = true }
+        else { p.chunked = false }
+        return p
+    }
+    if text::equals_ascii_ci(name, b"connection") {
+        if has_option(value, b"close") { p.close = true }
+        if has_option(value, b"keep-alive") { p.keep = true }
+    }
+    p
+}
+
+pub fn response_parser_new() -> ResponseParser {
+    ResponseParser {
+        stage: 0u8, status: Status::Partial, code: 0, minor: 0u8,
+        close: false, keep: false, valid: true, chunked: false, has_length: false,
+        cursor: 0u32, mark: 0u32, name_start: 0u32, name_end: 0u32,
+        count: 0u16, lengths: 0u16, codings: 0u16, head: 0u32, body: 0
+    }
+}
+
+pub fn response_of(p: ResponseParser) -> Response {
+    let no_body = (p.code >= 100 && p.code < 200) || p.code == 204 || p.code == 304
+    let mut chunked = p.chunked
+    let mut has_length = p.has_length
+    let mut body = p.body
+    let mut close = p.close || p.minor == 0 && !p.keep
+    if no_body {
+        chunked = false
+        has_length = false
+        body = 0
+    } else if p.status == Status::Ok && !chunked && !has_length { close = true }
+    Response {
+        status: p.status, code: p.code, minor: p.minor,
+        close: close,
+        chunked: chunked, has_length: has_length,
+        head: cast(u64, p.head), body: body
+    }
+}
+
+pub fn parse_response_step(p0: ResponseParser, bytes: u8[]) -> ResponseParser {
+    let mut p = p0
+    if p.stage == 9u8 { return p }
+    let mut limit = len(bytes)
+    if limit > http::head_limit() { limit = http::head_limit() }
+    let mut k = cast(u64, p.cursor)
+    let form = b"HTTP/d.d ddd "
+    while k < limit {
+        let c = bytes[k]
+        if p.stage == 0u8 {
+            let off = k
+            if off >= len(form) { return fail_res(p, Status::Invalid) }
+            let want = form[off]
+            if off == 12 {
+                if p.lengths != 1u16 || p.minor > 1u8 { return fail_res(p, Status::Version) }
+                if p.code < 100 || p.code > 999 { return fail_res(p, Status::Invalid) }
+                p.lengths = 0u16
+                if c == '\r' { p.stage = 2u8 }
+                else if c == ' ' { p.stage = 1u8 }
+                else { return fail_res(p, Status::Invalid) }
+            } else if want == 'd' {
+                if c < '0' || c > '9' { return fail_res(p, Status::Invalid) }
+                if off == 5 { p.lengths = cast(u16, c - '0') }
+                else if off == 7 { p.minor = c - '0' }
+                else { p.code = p.code * 10 + cast(u64, c - '0') }
+            } else {
+                if c != want { return fail_res(p, Status::Invalid) }
+            }
+        } else if p.stage == 1u8 {
+            if c == '\r' { p.stage = 2u8 }
+            else if !is_vtext(c) { return fail_res(p, Status::Invalid) }
+        } else if p.stage == 2u8 {
+            if c != '\n' { return fail_res(p, Status::Invalid) }
+            p.stage = 3u8
+        } else if p.stage == 3u8 {
+            if c == '\r' {
+                p.stage = 8u8
+            } else {
+                if cast(u64, p.count) == http::field_limit() { return fail_res(p, Status::Large) }
+                p.count = p.count + 1u16
+                if !is_token(c) { return fail_res(p, Status::Invalid) }
+                p.name_start = cast(u32, k)
+                p.stage = 4u8
+            }
+        } else if p.stage == 4u8 {
+            p.name_end = cast(u32, k)
+            if c == ':' { p.stage = 5u8 }
+            else if !is_token(c) { return fail_res(p, Status::Invalid) }
+        } else if p.stage == 5u8 {
+            p.mark = cast(u32, k)
+            if c != ' ' && c != '\t' {
+                if c == '\r' { p.stage = 7u8 }
+                else if !is_vtext(c) { return fail_res(p, Status::Invalid) }
+                else { p.stage = 6u8 }
+            }
+        } else if p.stage == 6u8 {
+            if c == '\r' { p.stage = 7u8 }
+            else if !is_vtext(c) { return fail_res(p, Status::Invalid) }
+        } else if p.stage == 7u8 {
+            if c != '\n' { return fail_res(p, Status::Invalid) }
+            let low = cast(u64, p.mark)
+            let mut high = k - 1
+            while high > low && (bytes[high - 1] == ' ' || bytes[high - 1] == '\t') { high = high - 1 }
+            p = apply_field(p, bytes[cast(u64, p.name_start)..cast(u64, p.name_end)], bytes[low..high])
+            if !p.valid { return fail_res(p, Status::Invalid) }
+            p.stage = 3u8
+        } else {
+            if c != '\n' { return fail_res(p, Status::Invalid) }
+            if p.codings > 0u16 {
+                if p.lengths > 0u16 || p.minor == 0u8 || p.codings > 1u16 {
+                    return fail_res(p, Status::Invalid)
+                }
+                if !p.chunked { return fail_res(p, Status::Coding) }
+            }
+            p.head = cast(u32, k + 1)
+            p.cursor = cast(u32, k + 1)
+            p.stage = 9u8
+            p.status = Status::Ok
+            return p
+        }
+        k = k + 1
+    }
+    p.cursor = cast(u32, k)
+    if k >= http::head_limit() { return fail_res(p, Status::Large) }
+    p
+}
+
+pub fn parse_response(bytes: u8[]) -> Response {
+    response_of(parse_response_step(response_parser_new(), bytes))
+}

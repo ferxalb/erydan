@@ -20,7 +20,7 @@ macos define cli,cli_unix,cli_posix HOST_TARGET="@target@"
 macos define cli,cli_unix,cli_posix HOST_NETX=1
 macos flags netx -mmacosx-version-min=13.0
 macos frameworks Security CoreFoundation
-std io args fs text net http json netx web core console model site serve
+std io args fs text net http json netx web core console model site serve encoding crypto client
 # The files of the projects that `ery new` makes: a name and its file.
 starter cli_readme templates/cli/README.md
 starter cli_main templates/cli/src/main.ery

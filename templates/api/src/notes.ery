@@ -1,5 +1,6 @@
 # The routes: what a request asks, what is allowed and what is answered.
 use web
+use std.encoding
 use store
 use fs
 use text
@@ -22,14 +23,6 @@ pub def acceptable(title: Text) -> Bool
         end
     end
     true
-end
-
-# A file cut short, by a crash or a full disk, can end inside a character, and
-# Text() stops the program on that. A request with these bytes as its body says
-# whether they are UTF-8 without stopping.
-def is_utf8(bytes: Bytes) -> Bool
-    probe = web.request("GET", "/", bytes)
-    probe.is_text()
 end
 
 pub def health(req: web.Request)
@@ -57,7 +50,7 @@ pub def show(req: web.Request)
     if got.status != fs.Status.Ok
         return web.error(500, "the note cannot be read")
     end
-    if not is_utf8(title[..got.count])
+    if not encoding.is_utf8(title[..got.count])
         return web.error(500, "the note is damaged")
     end
     web.json(id: id.value, title: Text(title[..got.count]))

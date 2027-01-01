@@ -34,7 +34,8 @@
   } while (0)
 enum { LISTENER, CLIENT };
 enum { NOTHING, TO_READ, TO_WRITE };
-enum { WATCH = 1, TIMEOUT = 10000, SOON = 3000, MOST_WAITS = 200 };
+enum { CLOSE, WATCH };
+enum { TIMEOUT = 10000, SOON = 3000, MOST_WAITS = 200 };
 /* What the test and the server, which is another process, both see. */
 typedef struct {
   /* Refuse the next `times` changes of this kind of socket to this mask, either
@@ -43,6 +44,11 @@ typedef struct {
   bool halfway;
   unsigned unsent; /* answer that many sends with `Again` */
   unsigned calls[2][4], refused, waits;
+  /* What is left of a handler that takes `before` ms longer, at the change to
+     reading that follows its stream, and of others after it that take `after`.
+     Then the clock as the server goes on from both, and as it closes a client. */
+  unsigned before, after, stall;
+  uint64_t resumed, closed;
   uint64_t first, last; /* when a change was refused */
   unsigned port;
   char said[256];
@@ -83,13 +89,26 @@ static NetAnswer sends(void *c, uint64_t h, const unsigned char *p, size_t n) {
 }
 static NetAnswer waits(void *c, uint64_t until, unsigned char *ev, size_t n) {
   shared->waits++;
+  if (shared->stall) {
+    poll(NULL, 0, (int)shared->stall);
+    shared->stall = 0;
+    shared->resumed = nx_now();
+  }
   return nx_wait(c, until, ev, n);
 }
 static NetAnswer controls(void *c, uint64_t cmd, uint64_t h, uint64_t arg) {
+  if (cmd == CLOSE && h != listener)
+    shared->closed = nx_now();
   if (cmd != WATCH)
     return nx_ctl(c, cmd, h, arg);
   const unsigned who = h == listener ? LISTENER : CLIENT;
   shared->calls[who][arg & 3]++;
+  if (who == CLIENT && arg == TO_READ) {
+    poll(NULL, 0, (int)shared->before);
+    shared->resumed = nx_now();
+    shared->stall = shared->after;
+    shared->before = shared->after = 0;
+  }
   if (!shared->times || who != shared->who || arg != shared->mask)
     return nx_ctl(c, cmd, h, arg);
   shared->times--;
@@ -135,6 +154,7 @@ static const char app[] =
     "def main()\n    app = web.server_with(false, %u, 2048, 2048)\n"
     "    app.timeout(%d)\n    app.get(\"/health\", health)\n"
     "    app.post_stream(\"/gives\", gives)\n    app.listen(0)\nend\n";
+static int timeout = TIMEOUT;
 static int serves(unsigned places) {
   static const Host streams = {.read = reads, .write = writes};
   static const Netx net = {.bind = binds,
@@ -151,7 +171,7 @@ static int serves(unsigned places) {
   static const Net clock = {.now = clock_of};
   const Grants grants = {.streams = &streams, .net = &clock, .netx = &net};
   char text[sizeof app + 32];
-  const int n = snprintf(text, sizeof text, app, places, TIMEOUT);
+  const int n = snprintf(text, sizeof text, app, places, timeout);
   Source all[1 + STANDARD_MODULES] = {
       {.text = (const unsigned char *)text, .bytes = (size_t)n}};
   unsigned char edition[1 + STANDARD_MODULES] = {modern};
@@ -359,6 +379,38 @@ static void after_stream(void) {
   alive();
   stops();
 }
+/* After a stream its connection has its whole time from when the server is back
+   to wait, neither less for a handler that took long after it nor more for its
+   own. One whose body nobody read is left for a shorter time. */
+static void time_after_stream(bool unread, unsigned before, unsigned after) {
+  enum { IDLE = 500, LINGER = 250, LOOKS = 1800 };
+  timeout = IDLE;
+  starts(2);
+  timeout = TIMEOUT;
+  const int s = dials();
+  shared->before = before;
+  shared->after = after;
+  puts_to(s, unread ? "POST /gives HTTP/1.1\r\nHost: a\r\n"
+                      "Content-Length: 4\r\n\r\nabcd"
+                    : GIVES);
+  ANSWERS(s, "given", SOON);
+  /* The client stays, so that only the time can end it. */
+  for (unsigned k = 0; !shared->closed; k++) {
+    REQUIRE(k < (before + after + 2 * SOON) / 10);
+    poll(NULL, 0, 10);
+  }
+  const uint64_t stayed = (shared->closed - shared->resumed) / 1000000;
+  const unsigned whole = unread ? LINGER : IDLE;
+  if (shared->resumed > shared->closed || stayed < whole ||
+      stayed > whole + LOOKS) {
+    fprintf(stderr, "stayed %llu ms of %u, %u before, %u after\n",
+            (unsigned long long)stayed, whole, before, after);
+    exit(1);
+  }
+  close(s);
+  alive();
+  stops();
+}
 /* A listener that cannot rest would be ready all the time. */
 static void no_rest(void) {
   starts(1);
@@ -460,6 +512,12 @@ int main(void) {
 #endif
   no_next();
   after_stream();
+  time_after_stream(false, 0, 0);
+  time_after_stream(false, 0, 1200);
+  time_after_stream(false, 2500, 0);
+  time_after_stream(true, 0, 0);
+  time_after_stream(true, 0, 300);
+  time_after_stream(true, 0, 1000);
   no_rest();
   no_listener(3);
   no_listener(1000);

@@ -633,7 +633,13 @@ fn put_hex(buffer: mut u8[], at: u64, value: u64) {
 fn put_reason(buffer: mut u8[], at: u64, code: u64) {
     if code == 200 { return put(buffer, at, b" OK") }
     if code == 201 { return put(buffer, at, b" Created") }
+    if code == 202 { return put(buffer, at, b" Accepted") }
     if code == 204 { return put(buffer, at, b" No Content") }
+    if code == 301 { return put(buffer, at, b" Moved Permanently") }
+    if code == 302 { return put(buffer, at, b" Found") }
+    if code == 303 { return put(buffer, at, b" See Other") }
+    if code == 307 { return put(buffer, at, b" Temporary Redirect") }
+    if code == 308 { return put(buffer, at, b" Permanent Redirect") }
     if code == 400 { return put(buffer, at, b" Bad Request") }
     if code == 401 { return put(buffer, at, b" Unauthorized") }
     if code == 403 { return put(buffer, at, b" Forbidden") }
@@ -648,7 +654,9 @@ fn put_reason(buffer: mut u8[], at: u64, code: u64) {
     if code == 431 { return put(buffer, at, b" Request Header Fields Too Large") }
     if code == 500 { return put(buffer, at, b" Internal Server Error") }
     if code == 501 { return put(buffer, at, b" Not Implemented") }
+    if code == 502 { return put(buffer, at, b" Bad Gateway") }
     if code == 503 { return put(buffer, at, b" Service Unavailable") }
+    if code == 504 { return put(buffer, at, b" Gateway Timeout") }
     if code == 505 { return put(buffer, at, b" HTTP Version Not Supported") }
     put(buffer, at, b" ")
 }
@@ -725,7 +733,7 @@ pub fn respond_json(buffer: mut u8[], code: u64, body: u8[], head: bool, close: 
     respond(buffer, code, b"Content-Type: application/json\r\n", body, head, close)
 }
 
-pub fn find_header(bytes: u8[], head_end: u64, lower_name: u8[]) {
+pub fn find_header_after(bytes: u8[], head_end: u64, lower_name: u8[], from: u64) {
     let mut i = 0
     let mut end = head_end
     if end > len(bytes) { end = len(bytes) }
@@ -748,7 +756,7 @@ pub fn find_header(bytes: u8[], head_end: u64, lower_name: u8[]) {
             if i + 1 < end && bytes[i + 1] == '\n' {
                 let mut ve = i
                 while ve > vs && (bytes[ve - 1] == ' ' || bytes[ve - 1] == '\t') { ve = ve - 1 }
-                if is_named(bytes[ns..ne], lower_name) {
+                if ns >= from && is_named(bytes[ns..ne], lower_name) {
                     return Span { start: vs, end: ve, ok: true }
                 }
                 i = i + 2
@@ -758,6 +766,34 @@ pub fn find_header(bytes: u8[], head_end: u64, lower_name: u8[]) {
             }
         }
         if scanning { return Span { start: 0, end: 0, ok: false } }
+    }
+    Span { start: 0, end: 0, ok: false }
+}
+
+pub fn find_header(bytes: u8[], head_end: u64, lower_name: u8[]) {
+    find_header_after(bytes, head_end, lower_name, 0)
+}
+
+pub fn find_cookie(bytes: u8[], head_end: u64, name: u8[]) {
+    let mut from = 0
+    while true {
+        let h = find_header_after(bytes, head_end, b"cookie", from)
+        if !h.ok { return Span { start: 0, end: 0, ok: false } }
+        let mut pos = h.start
+        while pos <= h.end {
+            let mut semi = pos
+            while semi < h.end && bytes[semi] != ';' { semi = semi + 1 }
+            let mut low = pos
+            let mut high = semi
+            while low < high && (bytes[low] == ' ' || bytes[low] == '\t') { low = low + 1 }
+            while high > low && (bytes[high - 1] == ' ' || bytes[high - 1] == '\t') { high = high - 1 }
+            let eq = find_ch(bytes[..high], '=', low)
+            if eq < high && equals(bytes[low..eq], name) {
+                return Span { start: eq + 1, end: high, ok: true }
+            }
+            pos = semi + 1
+        }
+        from = h.end + 2
     }
     Span { start: 0, end: 0, ok: false }
 }
@@ -783,7 +819,7 @@ pub fn query_of(req: Request, bytes: u8[]) {
     Span { start: req.target_end, end: req.target_end, ok: false }
 }
 
-pub fn query_param(bytes: u8[], query: Span, key: u8[]) {
+pub fn query_param_after(bytes: u8[], query: Span, key: u8[], from: u64) {
     if !query.ok { return Span { start: 0, end: 0, ok: false } }
     let mut i = query.start
     while i <= query.end {
@@ -798,10 +834,14 @@ pub fn query_param(bytes: u8[], query: Span, key: u8[]) {
             while i < query.end && bytes[i] != '&' { i = i + 1 }
             ve = i
         }
-        if equals(bytes[ks..ke], key) { return Span { start: vs, end: ve, ok: true } }
+        if ks >= from && equals(bytes[ks..ke], key) { return Span { start: vs, end: ve, ok: true } }
         i = i + 1
     }
     Span { start: 0, end: 0, ok: false }
+}
+
+pub fn query_param(bytes: u8[], query: Span, key: u8[]) {
+    query_param_after(bytes, query, key, 0)
 }
 
 pub fn route_match(path: u8[], pattern: u8[]) {

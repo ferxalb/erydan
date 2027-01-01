@@ -99,7 +99,6 @@ source core compiler/backend/check/macho.c
 source core compiler/backend/check/macho_netx.c
 source core compiler/backend/native/target.c
 source core compiler/backend/native/profile.c
-source core compiler/backend/native/reciprocal.c
 source core compiler/backend/native/parts.c
 source core compiler/backend/native/orders.c
 source core compiler/backend/native/facts.c
@@ -139,10 +138,14 @@ source c_writers compiler/backend/native/x64/form.c
 source c_writers compiler/backend/native/image.c
 source c_writers compiler/backend/native/elf.c
 source c_writers compiler/backend/native/macho.c
+source c_writers compiler/backend/native/reciprocal.c
+source c_writers compiler/backend/native/scan.c
 source ery_writers compiler/backend/native/x64/form_part.c
 source ery_writers compiler/backend/native/image_part.c
 source ery_writers compiler/backend/native/elf_part.c
 source ery_writers compiler/backend/native/macho_part.c
+source ery_writers compiler/backend/native/reciprocal_part.c
+source ery_writers compiler/backend/native/scan_part.c
 source wasm compiler/backend/wasm/lower.c
 source wasm compiler/backend/wasm/emit.c
 source wasm compiler/backend/wasm/check.c
@@ -194,6 +197,8 @@ part compiler/backend/native/x64/form_part.c x64_form
 part compiler/backend/native/image_part.c elf_image
 part compiler/backend/native/elf_part.c elf_object
 part compiler/backend/native/macho_part.c macho_object
+part compiler/backend/native/reciprocal_part.c multiplier
+part compiler/backend/native/scan_part.c registers
 part compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes
 part compiler/backend/wasm/check.c wasm_check wasm_body wasm_read
 part tooling/build/graph.c plan

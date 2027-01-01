@@ -295,6 +295,29 @@ static void without_refusal(void) {
   close(s);
   stops();
 }
+/* What tells a client to send its body may have to wait too. It is sent once,
+   and the connection goes on with the body. */
+static void waits_to_ask(void) {
+  static const char goes[] = "HTTP/1.1 100 Continue\r\n\r\n";
+  starts(2);
+  const int s = dials();
+  shared->unsent = 1;
+  puts_to(s, "POST /gives HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n"
+             "Expect: 100-continue\r\n\r\n");
+  for (size_t n = 0; n < sizeof goes - 1; n++) {
+    struct pollfd p = {.fd = s, .events = POLLIN};
+    char c;
+    REQUIRE(poll(&p, 1, SOON) == 1 && recv(s, &c, 1, 0) == 1 && c == goes[n]);
+  }
+  REQUIRE(!shared->unsent && shared->calls[CLIENT][TO_WRITE] == 1 &&
+          shared->calls[CLIENT][TO_READ] <= 1);
+  poll(NULL, 0, 50);
+  puts_to(s, "abcd");
+  ANSWERS(s, "given", SOON);
+  ENDS(s);
+  alive();
+  stops();
+}
 /* A response that has to wait for its client, who cannot be watched. */
 static void no_room(bool halfway) {
   starts(2);
@@ -426,6 +449,7 @@ int main(void) {
   REQUIRE(shared != MAP_FAILED);
   atexit(clean);
   without_refusal();
+  waits_to_ask();
   no_room(false);
 #ifdef __APPLE__
   no_room(true);

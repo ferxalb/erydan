@@ -762,6 +762,12 @@ pub fn find_header(bytes: u8[], head_end: u64, lower_name: u8[]) {
     Span { start: 0, end: 0, ok: false }
 }
 
+pub fn expects_continue(req: Request, bytes: u8[]) {
+    if req.minor == 0 { return false }
+    let asked = find_header(bytes, req.head, b"expect")
+    asked.ok && has_option(bytes[asked.start..asked.end], b"100-continue")
+}
+
 pub fn path_of(req: Request, bytes: u8[]) {
     let mut end = req.target_end
     if end > len(bytes) { end = len(bytes) }

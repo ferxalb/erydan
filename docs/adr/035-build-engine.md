@@ -30,6 +30,21 @@ Stage 1 still compiles all C sources with the C compiler of Apple and links with
 * the rest of the native backend and the witness, the driver and the runtime of `std::netx`, which are C;
 * a host adapter for an engine in Erydan: the language starts no process, names one file in one directory and can neither rename nor list ([files](../language/files.md#not-provided)).
 
+### The way to Stage 2
+
+Each step leaves a compiler that builds and a check that can fail. None is a date, and a later one needs those before it.
+
+| Step | What it gives | Shown by | State |
+| --- | --- | --- | --- |
+| 2.1 | the parts in Erydan are made again, byte for byte, by a compiler that has them | `self_made` | reached |
+| 2.2 | what the native backend decides and writes is in Erydan: after the writers, the multipliers and the scan for registers, the order of values, facts, the rest of allocation, selection and the fixed sequences | each part against its C reference, and the witness in C | begun |
+| 2.3 | the witness in Erydan, from [its contract](../internals/native.md#witness) and not from the generator | the forgeries and planted defects that hold the one in C | not begun |
+| 2.4 | the frontend and the validator in Erydan, as two implementations as they are now | the same EryIR and the same diagnostics as in C, for every source of the suites | not begun |
+| 2.5 | the driver, the runtime of `std::netx` and the host adapter in Erydan | the suites of both | begun with parts of the driver |
+| 2.6 | an earlier Erydan builds the next one, and that one builds itself to the same bytes | 2.1 for the whole compiler | not begun |
+
+C references stay until 2.6, since `stage` starts from them. Until then a part in Erydan takes C out of the driver and not out of the bootstrap.
+
 ## Qualification
 
 `plan`, `builder` and `equivalence` run in the `local` profile. `bootstrap`, which builds everything from nothing, is in the full set and not in `local`. All of them exist only where the engine does, so the job of a pull request on Linux runs none. tooling/affected.cmake therefore names `sanitizers-macos`, which runs the full set on both architectures of macOS, for a change to the engine, the bootstrap, the source manifest or the two parts in Erydan that are new here. Sanitizers instrument the C; the parts in Erydan are checked by their own bounds and by the suites.

@@ -7,6 +7,14 @@
 #include "../differential/run.h"
 #include "backend/check/term.h"
 #include "backend/native/reciprocal.h"
+/* The same names in both files: here those of the part are its own. */
+#define reciprocal reciprocal_erydan
+#define reciprocal_word reciprocal_word_erydan
+bool reciprocal(unsigned bits, uint64_t d, Reciprocal *);
+bool reciprocal_word(unsigned bits, uint64_t d, Reciprocal *, bool *next);
+#include "backend/native/reciprocal_part.c"
+#undef reciprocal
+#undef reciprocal_word
 #include "once.h"
 #include <inttypes.h>
 #include <stdlib.h>
@@ -65,9 +73,32 @@ static bool maker(unsigned bits, uint64_t d, bool carry, Reciprocal *r,
                   unsigned *form) {
   bool next = false,
        found = carry ? reciprocal_word(bits, d, r, &next) : reciprocal(bits, d, r);
+  /* The one in Erydan, which the driver has, says the same. */
+  Reciprocal other = {0};
+  bool other_next = false;
+  REQUIRE(found == (carry ? reciprocal_word_erydan(bits, d, &other, &other_next)
+                          : reciprocal_erydan(bits, d, &other)));
+  REQUIRE(!found || (other.multiplier == r->multiplier &&
+                     other.shift == r->shift && other.extra == r->extra &&
+                     other_next == next));
   *form = next ? NEXT : found && r->extra ? EXTRA : WORD;
   REQUIRE(!found || !carry || !r->extra);
   return found;
+}
+/* What the part is not made for is refused, and nothing is written. */
+static void refuses(void) {
+  static const struct {
+    uint64_t bits, d, carry;
+    uint32_t room;
+  } wrong[] = {{1, 1, 0, 2},  {0, 3, 0, 2},  {65, 3, 0, 2}, {UINT64_MAX, 3, 0, 2},
+               {8, 256, 0, 2}, {8, 259, 1, 2}, {2, 5, 0, 2},  {63, UINT64_MAX, 1, 2},
+               {64, 3, 2, 2},  {64, 3, 0, 1},  {64, 3, 1, 0}};
+  for (unsigned k = 0; k < sizeof wrong / sizeof *wrong; k++) {
+    uint64_t out[2] = {17, 19}, kind = 0;
+    ASK(kind, multiplier_of, wrong[k].bits, wrong[k].d, wrong[k].carry, out,
+        wrong[k].room);
+    REQUIRE(kind == 4 && out[0] == 17 && out[1] == 19);
+  }
 }
 /* Every divisor and every dividend. */
 static void divisors(unsigned bits) {
@@ -220,6 +251,7 @@ static void code(const uint64_t *d, unsigned n) {
 }
 #endif
 int main(void) {
+  refuses();
   for (unsigned bits = 2; bits <= 11; bits++)
     divisors(bits);
   for (unsigned bits = 2; bits <= 7; bits++)

@@ -69,6 +69,26 @@ The first version of wide loops lost a trap: a turn that added to a variable tha
 
 Not run locally for the follow-up patch: the full `tests/defects.cmake` campaign, target execution on macOS (`x86_64-macos` and `aarch64-macos` were cross-emitted and witness-checked only), and the jobs that `tooling/affected.cmake` names (planted defects, campaigns and sanitizers on macOS). They have to pass on the last commit before a merge.
 
+## `Expect: 100-continue` and the first steps of Stage 2
+
+**Servers of `use web` answer `Expect: 100-continue`** ([contract](docs/language/web.md#the-server)). A client that waited for it sent its body only after its own time. On `macOS 26 x86_64`, native code, one `curl` with a body of 4,000 bytes and that field, three times each: 1.00 s before and 0.4 ms now. 4,000 requests without it on one connection took 0.59 s (median of five alternating rounds) and the same 0.05 s of processor time on both sides.
+
+**The multipliers that divide by a constant are in Erydan**, tooling/erydan/multiplier.ery, in the driver ([ADR 031](docs/adr/031-erydan-in-erydan.md)). A program with 800 such divisions is the same bytes as before and takes the same time to build, 0.33 s. **`self_made` shows that the parts are a fixed point**: `stage` and the same program with the parts in it make the same bytes of every part, for the three native targets and as C. The steps that remain are in [ADR 035](docs/adr/035-build-engine.md#the-way-to-stage-2). Stage 2 itself is not reached.
+
+**So is the scan that gives registers to values**, tooling/erydan/registers.ery behind native/scan_part.c. native/allocate.c keeps what each value would like, the order of the values and the frame. native/scan.c is the reference in C. For 106 builds of programs and libraries of this repository for the three native targets the bytes are those of the driver before it, and the 50 that one refuses the other refuses. A program of 1,500 functions took 0.081 s to build and 0.080 s before (medians of nine alternating rounds, `macOS 26 x86_64`), which is no difference that this measurement can show.
+
+`serve_watch` failed on a499a7a. Its case for a parked client asked for two buffer pairs of 160,000 bytes a side, and with the parser state that the pool counts since then only one fits. It asks for 159,000 now and still requires exactly two.
+
+compiler/std/serve.ery has over 700 lines and one responsibility, the connections of a server. The functions behind `stream` are the part to move out before it reaches 1,000. CMakeLists.txt is at 984 and tests/defects.cmake at 999: the next suite or defect needs a file of its own.
+
+| Check | Host | Result |
+| --- | --- | --- |
+| `local` gates, 101 suites, with `Expect` and the multipliers and before the scan | `macOS 26 x86_64` | passed |
+| `local` gates, 102 suites, with the scan, before it met the Ed25519 change (b1b1c58) | `macOS 26 x86_64` | passed |
+| 17 planted defects of these changes, by hand, each against the suite that is for it | `macOS 26 x86_64` | noticed |
+
+Not run: sanitizers, anything on Linux or arm64, the way by C of the driver (`-DERYDAN_C_PARTS=ON`), `bootstrap`, and what `tooling/affected.cmake` names. They have to pass on the last commit before a merge.
+
 ## Small buffers and what is left in C
 
 `new` in the runtimes of x86-64 clears a block of up to 512 bytes by a loop, and its request stays in registers where nothing is mapped. The size of every runtime and the place of every routine are what they were, and the digests in check/runtimes.c are new, for Linux and macOS. The bytes stand once, in native/x64/buffers.h, where memory.c and host.c each had a copy. Measurements are in [benchmarks/results.md](benchmarks/results.md#small-buffers-on-linux). `runtime` follows the new bytes and changes each of their bits. What it does not notice is in tests/conformance/excused.c with a reason.
@@ -79,7 +99,7 @@ Left to do:
 
 - **ARM64 has another runtime**, whose `new` did not change.
 - **Loops that stay slower than optimized C**: see [loops over bytes](#loops-over-bytes-and-ewc).
-- **Ed25519**: `tooling/erydan/ed25519_core.ery` verifies signatures with SHA-512 from `sha512.ery`; `ed25519.ery` exports it and `driver/ed25519.c` is the adapter. `minisign` compares the Erydan verifier with the C test reference and checks the RFC vectors and message-size boundary. `ed25519_engines` compares interpreter and native results for invalid scalar and point encodings. The next C implementation to move is in the native backend. The frontend, validator and witness still need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
+- **Ed25519**: `tooling/erydan/ed25519_core.ery` verifies signatures with SHA-512 from `sha512.ery`; `ed25519.ery` exports it and `driver/ed25519.c` is the adapter. `minisign` compares the Erydan verifier with the C test reference and checks the RFC vectors and message-size boundary. `ed25519_engines` compares interpreter and native results for invalid scalar and point encodings. Next are the parts of the native backend that `stage` links and that so stay twice, in the order of [the way to Stage 2](docs/adr/035-build-engine.md#the-way-to-stage-2). The frontend, validator and witness still need Stage 2 of [ADR 035](docs/adr/035-build-engine.md).
 
 On `macOS 26 x86_64` in Release, `minisign` passed with both the verified native part and `-DERYDAN_C_PARTS=ON`, in 6.4 s and 5.4 s. `ed25519_engines` and `format` passed in 0.5 s each; `built_parts` passed in 3.5 s. These are suite runtimes, not an Ed25519 throughput comparison. The local gates, sanitizers and checks selected by `tooling/affected.cmake` have not run for this change.
 
@@ -226,7 +246,7 @@ Not run: sanitizers, anything on Linux or arm64, and the planted defects that `t
 ### Left to do in the server
 
 - **A refused change inside a wait for one socket.** `recv_until` and `send_all_until` change the mask themselves. If that is refused halfway on macOS, the runtime still has the old mask, so the `watch` after a streaming handler finds nothing to do and is `Ok`. Reproduced by hand with the host of tests/conformance/serve_watch.c: the head of the response was lost, the rest was sent, and the connection was closed only at its timeout (10.05 s with one of 10 s), without use of the processor. It is so for every write of a handler that fails, also one that expired: nothing tells `stream_done`, which keeps the connection. A correction belongs there or in both runtimes, not in the callers of `netx::watch`.
-- **`Expect: 100-continue` is not answered.** A client that waits for it sends its body after its own time, 1 s in many.
+- **A body that fits the buffer is asked for before its route is looked up**, so one for a route that is not there is sent in vain. Only longer ones are refused first.
 - **After a streaming handler that took long, its connection may stay idle for longer than the timeout**, by the time of the handler.
 - **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
 - **tests/harness.cmake takes `serve_tls` for granted** where /usr/bin has `openssl` and `curl`. CMakeLists.txt makes that suite on Linux only if it finds the development files of OpenSSL too, so without them tests/defects.cmake ends before it plants anything.

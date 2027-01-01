@@ -179,7 +179,9 @@ These give a `Span { start: u64, end: u64, ok: bool }`, with positions in the by
 
 `http::route_match(path, pattern)` says whether a path has the form of a pattern, in which `:name` stands for one part that is not empty.
 
-Percent escapes are not decoded in any of them. `Expect` and HTTP/2 are not implemented.
+`http::expects_continue(request, bytes)` says whether the client waits for `HTTP/1.1 100 Continue` before it sends the body: an HTTP/1.1 request whose first `Expect` field has `100-continue`. The parser does not answer it. Servers of [`use web`](web.md#the-server) do, and a program with a loop of its own has to. Other expectations are ignored.
+
+Percent escapes are not decoded in any of them. HTTP/2 is not implemented.
 
 ## Web
 

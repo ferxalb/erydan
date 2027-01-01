@@ -67,6 +67,14 @@ The two hashes behind `ery update` are a part, digest64.ery with the modules sha
 
 The C implementation is kept only as `tests/conformance/ed25519_reference.c`. `minisign` compares it with the Erydan part over the RFC 8032 vectors, bit changes, malformed scalars, a null pointer for an empty message and messages at and above the 1,088-byte limit. `ed25519_engines` checks the same Erydan core in the interpreter and native output against invalid scalar and point encodings. The RFC vectors and the test signer provide independent expected signatures.
 
+## Extension: multipliers, and parts that make themselves
+
+The multiplier that divides by a constant is the fifth part of the native backend that exists twice: `native/reciprocal.c`, and `tooling/erydan/multiplier.ery` behind `native/reciprocal_part.c`. It is the first that decides which instructions there are and not how they are written down. `reciprocal` asks both for every divisor that it tries and requires the same answer. The witness finds the divisor again from the multiplier and knows neither.
+
+The scan that gives registers to values is the sixth: `native/scan.c`, and `tooling/erydan/registers.ery` behind `native/scan_part.c`. The wrapper hands over the values that need a place in the order in which they start, at most 256 at a time, each as six numbers, and the part keeps what each register holds between two calls in a table of the caller. It gets the numbers of the registers that are lent and nothing of the target. `scan` asks both about 40,000 random sets of intervals, requires the same places, and holds them to rules of its own: two values that live at one time never share a register, and none that a call may change holds a value across one. A table that no function has is refused, and the build ends with E505.
+
+`self_made` links tooling/stage.c with `ery_self`, whose writers are the parts that `stage` made, and has both make every part, for each native target and as C. The bytes have to be the same, and those of the host have to be the ones that the driver is linked with. So the parts are a fixed point: a compiler that has them makes them again. This is a comparison of two makers that share the frontend, the validator, selection and the witness in C, and shows nothing about those.
+
 ## Consequences
 
 * What `stage` is linked with cannot itself be in Erydan this way: the frontend, the validator and the C backend. For them another start is needed, and this decision makes none. The driver, and the native backend if it becomes a library of its own, can follow.

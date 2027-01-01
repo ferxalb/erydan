@@ -84,7 +84,8 @@ add_dependencies(ery_wasm made)
 add_library(ery_self STATIC $<TARGET_OBJECTS:ery_core> ${sources_ery_writers})
 target_include_directories(ery_self PUBLIC include PRIVATE compiler)
 target_link_libraries(ery_self PUBLIC ${x64_form_object} ${elf_image_object}
-  ${elf_object_object} ${macho_object_object})
+  ${elf_object_object} ${macho_object_object} ${multiplier_object}
+  ${registers_object})
 add_dependencies(ery_self made)
 add_executable(erydan ${sources_cli})
 add_dependencies(erydan made)
@@ -261,10 +262,24 @@ if(BUILD_TESTING)
   target_include_directories(native_test PRIVATE compiler)
   add_test(NAME native_code COMMAND native_test)
   add_executable(reciprocal_test tests/conformance/reciprocal.c)
-  target_link_libraries(reciprocal_test PRIVATE once ery)
-  target_include_directories(reciprocal_test PRIVATE compiler)
+  # It includes reciprocal_part.c under other names, beside the one of `ery`.
+  target_link_libraries(reciprocal_test PRIVATE once ery ${multiplier_object})
+  target_include_directories(reciprocal_test PRIVATE compiler ${made} tooling/erydan)
+  if(parts_target)
+    target_compile_definitions(reciprocal_test PRIVATE ERYDAN_NATIVE_PARTS)
+  endif()
+  add_dependencies(reciprocal_test made)
   add_test(NAME reciprocal COMMAND reciprocal_test)
   set_tests_properties(reciprocal PROPERTIES TIMEOUT 120)
+  # It includes scan_part.c under another name, beside the scan of `ery`.
+  add_executable(scan_test tests/conformance/scan.c)
+  target_link_libraries(scan_test PRIVATE ery ${registers_object})
+  target_include_directories(scan_test PRIVATE compiler ${made} tooling/erydan)
+  if(parts_target)
+    target_compile_definitions(scan_test PRIVATE ERYDAN_NATIVE_PARTS)
+  endif()
+  add_dependencies(scan_test made)
+  add_test(NAME scan COMMAND scan_test)
   add_executable(turned_test tests/conformance/turned.c)
   target_link_libraries(turned_test PRIVATE once ery)
   target_include_directories(turned_test PRIVATE compiler)
@@ -507,6 +522,15 @@ if(BUILD_TESTING)
       "-Droot=${PROJECT_SOURCE_DIR}" "-Dtarget=${parts_target}"
       -P "${PROJECT_SOURCE_DIR}/tests/conformance/built-parts.cmake")
     set_tests_properties(built_parts PROPERTIES TIMEOUT 30)
+    # The compiler with those parts in it makes them again, byte for byte.
+    add_executable(stage_self tooling/stage.c)
+    target_link_libraries(stage_self PRIVATE ery_self)
+    add_test(NAME self_made COMMAND "${CMAKE_COMMAND}"
+      "-Dstage=$<TARGET_FILE:stage>" "-Dself=$<TARGET_FILE:stage_self>"
+      "-Dtarget=${parts_target}" "-Dmanifest=${part_manifest}"
+      "-Dwork=${CMAKE_CURRENT_BINARY_DIR}/test-work/self_made"
+      -P "${PROJECT_SOURCE_DIR}/tests/conformance/self_made.cmake")
+    set_tests_properties(self_made PROPERTIES TIMEOUT 120)
   endif()
   add_test(NAME inspect COMMAND inspect_test)
   set_tests_properties(inspect PROPERTIES TIMEOUT 120)

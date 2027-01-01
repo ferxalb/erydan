@@ -18,7 +18,7 @@ Erydan is moving into Erydan, one part after another, and C is what it moves awa
 | tools of the repository, tooling/erydan | Erydan. The first is SHA-256, and a test compares it with the tools of others |
 | of the driver, SHA-256 (tooling/erydan/revision.ery), SHA-512 and BLAKE2b (digest64.ery, with sha512.ery and blake2b.ery), Ed25519 verification (ed25519_core.ery behind ed25519.ery, with sha512.ery), the archive of a library (archive.ery), the records of `inspect` (inspect.ery) and what a command line means (command.ery) | Erydan. The build makes verified machine code of them on x86_64 Linux and macOS, and C elsewhere ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the compiler, every byte of a WebAssembly module and its check (tooling/erydan/wasm_*.ery) | Erydan, made in the same way. The tables it reads and its memory are C ([WebAssembly](internals/wasm.md)) |
-| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery), the Mach-O object writer (macho_object.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c, native/macho.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
+| of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery), the Mach-O object writer (macho_object.ery), the multipliers that divide by a constant (multiplier.ery), the scan that gives registers to values (registers.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c, native/macho.c, native/reciprocal.c, native/scan.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the build of Erydan itself, what has to run, in which order and why (tooling/erydan/plan.ery) | Erydan. The files, processes and publication of tooling/build are C ([ADR 035](adr/035-build-engine.md)) |
 | the rest of the compiler and driver, and the interpreter | C17 |
 
@@ -109,12 +109,13 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | interpreter/eval.c, owning.c, host.c, access.c, network.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock |
 | backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c, macho_part.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
 | backend/native/parts.c | what values registers and slots are, and what each instruction reads, writes and copies |
-| backend/native/live.c, allocate.c | what needs a place and for how long, which place |
+| backend/native/live.c, allocate.c | what needs a place and for how long, what it would like, the frame |
+| backend/native/scan.c, scan_part.c | which register each value gets, or the frame |
 | backend/native/inline.c | the program without calls of short functions, for the generator |
 | backend/native/turn.c, x64/steady.c | where the condition of a loop stands, which constants a loop keeps in registers |
 | backend/native/x64/lasting.c, wide.c, wide_two.c | which element a loop keeps for its next turn, which loops over bytes (one or two slices) go sixteen at a time and the code of these |
 | backend/native/orders.c, facts.c, carry.c | the order of values in a block, what each instruction shows and makes unnecessary, what holds from one block to the next |
-| backend/native/reciprocal.c | the multiplier that divides by a constant |
+| backend/native/reciprocal.c, reciprocal_part.c | the multiplier that divides by a constant |
 | backend/native/x64/select.c, encode.c | scalar operations and control flow, and the bytes of all instructions |
 | backend/native/x64/call.c, storage.c | how functions begin, end and call, storage with structs and owners |
 | backend/native/x64/runtime.c, memory.c, host.c, access.c, network.c | the runtime of programs without and with buffers, the same with streams or as applications, and those with arguments, files or sockets |

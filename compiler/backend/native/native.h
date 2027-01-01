@@ -234,7 +234,12 @@ typedef struct {
   unsigned nscratch, nkept, narguments;
   unsigned nresults; /* words of a result that registers hand over */
 } Registers;
-void allocate(Work *, const Registers *);
+/* False if the scan was refused, which no function that was analyzed is. */
+bool allocate(Work *, const Registers *);
+/* scan.c, or scan_part.c in its place. A register or the frame, PLACE_FRAME, for
+   each value in the lists of `head`. */
+enum { MACHINE = 27 }; /* the most registers of any target */
+bool scan(Work *, const Registers *);
 /* Lays out the frame once every register that is used is known. */
 void lay_out(Work *, const Registers *);
 

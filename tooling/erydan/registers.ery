@@ -1,0 +1,119 @@
+fn machine() { 27 }
+
+fn is_listed(registers: u8[], low: u64, high: u64, reg: u64) {
+    let mut k = low
+    while k < high {
+        if cast(u64, registers[k]) == reg { return true }
+        k = k + 1
+    }
+    false
+}
+
+fn is_kept(registers: u8[], reg: u64) {
+    is_listed(registers, 2 + cast(u64, registers[0]), len(registers), reg)
+}
+
+fn is_vacant(registers: u8[], holds: u32[], reg: u64, across: bool) {
+    if reg >= machine() || holds[4 * reg] != 0 { return false }
+    if is_kept(registers, reg) { return true }
+    !across && is_listed(registers, 2, 2 + cast(u64, registers[0]), reg)
+}
+
+fn first_vacant(registers: u8[], holds: u32[], across: bool) {
+    let mut k = 2
+    if across { k = 2 + cast(u64, registers[0]) }
+    while k < len(registers) {
+        let reg = cast(u64, registers[k])
+        if holds[4 * reg] == 0 { return reg }
+        k = k + 1
+    }
+    machine()
+}
+
+fn is_across(calls: u32[], from: u64, to: u64) {
+    if from == 0 { return false }
+    let mut low = from / 2
+    if from % 2 == 0 { low = low - 1 }
+    let high = (to - 1) / 2
+    high > low && calls[high] != calls[low]
+}
+
+fn cheapest(registers: u8[], holds: u32[], row: u32[], across: bool) {
+    let mut reg = 0
+    let mut least = machine()
+    let mut weight = cast(u64, row[3])
+    let mut time = cast(u64, row[2]) - cast(u64, row[1]) + 1
+    while reg < machine() {
+        let at = 4 * reg
+        if holds[at] != 0 && (!across || is_kept(registers, reg)) {
+            let its_time = cast(u64, holds[at + 2]) - cast(u64, holds[at + 1]) + 1
+            let its_weight = cast(u64, holds[at + 3])
+            if its_weight * time < weight * its_time {
+                least = reg
+                weight = its_weight
+                time = its_time
+            }
+        }
+        reg = reg + 1
+    }
+    least
+}
+
+fn chosen(registers: u8[], row: u32[], holds: u32[], place: u32[], across: bool) {
+    let near = cast(u64, row[4])
+    if near != 0 {
+        let p = cast(u64, place[near - 1])
+        if p > 0 && p < 32 && is_vacant(registers, holds, p - 1, across) { return p - 1 }
+    }
+    let hint = cast(u64, row[5])
+    if hint != 0 && is_vacant(registers, holds, hint - 1, across) { return hint - 1 }
+    first_vacant(registers, holds, across)
+}
+
+fn is_list(registers: u8[]) {
+    if len(registers) < 2 { return false }
+    if len(registers) != 2 + cast(u64, registers[0]) + cast(u64, registers[1]) { return false }
+    let mut k = 2
+    while k < len(registers) {
+        if cast(u64, registers[k]) >= machine() { return false }
+        k = k + 1
+    }
+    true
+}
+
+pub fn registers_scan(registers: u8[], rows: u32[], calls: u32[], holds: mut u32[], place: mut u32[]) -> u64 {
+    let refused = len(rows) + 1
+    if !is_list(registers) || len(holds) != 4 * machine() || len(rows) % 6 != 0 { return refused }
+    let mut n = 0
+    while n < len(rows) {
+        let v = cast(u64, rows[n])
+        let from = cast(u64, rows[n + 1])
+        let to = cast(u64, rows[n + 2])
+        if v >= len(place) || to < from || to >= 2 * len(calls) + 1 { return refused }
+        if cast(u64, rows[n + 4]) > len(place) { return refused }
+        let mut reg = 0
+        while reg < machine() {
+            if holds[4 * reg] != 0 && cast(u64, holds[4 * reg + 2]) < from { holds[4 * reg] = 0 }
+            reg = reg + 1
+        }
+        let across = is_across(calls, from, to)
+        let mut to_reg = chosen(registers, rows[n..n + 6], holds, place, across)
+        if to_reg == machine() {
+            to_reg = cheapest(registers, holds, rows[n..n + 6], across)
+            if to_reg == machine() { place[v] = 32 }
+            else { place[cast(u64, holds[4 * to_reg]) - 1] = 32 }
+        }
+        if to_reg < machine() {
+            let at = 4 * to_reg
+            holds[at] = rows[n] + 1
+            holds[at + 1] = rows[n + 1]
+            holds[at + 2] = rows[n + 2]
+            holds[at + 3] = rows[n + 3]
+            place[v] = cast(u32, to_reg) + 1
+        }
+        n = n + 6
+    }
+    len(rows)
+}
+
+fn main() { 0 }

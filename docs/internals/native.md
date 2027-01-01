@@ -41,7 +41,7 @@ The list in native/profile.c is written out. An operation or type that a later E
 | values | native/parts.c | registers and slots | numbered values, and what each instruction reads, writes and copies |
 | liveness | native/live.c | one function | which values need a place, their intervals, what lives across blocks |
 | facts | native/orders.c, facts.c, carry.c | one function | which checks, reads and divisions the code can do without, and what holds at each block for that |
-| allocation | native/allocate.c | intervals | a register or a frame word for each value, an area for each array, and the frame |
+| allocation | native/allocate.c, native/scan.c (`ery`), native/scan_part.c + registers.ery (`ery_self`) | intervals | a register or a frame word for each value, an area for each array, and the frame |
 | selection | native/x64/select.c, call.c, storage.c, bulk.c | EryIR with places | machine instructions with final operands |
 | loops | native/turn.c, native/x64/steady.c, lasting.c, wide.c | blocks and selected code | the condition of a loop at its end, constants and elements of a loop kept in registers, bytes sixteen at a time |
 | encoding | native/x64/encode.c, native/arm64/encode.c | machine instructions | bytes, and links for calls |

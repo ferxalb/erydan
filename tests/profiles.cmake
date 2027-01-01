@@ -48,6 +48,7 @@ set(suites
   separate:fast:1:all
   native_code:fast:2:all
   reciprocal:fast:2:all
+  scan:fast:2:all
   facts:fast:1:all
   turned:fast:3:all
   witness:full:3:all
@@ -114,6 +115,7 @@ set(suites
   inspect:fast:1:all
   command:fast:3:all
   built_parts:fast:2:host
+  self_made:fast:3:host
   abi:fast:1:all
   guard:fast:1:all
   oom:fast:1:linux
@@ -222,11 +224,11 @@ endif()
 # cross-target checks, exhaustive campaigns and large generated workloads).
 set(local_suites
   core edition edition_web format project serve serve_conc serve_burst serve_watch shortener stream_web json_models serve_tls minisign ed25519_engines release release_notes publish get affected update installer protocol control memory resource compose hostile separate
-  native_code reciprocal facts bulk image macho darwin macho_programs macho_netx
+  native_code reciprocal scan facts bulk image macho darwin macho_programs macho_netx
   spared inline forged forged_memory forged_claims forged_streams streams forged_access
   access forged_network network http backend_core reach heap library revision archive wasm wasm_modules wasm_host inspect command abi netx
   netx_linux netx_engines netx_servers serve_c serve_conc_c serve_burst_c
-  guard infer context whole types modules flow driver native modules_native built_parts
+  guard infer context whole types modules flow driver native modules_native built_parts self_made
   direct streams_programs access_programs ewc network_programs ready
   library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges macho_parts macho_parts_driver plan builder equivalence)
 

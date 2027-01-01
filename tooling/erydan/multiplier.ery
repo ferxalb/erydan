@@ -1,0 +1,51 @@
+struct Quotient { value: u64, rest: u64 }
+
+fn divided(bits: u64, power: u64, d: u64) {
+    let mut q = 0
+    let mut r = 1 << power
+    let mut n = 0
+    if bits == 64 && d <= 0xffffffff {
+        while n < 2 {
+            r = r << 32
+            q = (q << 32) | (r / d)
+            r = r % d
+            n = n + 1
+        }
+        return Quotient { value: q, rest: r }
+    }
+    while n < bits {
+        let top = r >> 63
+        r = wrapping_add(r, r)
+        q = wrapping_add(q, q)
+        if top != 0 || r >= d {
+            r = wrapping_sub(r, d)
+            q = q | 1
+        }
+        n = n + 1
+    }
+    Quotient { value: q, rest: r }
+}
+
+pub fn multiplier_of(bits: u64, d: u64, carry: u64, out: mut u64[]) -> u64 {
+    if len(out) < 2 || bits < 2 || bits > 64 || carry > 1 { return 4 }
+    if (d >> (bits - 1)) > 1 { return 4 }
+    if d < 3 || (d & (d - 1)) == 0 { return 0 }
+    let mut power = 1
+    while power < 63 && (2 << power) < d { power = power + 1 }
+    let down = divided(bits, power, d)
+    if d - down.rest <= (1 << power) {
+        out[0] = down.value + 1
+        out[1] = power
+        return 1
+    }
+    if carry == 1 {
+        out[0] = down.value
+        out[1] = power
+        return 3
+    }
+    out[0] = (wrapping_add(down.value, down.value) | 1) & (0xffffffffffffffff >> (64 - bits))
+    out[1] = power + 1
+    2
+}
+
+fn main() { 0 }

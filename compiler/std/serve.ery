@@ -134,6 +134,10 @@ pub fn open_tls(server: site::Server, port: u64, identity: u8[], password: u8[])
     opened(server, port, netx::flag_tls(), start.worker)
 }
 
+fn asks_first() { 1 << 63 }
+
+fn put_go_on(out: mut u8[]) { core::put_text(out, 0, b"HTTP/1.1 100 Continue\r\n\r\n") }
+
 fn waits() { Flow { done: false, stays: true } }
 fn ends() { Flow { done: false, stays: false } }
 
@@ -291,6 +295,11 @@ fn advance(c: mut u64[], input: mut u8[], out: mut u8[], r: mut u64[], draining:
         if shake.status != netx::Status::Ok { return ends() }
         c[1] = 2
     }
+    if c[9] & 16 != 0 {
+        let told = flush(c, out)
+        if !told.done { return told }
+        c[9] = c[9] & 0xffffffffffffffef
+    }
     if c[3] > 0 && (c[2] == 0 || c[4] > 0 || c[6] != 0 || !joins || len(out) - c[3] < 1024) {
         let sent = settled(c, out, draining, now)
         if !sent.done { return sent }
@@ -309,18 +318,28 @@ fn advance(c: mut u64[], input: mut u8[], out: mut u8[], r: mut u64[], draining:
         let sent = settled(c, out, draining, now)
         if !sent.done { return sent }
     }
+    let asks = whole && c[2] == req.head && (long || req.body > 0) && c[9] & 32 == 0
+        && http::expects_continue(req, input[..req.head])
     if req.status == http::Status::Partial && c[2] < len(input) || whole && !long && c[2] < req.head + req.body {
         http::parser_save(saved, sp)
         c[9] = c[9] | 8
+        if asks {
+            c[3] = put_go_on(out)
+            c[9] = c[9] | 48
+            let told = flush(c, out)
+            if !told.done { return told }
+            c[9] = c[9] & 0xffffffffffffffef
+        }
         return waits_for(c, netx::watch_read())
     }
-    c[9] = c[9] & 0xfffffffffffffff7
+    c[9] = c[9] & 0xffffffffffffffd7
     if !whole {
         if req.status == http::Status::Partial { refuse(c, out, 431) }
         else { refuse(c, out, http::code_of(req.status)) }
         return settled(c, out, draining, now)
     }
     keep(r, req, sp.chunked)
+    if asks { c[9] = c[9] | 32 }
     if long { c[9] = c[9] | 2 } else { c[9] = c[9] & 0xfffffffffffffffd }
     Flow { done: true, stays: true }
 }
@@ -619,7 +638,10 @@ pub fn stream_make(state: mut u64[], input: mut u8[], output: mut u8[]) {
     if state[16] == 2 { flags = flags | 16 }
     if state[21] != 0 || state[9] != 0 || state[22] == 0 && tail_n > state[20] { flags = flags | 32 }
     let ig0 = site::stream_put_u64(data, 0, handle)
-    let ig1 = site::stream_put_u64(data, 1, state[20])
+    let mut owed = state[20]
+    if state[at + 9] & 32 != 0 { owed = owed | asks_first() }
+    state[at + 9] = state[at + 9] & 0xffffffffffffffdf
+    let ig1 = site::stream_put_u64(data, 1, owed)
     let ig2 = site::stream_put_u64(data, 2, 0)
     let ig3 = site::stream_put_u64(data, 3, state[25])
     let ig4 = site::stream_put_u64(data, 4, until)
@@ -635,6 +657,16 @@ fn sync_bits(handle: u64, flags: u64) {
     0
 }
 
+fn told_to_go_on(data: mut u8[]) {
+    let owed = site::stream_get_u64(data, 1)
+    if owed < asks_first() { return true }
+    let ig = site::stream_put_u64(data, 1, owed - asks_first())
+    if (site::stream_get_u64(data, 7) & 4) != 0 { return true }
+    let mut line = array(u8, 32)
+    let n = put_go_on(line)
+    send_all(site::stream_get_u64(data, 0), line[..n], site::stream_get_u64(data, 4))
+}
+
 pub fn stream_read(data: mut u8[], dst: mut Bytes) {
     let flags = site::stream_get_u64(data, 7)
     if (flags & 64) != 0 { return site::stream_local_read(data, dst) }
@@ -646,7 +678,7 @@ pub fn stream_read(data: mut u8[], dst: mut Bytes) {
     let mut pos = site::stream_get_u64(data, 5)
     let mut end = site::stream_get_u64(data, 6)
     if (flags & 1) == 0 {
-        let rem = site::stream_get_u64(data, 1)
+        let rem = site::stream_get_u64(data, 1) & (asks_first() - 1)
         if rem == 0 {
             let nf = flags | 128
             let ig = site::stream_put_u64(data, 7, nf)
@@ -665,6 +697,7 @@ pub fn stream_read(data: mut u8[], dst: mut Bytes) {
             let u3 = site::stream_put_u64(data, 5, pos + take)
             return site::StreamResult { count: take, status: 0u8 }
         }
+        if !told_to_go_on(data) { return site::StreamResult { count: 0, status: 5u8 } }
         let got = netx::recv_until(handle, dst[..take], deadline)
         if got.status == netx::Status::Expired { return site::StreamResult { count: 0, status: 4u8 } }
         if got.status != netx::Status::Ok { return site::StreamResult { count: 0, status: 5u8 } }
@@ -725,6 +758,7 @@ pub fn stream_read(data: mut u8[], dst: mut Bytes) {
             let u5 = site::stream_put_u64(data, 5, 0)
         }
         if 64 + end >= len(data) { return site::StreamResult { count: 0, status: 3u8 } }
+        if !told_to_go_on(data) { return site::StreamResult { count: 0, status: 5u8 } }
         let got = netx::recv_until(handle, data[64 + end..], deadline)
         if got.status == netx::Status::Expired { return site::StreamResult { count: 0, status: 4u8 } }
         if got.status != netx::Status::Ok { return site::StreamResult { count: 0, status: 5u8 } }

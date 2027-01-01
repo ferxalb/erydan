@@ -41,6 +41,10 @@ static const char app[] =
     "    ok = stream.begin_sized(200, \"text/plain\", 5)\n"
     "    ok = stream.write(\"given\")\n    _ = stream.finish()\n"
     "    web.status(200)\nend\n\n"
+    "def late(req, stream)\n    buf = own(Byte, 9000)\n"
+    "    ok = stream.begin_sized(200, \"text/plain\", 5)\n"
+    "    got = stream.read(buf)\n    ok = stream.write(\"given\")\n"
+    "    _ = stream.finish()\n    web.status(200)\nend\n\n"
     "def guard(req)\n    if req.path() == \"/secret\"\n"
     "        return web.error(403, \"no\")\n    end\n    web.next()\nend\n\n"
     "def main()\n    app = web.server()\n    app.connections(%d)\n"
@@ -49,7 +53,8 @@ static const char app[] =
     "    app.get(\"/slow/:id\", slow)\n    app.post(\"/kept\", health)\n"
     "    app.post_stream(\"/early\", early)\n"
     "    app.post_stream(\"/eats\", eats)\n"
-    "    app.post_stream(\"/gives\", gives)\n    app.listen(%u)\nend\n";
+    "    app.post_stream(\"/gives\", gives)\n"
+    "    app.post_stream(\"/late\", late)\n    app.listen(%u)\nend\n";
 /* A server with as much memory as there may be, and long responses. */
 static const char wide_app[] =
     "use web\n\n"
@@ -370,6 +375,126 @@ static void unread(void) {
   ANSWERS(s, "200", OK);
   close(s);
 }
+/* A client that asks before it sends its body is told to go on once, when the
+   server is about to wait for that body and for no other request. */
+static void continues(void) {
+#define ASKS "Expect: 100-continue\r\n"
+#define GOES "HTTP/1.1 100 Continue\r\n\r\n"
+#define ASKED(s)                                                               \
+  do {                                                                         \
+    for (size_t n_ = 0; n_ < sizeof GOES - 1;) {                               \
+      struct pollfd p_ = {.fd = s, .events = POLLIN};                          \
+      REQUIRE(poll(&p_, 1, 3000) == 1);                                        \
+      const ssize_t k_ = recv(s, came + n_, sizeof GOES - 1 - n_, 0);          \
+      REQUIRE(k_ > 0);                                                         \
+      n_ += (size_t)k_;                                                        \
+    }                                                                          \
+    REQUIRE(!memcmp(came, GOES, sizeof GOES - 1));                             \
+  } while (0)
+#define SAY(s, text) REQUIRE(put(s, text, sizeof text - 1))
+  static const char kept[] = "POST /kept HTTP/1.1\r\nHost: a\r\n"
+                             "Content-Length: 4\r\n" ASKS "\r\n";
+  int s = dial();
+  /* Twice on one connection, the second time by the byte and in other case. */
+  SAY(s, kept);
+  ASKED(s);
+  SAY(s, "ab");
+  rests(20);
+  SAY(s, "cd");
+  ANSWERS(s, "200", OK);
+  static const char slowly[] = "POST /kept HTTP/1.1\r\nHost: a\r\n"
+                               "eXPECT:  100-Continue \r\n"
+                               "Content-Length: 4\r\n\r\n";
+  for (size_t k = 0; k < sizeof slowly - 1; k++) {
+    REQUIRE(put(s, slowly + k, 1));
+    rests(1);
+  }
+  ASKED(s);
+  SAY(s, "abcd");
+  ANSWERS(s, "200", OK);
+  /* Behind another request, whose response comes first. */
+  SAY(s, HEALTH "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n" ASKS
+                "\r\n");
+  ANSWERS(s, "200", OK);
+  ASKED(s);
+  SAY(s, "abcd" HEALTH);
+  ANSWERS(s, "200", OK);
+  ANSWERS(s, "200", OK);
+  /* Not where the body is there, has begun, or is none. */
+  SAY(s, "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n" ASKS
+         "\r\nab");
+  rests(50);
+  SAY(s, "cd");
+  ANSWERS(s, "200", OK);
+  SAY(s, "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n" ASKS
+         "\r\nabcd");
+  ANSWERS(s, "200", OK);
+  SAY(s, "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n" ASKS "\r\n");
+  ANSWERS(s, "200", OK);
+  /* Nor for another expectation, or without one. */
+  SAY(s, "POST /kept HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n"
+         "Expect: 100-continued\r\n\r\n");
+  rests(50);
+  SAY(s, "abcd");
+  ANSWERS(s, "200", OK);
+  close(s);
+  /* HTTP/1.0 has no such response. */
+  s = dial();
+  SAY(s, "POST /kept HTTP/1.0\r\nContent-Length: 4\r\n" ASKS "\r\n");
+  rests(50);
+  SAY(s, "abcd");
+  ANSWERS(s, "200", OK);
+  ENDS(s);
+  /* A body that is not wanted is refused before it is sent. */
+  static const char *const refused[][2] = {
+      {"/nothing", "404"}, {"/secret", "403"}, {"/early", "403"},
+      {"/kept", "413"}};
+  for (size_t k = 0; k < sizeof refused / sizeof *refused; k++) {
+    s = dial();
+    const int n = sprintf(sent,
+                          "POST %s HTTP/1.1\r\nHost: a\r\n"
+                          "Content-Length: %d\r\n" ASKS "\r\n",
+                          refused[k][0], UNREAD);
+    REQUIRE(put(s, sent, (size_t)n));
+    ANSWERS(s, refused[k][1], NULL);
+    ENDS(s);
+  }
+  /* A handler with a stream asks by its first read, if it takes that much. */
+  s = dial();
+  SAY(s, "POST /eats HTTP/1.1\r\nHost: a\r\nContent-Length: 9000\r\n" ASKS
+         "\r\n");
+  ASKED(s);
+  memset(sent, 'y', 9000);
+  REQUIRE(put(s, sent, 5000));
+  rests(50);
+  REQUIRE(put(s, sent, 4000));
+  ANSWERS(s, "200", "{\"bytes\":9000}");
+  SAY(s, "POST /eats HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n" ASKS
+         "\r\n");
+  ASKED(s);
+  SAY(s, "4\r\nab");
+  rests(50);
+  SAY(s, "cd\r\n0\r\n\r\n");
+  ANSWERS(s, "200", "{\"bytes\":4}");
+  /* The next one on the connection did not ask. */
+  SAY(s, "POST /eats HTTP/1.1\r\nHost: a\r\nContent-Length: 9000\r\n\r\n");
+  rests(50);
+  REQUIRE(put(s, sent, 9000));
+  ANSWERS(s, "200", "{\"bytes\":9000}");
+  SAY(s, "POST /eats HTTP/1.1\r\nHost: a\r\nContent-Length: 65537\r\n" ASKS
+         "\r\n");
+  ANSWERS(s, "200", "{\"bytes\":0}");
+  ENDS(s);
+  /* Nothing may come between the head of a response and its body. */
+  s = dial();
+  SAY(s, "POST /late HTTP/1.1\r\nHost: a\r\nContent-Length: 9000\r\n" ASKS
+         "\r\n");
+  rests(50);
+  REQUIRE(put(s, sent, 9000));
+  ANSWERS(s, "200", "given");
+  close(s);
+  alive();
+}
 static double spent(void) {
   struct rusage u;
   REQUIRE(!getrusage(RUSAGE_CHILDREN, &u));
@@ -558,6 +683,7 @@ int main(int argc, char **argv) {
   header_limit();
   beside_streams();
   unread();
+  continues();
   ends();
   REQUIRE(spent() - before < 1.5); /* of the 3 s in which it was full */
   start(argv[1], app, PLACES, 500, false);

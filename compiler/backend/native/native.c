@@ -116,7 +116,10 @@ static bool attempt(Work *w, Selection *s, Witness *witness, Code *c,
       arm64         ? w->stateful ? &arm64_fewer_registers : &arm64_registers
       : w->stateful ? &x64_fewer_registers
                     : &x64_registers;
-  allocate(w, lent);
+  if (!allocate(w, lent)) {
+    e->code = 505;
+    return false;
+  }
   x64_steady(w, lent);
   lay_out(w, lent);
   arrange(w);

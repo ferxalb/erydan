@@ -290,8 +290,12 @@ static void without_refusal(void) {
   ANSWERS(second, OK, SOON);
   REQUIRE(shared->calls[LISTENER][NOTHING] == 1);
   close(second);
-  alive();
+  const int third = dials();
+  puts_to(third, HEALTH);
+  ANSWERS(third, OK, SOON);
+  /* Before it goes, which takes the listener from its rest once more. */
   REQUIRE(shared->calls[LISTENER][TO_READ] == 1 && !shared->refused);
+  close(third);
   close(s);
   stops();
 }

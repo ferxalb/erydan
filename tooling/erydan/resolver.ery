@@ -151,7 +151,7 @@ pub fn answer(b: u8[], sent: u8[], out: mut u8[]) -> u64 {
                     }
                     count = count + 1
                 }
-                if what == 5 && alias == nowhere() { alias = data }
+                if what == 5 && alias == nowhere() && past(b, data) == data + bytes { alias = data }
             }
             at = data + bytes
             k = k + 1

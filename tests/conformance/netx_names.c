@@ -153,6 +153,13 @@ static void answers(void) {
                                             "\0\1\0\1\0\0\0\1\0\3\xc0\0\2") ==
           NO_SUCH);
   REQUIRE(SAID(HEAD("\x81", "\x80", "\0\0")) == NO_SUCH);
+  /* A name that is longer or shorter than its record leads nowhere, though what
+     lies behind it would do. */
+  REQUIRE(SAID(HEAD("\x81", "\x80", "\0\2") "\xc0\x0c" CNAME "\0"
+                                            "\1x\0" A "\xc0\0\2\1") == NO_SUCH);
+  REQUIRE(SAID(HEAD("\x81", "\x80", "\0\2") "\xc0\x0c" CNAME "\4"
+                                            "\1x\0\0"
+                                            "\1x\0" A "\xc0\0\2\1") == NO_SUCH);
   /* Names that lead to each other. */
   REQUIRE(SAID(HEAD("\x81", "\x80", "\0\1") "\xc0\x0c" CNAME "\2\xc0\x0c") ==
           TROUBLE);
@@ -258,9 +265,10 @@ static size_t respond(unsigned char *q, size_t n, bool tcp) {
     q[3] = 0x82;
   else if (begins_with(q, "none") || begins_with(q, "short"))
     q[3] = 0x83;
-  else if (begins_with(q, "cut") && !tcp)
+  else if ((begins_with(q, "cut") || begins_with(q, "lone")) && !tcp)
     q[2] = 0x83;
-  else if (begins_with(q, "many") || begins_with(q, "cut")) {
+  else if (begins_with(q, "many") || begins_with(q, "cut") ||
+           begins_with(q, "lone")) {
     q[7] = kind == 1 ? 20 : 0;
     for (unsigned k = 0; k < q[7]; k++)
       n += record(q + n, 1, k + 1);
@@ -299,7 +307,7 @@ static void serve(int udp, int tcp, int told) {
 #define BACK(b, size)                                                          \
   REQUIRE(sendto(udp, b, size, 0, (struct sockaddr *)&from, len) ==            \
           (ssize_t)(size))
-    if (begins_with(q, "silent"))
+    if (begins_with(q, "silent") || (begins_with(q, "lone") && q[n - 3] == 28))
       continue;
     if (begins_with(q, "forged")) { /* before the right one */
       unsigned char lie[2048];
@@ -449,6 +457,13 @@ static void names(int told) {
   put("hosts", large);
   REQUIRE(find("late", 0, 0) == NET_OK && count == 1 && is(0, "8.8.4.4"));
   REQUIRE(find("early", 0, 0) == NET_OK && count == 1 && is(0, "7.7.7.7"));
+  /* The end of a comment that is longer than a window is a comment. */
+  memset(large, 'x', sizeof large);
+  large[0] = '#';
+  strcpy(large + WINDOW, "6.6.6.6 victim\n7.7.7.7 behind\n");
+  put("hosts", large);
+  REQUIRE(find("behind", 0, 0) == NET_OK && count == 1 && is(0, "7.7.7.7"));
+  REQUIRE(find("victim", 4, 300) != NET_OK || !is(0, "6.6.6.6"));
   /* A line that one window ends in. */
   memset(large, 0, sizeof large);
   strcpy(large, "# ten\n");
@@ -477,8 +492,11 @@ static void names(int told) {
   asked = 0;
   REQUIRE(find("cut.test", 4, 0) == NET_OK && count == 16 &&
           is(15, "192.0.2.16") && asked == 2);
-  heard(told, "both.test. four.test. half.test. forged.test. none.test. "
-              "fails.test. broken.test. many.test. cut.test. ");
+  /* Also where the other question has no answer and would take all the time. */
+  REQUIRE(find("lone.test", 0, 0) == NET_OK && count == 16);
+  heard(told,
+        "victim. both.test. four.test. half.test. forged.test. none.test. "
+        "fails.test. broken.test. many.test. cut.test. lone.test. ");
   /* The search list: first for a name without a dot, last for another, and not
      for one that ends with a dot. */
   put("resolv.conf", "nameserver 127.0.0.2\nnameserver 127.0.0.1\n"
@@ -508,6 +526,23 @@ static void names(int told) {
   stop_at = 0;
   REQUIRE(nx_resolve_addrs("localhost", 80, 0, 1, addrs, lens, &count) ==
           NET_EXPIRED);
+  /* A server whose address the end of the window would make another one, and
+     one at the last byte that is read. */
+  for (unsigned more = 0; more < 2; more++) {
+    memset(large, '\n', sizeof large);
+    strcpy(large, "options timeout:1 attempts:1");
+    large[28] = '\n';
+    strcpy(large + WINDOW - (more ? 20 : 21), "nameserver 127.0.0.1");
+    strcpy(large + (more ? WINDOW : WINDOW - 1), more ? "00\n" : "\n");
+    put("resolv.conf", large);
+    unsigned char is[16];
+    const size_t n = read_config();
+    uint64_t at = 0;
+    REQUIRE(!ery_nameserver(config, n, 0, &at).code);
+    REQUIRE(more ? !at && n == WINDOW - 20
+                 : n == WINDOW &&
+                       address_of(config + begins(at), length(at), is) == 4);
+  }
   /* Without the file the server is the one of this host. */
   snprintf(large, sizeof large, "%s/resolv.conf", directory);
   REQUIRE(!unlink(large));

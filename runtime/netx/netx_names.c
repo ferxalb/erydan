@@ -91,13 +91,22 @@ static void look_in_hosts(Found *f, const char *host, const Query kinds[2]) {
   if (fd < 0)
     return;
   size_t held = 0;
-  int more = 1;
+  int more = 1, skips = 0; /* the rest of a line that no window holds */
   while (more) {
     const ssize_t got = read(fd, window + held, WINDOW - held);
     if (got < 0 && errno == EINTR)
       continue;
     more = got > 0;
     held += more ? (size_t)got : 0;
+    if (skips) {
+      size_t end = 0;
+      while (end < held && window[end] != '\n')
+        end++;
+      for (size_t k = end; k < held; k++)
+        window[k - end] = window[k];
+      held -= end;
+      skips = !held;
+    }
     size_t whole = held;
     while (more && whole && window[whole - 1] != '\n')
       whole--;
@@ -115,9 +124,10 @@ static void look_in_hosts(Found *f, const char *host, const Query kinds[2]) {
         keep(f, address, size);
       at = begins(at) + length(at);
     }
-    if (!whole && held == WINDOW)
-      held = 0; /* a line that is longer than any name needs */
-    else {
+    if (!whole && held == WINDOW) {
+      held = 0;
+      skips = 1;
+    } else {
       for (size_t k = whole; k < held; k++)
         window[k - whole] = window[k];
       held -= whole;
@@ -125,6 +135,7 @@ static void look_in_hosts(Found *f, const char *host, const Query kinds[2]) {
   }
   close(fd);
 }
+/* Its first bytes, as whole lines. Half an address would be another one. */
 static size_t read_config(void) {
   const int fd = open("/etc/resolv.conf", O_RDONLY | O_CLOEXEC);
   size_t n = 0;
@@ -139,6 +150,9 @@ static size_t read_config(void) {
     n += (size_t)got;
   }
   close(fd);
+  if (n == WINDOW)
+    while (n && config[n - 1] != '\n')
+      n--;
   return n;
 }
 static uint64_t option(size_t n, const char *name, uint64_t otherwise,
@@ -253,11 +267,18 @@ static int ask(Query q[2], const struct sockaddr_storage *server, socklen_t len,
     for (unsigned k = 0; k < 2; k++)
       if (waits(&q[k]))
         judge(&q[k], (size_t)n, packet);
+    /* At once, and with half of the time if the other one may still come. */
+    for (unsigned k = 0; k < 2; k++)
+      if (q[k].size && q[k].said == CUT) {
+        const uint64_t at = nx_now(), left = until > at ? until - at : 0;
+        if (over_tcp(&q[k], server, len,
+                     waits(&q[1 - k]) ? at + left / 2 : until) < 0) {
+          close(fd);
+          return -1;
+        }
+      }
   }
   close(fd);
-  for (unsigned k = 0; k < 2 && is >= 0; k++)
-    if (q[k].size && q[k].said == CUT)
-      is = over_tcp(&q[k], server, len, until);
   for (unsigned k = 0; k < 2; k++) /* the next server may know */
     if (q[k].said == TROUBLE)
       q[k].said = IGNORED;

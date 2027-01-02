@@ -75,6 +75,10 @@ The scan that gives registers to values is the sixth: `native/scan.c`, and `tool
 
 `self_made` links tooling/stage.c with `ery_self`, whose writers are the parts that `stage` made, and has both make every part, for each native target and as C. The bytes have to be the same, and those of the host have to be the ones that the driver is linked with. So the parts are a fixed point: a compiler that has them makes them again. This is a comparison of two makers that share the frontend, the validator, selection and the witness in C, and shows nothing about those.
 
+## Extension: single SHA-256 and SHA-512 implementation
+
+`tooling/erydan/sha256.ery` and `tooling/erydan/sha512.ery` are removed. `compiler/std/crypto.ery` now holds the one implementation of SHA-256 and SHA-512, exposing stack-only `sha256_state_*`, `sha256_hex` and `sha512_state_*` primitives that `revision.ery`, `digest.ery`, `digest64.ery`, `blake2b.ery` and `ed25519_core.ery` import through `std::crypto`. `stage` already compiles the standard library with every part, so no driver wrapper or C fallback changes.
+
 ## Consequences
 
 * What `stage` is linked with cannot itself be in Erydan this way: the frontend, the validator and the C backend. For them another start is needed, and this decision makes none. The driver, and the native backend if it becomes a library of its own, can follow.

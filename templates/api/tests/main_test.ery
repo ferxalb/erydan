@@ -1,4 +1,4 @@
-# These ask for no file, so a test run leaves the notes as they are.
+# These ask for no store file, so a test run leaves ERYDAN_STORE_DIR alone.
 use web
 use notes
 
@@ -22,4 +22,16 @@ test "a number that is none is not found"
     req = web.request_for("/notes/:id", "GET", "/notes/zero", "")
     res = notes.show(move(req))
     assert res.code == 404
+end
+
+test "an update needs a title and positive revision"
+    req = web.request_for("/notes/:id", "PUT", "/notes/1", "\{\"title\":\"ok\",\"revision\":0\}")
+    res = notes.update(move(req))
+    assert res.code == 422
+end
+
+test "a delete needs a positive revision"
+    req = web.request_for("/notes/:id", "DELETE", "/notes/1", "")
+    res = notes.remove(move(req))
+    assert res.code == 422
 end

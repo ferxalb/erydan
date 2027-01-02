@@ -18,6 +18,7 @@ static const unsigned char serve[] = {@serve_BYTES@};
 static const unsigned char encoding[] = {@encoding_BYTES@};
 static const unsigned char crypto[] = {@crypto_BYTES@};
 static const unsigned char client[] = {@client_BYTES@};
+static const unsigned char store[] = {@store_BYTES@};
 const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::args", args, sizeof args},
                                  {"std::fs", fs, sizeof fs},
@@ -34,4 +35,5 @@ const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::serve", serve, sizeof serve},
                                  {"std::encoding", encoding, sizeof encoding},
                                  {"std::crypto", crypto, sizeof crypto},
-                                 {"std::client", client, sizeof client}};
+                                 {"std::client", client, sizeof client},
+                                 {"std::store", store, sizeof store}};

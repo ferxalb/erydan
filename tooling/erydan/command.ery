@@ -3,7 +3,7 @@ import std::text
 enum Field: u64 {
     Command = 0, Version = 1, Application = 2, Files = 3, Network = 4, Arguments = 5,
     Backend = 6, Target = 7, Out = 8, Header = 9, Plain = 10, Record = 11,
-    Alone = 12, Object = 13, Dynamic = 14
+    Alone = 12, Object = 13, Dynamic = 14, Store = 15
 }
 
 fn width() { 32 }
@@ -27,6 +27,7 @@ fn once(to: mut u32[], field: Field) {
 
 fn permission(words: u8[], k: u64, to: mut u32[]) {
     if is(words, k, b"--allow-files") { return once(to, Field::Files) }
+    if is(words, k, b"--allow-store") { return once(to, Field::Store) }
     is(words, k, b"--allow-net") && once(to, Field::Network)
 }
 
@@ -53,7 +54,7 @@ fn options(words: u8[], count: u64, first: u64, to: mut u32[], native: bool) {
         }
         k = k + 1
     }
-    to[2] == 1 || (to[3] == 0 && to[4] == 0)
+    to[2] == 1 || (to[3] == 0 && to[4] == 0 && to[15] == 0)
 }
 
 fn library(words: u8[], count: u64, k: u64, to: mut u32[]) {
@@ -120,7 +121,7 @@ fn application(words: u8[], count: u64, to: mut u32[]) {
 fn version(words: u8[], to: mut u32[]) {
     let at = 5 * width()
     let digit = words[at]
-    if digit < '2' || digit > '8' || words[at + 1] != 0 { return false }
+    if digit < '2' || digit > '9' || words[at + 1] != 0 { return false }
     put(to, Field::Version, cast(u64, digit - '0'))
     is(words, 4, b"--schema")
 }

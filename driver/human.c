@@ -45,6 +45,9 @@ static const struct {
      "permits an older one."},
     {28, "What had been replaced was put back.",
      "See `ery doctor`."},
+    {29, "Snapshot store publication is used only with permission.",
+     "Set `store = true` under [permissions] in ery.toml, or pass "
+     "--allow-store and set ERYDAN_STORE_DIR to a private directory."},
     {102, "This cannot stand here.",
      "Check that every block has its `end` and every bracket its partner."},
     {103, "A name is needed here.", ""},

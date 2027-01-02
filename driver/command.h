@@ -12,6 +12,7 @@ typedef struct {
   Mode mode;
   bool files; /* the application may use files */
   bool net;   /* and the network */
+  bool store; /* and snapshot store publication (ADR 038) */
   /* For a library, where its declarations go. Then `out` is an archive, or
      only the object in it. */
   const char *header;
@@ -26,6 +27,7 @@ typedef struct {
   bool application; /* run with the standard streams of this process */
   bool files;       /* and with the files of its working directory */
   bool net;         /* and with the network of this host */
+  bool store;       /* and with the snapshot store directory */
   char **arguments; /* those of the application */
   int count;
 } Request;

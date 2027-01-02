@@ -8,5 +8,6 @@
    files or a network a program that uses them is reported like any that cannot
    start. */
 int run_application(const Program *, const Files *, const Net *, const Netx *,
-                    char **arguments, unsigned count, const Source *);
+                    const Store *, char **arguments, unsigned count,
+                    const Source *);
 #endif

@@ -4,7 +4,6 @@ set(work "${CMAKE_CURRENT_BINARY_DIR}/ed25519-engine")
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
 file(COPY_FILE "${root}/tooling/erydan/ed25519_core.ery" "${work}/ed25519_core.ery")
-file(COPY_FILE "${root}/tooling/erydan/sha512.ery" "${work}/sha512.ery")
 file(COPY_FILE "${root}/tests/differential/ed25519.ery" "${work}/check.ery")
 
 set(source "${work}/check.ery")

@@ -116,6 +116,14 @@ static const char *function_name(uint32_t external, bool arm64) {
     return "_ery_netx_tls_config";
   case EXTERNAL_NETX_RESOLVE:
     return "_ery_netx_resolve";
+  case EXTERNAL_FLOCK:
+    return "_flock";
+  case EXTERNAL_FSYNC:
+    return "_fsync";
+  case EXTERNAL_UNLINKAT:
+    return "_unlinkat";
+  case EXTERNAL_RENAMEAT:
+    return "_renameat";
   default:
     return NULL;
   }
@@ -274,7 +282,8 @@ static bool locals(const Relocatable *o, const Text *t,
       "_ery_error",       "_ery_count",    "_ery_argument", "_ery_read_file",
       "_ery_create_file", "_ery_clock",    "_ery_listen",   "_ery_connect",
       "_ery_wait",        "_ery_readable", "_ery_writable", "_ery_accept",
-      "_ery_receive",     "_ery_send",     "_ery_close",    "_ery_return"};
+      "_ery_receive",     "_ery_send",     "_ery_close",    "_ery_return",
+      "_ery_store_read",  "_ery_store_commit"};
   uint32_t n = 0;
   for (; n < t->nf; n++) {
     unsigned char number[10];

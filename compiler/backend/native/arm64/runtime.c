@@ -549,7 +549,7 @@ enum {
   LIBRARY_UNMAP = 0xd8,
   SOCKETS_DROP = 0xd54,
   SOCKETS_GO_ON = 0xd68,
-  MOST = 2048
+  MOST = 2304
 };
 static const uint32_t
     with_arguments[ROUTINES] =
@@ -563,6 +563,8 @@ static const uint32_t
          [ROUTINE_ACCEPT] = 0x91c,   [ROUTINE_RECEIVE] = 0xb54,
          [ROUTINE_SEND] = 0xc4c,     [ROUTINE_CLOSE] = 0xc7c,
          [ROUTINE_DROP] = 0xd58},
+    with_store[ROUTINES] =
+        {[ROUTINE_STORE_READ] = 0x138, [ROUTINE_STORE_COMMIT] = 0x334},
     of_streams[ROUTINES] = {
         [ROUTINE_READ] = 0x28, [ROUTINE_WRITE] = 0x30, [ROUTINE_ERROR] = 0x38};
 /* A runtime as it is put together at the end of a text. */
@@ -604,9 +606,10 @@ static uint32_t moved(uint32_t word, uint32_t v) {
 }
 bool arm64_runtime(Code *c, Needs needs, uint32_t main_id, uint32_t *entry,
                    uint32_t routine[ROUTINES]) {
-  enum { LINKS = 64 };
+  enum { LINKS = 128 };
   const bool application = needs.mode == MODE_APPLICATION,
-             host = needs.arguments || needs.files || needs.network,
+             host = needs.arguments || needs.files || needs.network ||
+                    needs.store,
              all = needs.streams || application || host;
   /* The arguments are found through the state, which the memory comes with. */
   const First *f = &first[needs.memory || host];
@@ -646,6 +649,9 @@ bool arm64_runtime(Code *c, Needs needs, uint32_t main_id, uint32_t *entry,
     lead(&w, at + LEAVE_DROPS, sockets + SOCKETS_DROP, true);
     lead(&w, sockets + SOCKETS_GO_ON, at + DROP_AT, false);
   }
+  /* Its first routine does what those of the streams and of files do there. */
+  if (needs.store)
+    lead(&w, at + f->slot, add(&w, &arm64_store, with_store), true);
   finish(&w);
   return true;
 }

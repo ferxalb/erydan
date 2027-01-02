@@ -53,6 +53,8 @@ enum {
   ROUTINE_SEND,        /* and those of a slice to one */
   ROUTINE_CLOSE,       /* the end of a socket before that of its buffer */
   ROUTINE_RETURN,      /* of a library: the end of a call from outside */
+  ROUTINE_STORE_READ,  /* live snapshot into a loan (ADR 038) */
+  ROUTINE_STORE_COMMIT,/* compare-and-publish snapshot (ADR 038) */
   ROUTINES
 };
 /* What the runtime calls of the system where that is a library, as macOS has
@@ -91,6 +93,10 @@ enum {
   EXTERNAL_NETX_CTL,
   EXTERNAL_NETX_TLS_CONFIG,
   EXTERNAL_NETX_RESOLVE,
+  EXTERNAL_FLOCK,
+  EXTERNAL_FSYNC,
+  EXTERNAL_UNLINKAT,
+  EXTERNAL_RENAMEAT,
   EXTERNALS
 };
 static inline bool is_external_netx(uint32_t external) {

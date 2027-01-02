@@ -113,6 +113,14 @@ static const char *ext_name(uint32_t external, bool arm64) {
     return "_ery_netx_tls_config";
   case EXTERNAL_NETX_RESOLVE:
     return "_ery_netx_resolve";
+  case EXTERNAL_FLOCK:
+    return "_flock";
+  case EXTERNAL_FSYNC:
+    return "_fsync";
+  case EXTERNAL_UNLINKAT:
+    return "_unlinkat";
+  case EXTERNAL_RENAMEAT:
+    return "_renameat";
   default:
     return NULL;
   }

@@ -34,12 +34,13 @@ A streaming parser resolves, infers and checks types, checks initialization and 
 | E024 / E025 | a compiler that cannot replace itself, a release that cannot be fetched or does not exist |
 | E026 / E027 | a release that no key of this compiler signed or that is not what was signed, one that has nothing for this host or is older without `--allow-downgrade` |
 | E028 | a release that does not run on this host or could not be installed |
+| E029 | the program has snapshot store operations and is run or built without `--allow-store` |
 | E241 | a value of the 2026 edition that nothing uses |
 | E242 / E243 | bytes where `Text` is wanted or a store into one, a value that has no text in an interpolation |
 | E244 | `try` on a result without `ok` or `status`, in a function that cannot return it, or inside of an expression |
 | E245 / E246 | a route, hook or server that cannot be read when the program is compiled, a struct that cannot be a model of JSON |
 | E247 | a named argument that no parameter has |
-| E501 / E502 | build failure or existing destination, unsupported native driver |
+| E501 / E502 | build failure or existing destination, a host without a C compiler for a project that is built with one or without a native driver |
 | E503 | target that is unknown, not implemented or without a linker on this host |
 | E504 | program outside the profile of the native backend, or too large for it |
 | E505 | native code, object or executable refused by its independent check. An error of the compiler and not of the program |

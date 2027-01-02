@@ -95,6 +95,15 @@ A program is refused if it imports the module, whether or not it gets to a call.
 
 In the interpreter a call costs one unit for each 8 bytes, or part of them, of the buffer and of the path, whether or not they are used, before anything is asked of the host. A large buffer that is offered often uses up the [budget](semantics.md#termination-and-interpreter-budget).
 
+## Snapshot store
+
+`import std::store` ([source](../../compiler/std/store.ery), `use std.store` in the 2026 edition) provides bounded compare-and-publish snapshot storage ([ADR 038](../adr/038-store-publication.md)).
+
+* `store::read(buffer: mut u8[]) -> Result` reads `snapshot.ery` inside the directory named by `ERYDAN_STORE_DIR` (opened once at startup with `O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`).
+* `store::commit(expected: u64, data: u8[]) -> Result` acquires a nonblocking writer lock on `snapshot.lock`, verifies both the proposed and live snapshot header subsets, compares the live generation with `expected`, publishes through `snapshot.tmp` by syncing the file, `renameat` and syncing the directory ([how](../adr/038-store-publication.md#confirmation)), and returns `Result { count, status }`.
+* `Status` values are `Ok`, `Missing`, `Small`, `Busy`, `Conflict`, `Invalid`, `Failed` and `UnknownCommit` (failure after replacement).
+* Requires `--app --allow-store` (`E029` otherwise), or `[permissions] store = true` in `ery.toml` for project commands (`ery run`, `ery build`, `ery test`), and `ERYDAN_STORE_DIR` in the host environment. Every native target has it. A library for C does not (`E504`), and neither has WebAssembly (`E507`).
+
 ## Not provided
 
 Open files, positions, appending, replacing, renaming and removing. Directories and their entries, other directories than the current one, links, rights and times. The name of the program, the environment and other processes. For networks and the clock see [sockets](network.md).

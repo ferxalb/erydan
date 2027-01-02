@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:erydan:build:14",
+  "$comment": "a build record for an application granted snapshot store publication (ADR 038)",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 14
+    },
+    "kind": {
+      "const": "build"
+    },
+    "ok": {
+      "const": true
+    },
+    "mode": {
+      "const": "application"
+    },
+    "permissions": {
+      "enum": [
+        ["store"],
+        ["files", "store"],
+        ["network", "store"],
+        ["files", "network", "store"]
+      ]
+    },
+    "backend": {
+      "enum": ["native", "c"]
+    },
+    "output": {
+      "const": "program"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "object": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": ["bytes", "sha256"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["version", "kind", "ok", "mode", "permissions", "backend"],
+  "additionalProperties": false
+}

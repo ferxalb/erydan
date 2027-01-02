@@ -16,7 +16,7 @@ Erydan is moving into Erydan, one part after another, and C is what it moves awa
 | --- | --- |
 | the standard library, compiler/std | Erydan, over a few operations of EryIR that only the library can name |
 | tools of the repository, tooling/erydan | Erydan. The first is SHA-256, and a test compares it with the tools of others |
-| of the driver, SHA-256 (tooling/erydan/revision.ery), SHA-512 and BLAKE2b (digest64.ery, with sha512.ery and blake2b.ery), Ed25519 verification (ed25519_core.ery behind ed25519.ery, with sha512.ery), the archive of a library (archive.ery), the records of `inspect` (inspect.ery) and what a command line means (command.ery) | Erydan. The build makes verified machine code of them on x86_64 Linux and macOS, and C elsewhere ([ADR 031](adr/031-erydan-in-erydan.md)) |
+| of the driver, SHA-256 (tooling/erydan/revision.ery), SHA-512 and BLAKE2b (digest64.ery, with blake2b.ery), Ed25519 verification (ed25519_core.ery behind ed25519.ery), all sharing SHA-256 and SHA-512 from compiler/std/crypto.ery, the archive of a library (archive.ery), the records of `inspect` (inspect.ery) and what a command line means (command.ery) | Erydan. The build makes verified machine code of them on x86_64 Linux and macOS, and C elsewhere ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the compiler, every byte of a WebAssembly module and its check (tooling/erydan/wasm_*.ery) | Erydan, made in the same way. The tables it reads and its memory are C ([WebAssembly](internals/wasm.md)) |
 | of the native backend, the bytes of each x86-64 instruction (tooling/erydan/x64_form.ery) and the ELF64 object and static image writers (tooling/erydan/elf_object.ery, elf_image.ery), the Mach-O object writer (macho_object.ery), the multipliers that divide by a constant (multiplier.ery), the scan that gives registers to values (registers.ery) | Erydan in the driver (`ery_self`). `stage` links the C references (native/x64/form.c, native/elf.c, native/image.c, native/macho.c, native/reciprocal.c, native/scan.c) in `ery`, and a build has one of the two and never both ([ADR 031](adr/031-erydan-in-erydan.md)) |
 | of the build of Erydan itself, what has to run, in which order and why (tooling/erydan/plan.ery) | Erydan. The files, processes and publication of tooling/build are C ([ADR 035](adr/035-build-engine.md)) |
@@ -101,13 +101,13 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | frontend/owner.c, apart.c | moves, replacement and release, which slices of a call are separate |
 | ir/validate.c, rules.c | tables, order and limits, each instruction by itself |
 | ir/graph.c, arena.c, streams.c | imports and identities, where the tables live, which streams, arguments, files and sockets a program can reach |
-| driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, the archive of a library |
+| driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, store.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, its snapshot store, the archive of a library |
 | driver/develop.c, act.c, human.c | the commands for [projects](projects.md), building and running for both kinds of commands, errors for people |
 | driver/project.c, cache.c, start.c, format.c | the manifest and new projects, what a project is built to and what `clean` may remove, programs with a deadline, the comparison before a file is replaced |
 | driver/update.c, release.c, minisign.c, ed25519.c, digest64.c | the steps of `ery update`, the index of a release, the format of a signature, the call into Ed25519 verification in Erydan, the calls of SHA-512 and BLAKE2b in Erydan |
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |
 | ir/flow.c, separate.c | what depends on paths, what one call may reach twice |
-| interpreter/eval.c, owning.c, host.c, access.c, network.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock |
+| interpreter/eval.c, owning.c, host.c, access.c, network.c, store.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock, on the snapshot store |
 | backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c, macho_part.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
 | backend/native/parts.c | what values registers and slots are, and what each instruction reads, writes and copies |
 | backend/native/live.c, allocate.c | what needs a place and for how long, what it would like, the frame |
@@ -119,11 +119,12 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | backend/native/reciprocal.c, reciprocal_part.c | the multiplier that divides by a constant |
 | backend/native/x64/select.c, encode.c | scalar operations and control flow, and the bytes of all instructions |
 | backend/native/x64/call.c, storage.c | how functions begin, end and call, storage with structs and owners |
-| backend/native/x64/runtime.c, memory.c, host.c, access.c, network.c | the runtime of programs without and with buffers, the same with streams or as applications, and those with arguments, files or sockets |
+| backend/native/x64/runtime.c, memory.c, host.c, access.c, network.c, store.c, store_linux.c | the runtime of programs without and with buffers, the same with streams or as applications, and those with arguments, files, sockets or the snapshot store |
 | backend/native/x64/buffers.h | the routines for buffers, the one copy that memory.c and host.c have in them |
 | backend/native/x64/darwin.c, queue.c | what a runtime asks libSystem for instead of the kernel of Linux, and its wait with a kqueue |
 | backend/native/arm64/encode.c, bulk.c, export.c | the selected operations as instructions of ARM64, the operations on bytes, the entries of a library |
-| backend/native/arm64/runtime.c, kept.c, access.c, network.c | the runtime for macOS there: buffers and streams, mappings that are kept, arguments and files, sockets. host_source.c is their source in C, for the reader |
+| backend/native/arm64/runtime.c, kept.c, access.c, network.c, store.c | the runtime for macOS there: buffers and streams, mappings that are kept, arguments and files, sockets, the snapshot store. host_source.c is their source in C, for the reader |
+| backend/native/store_source.c | the source in C, for the reader, of arm64/store.c and x64/store_linux.c. No build compiles it |
 | backend/native/library.c, x64/library.c | what a library exports and its header, and the entries for C with their runtime |
 | backend/check/witness.c, decode.c, machine.c | blocks and edges, bytes to instructions, what each instruction does |
 | backend/check/meaning.c, storage.c | what each operation of EryIR means, for scalars and calls, and for storage, structs and owners |
@@ -139,7 +140,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | backend/check/runtimes.c, digest.c | the known runtimes of both systems and where the calls of a text may lead, SHA-256 |
 | backend/check/object.c, macho.c | the object and the linked file, of Linux and of macOS |
 | backend/wasm/lower.c, emit.c, check.c | EryIR as tables, the choice of functions and the joining of a module, what the check is given |
-| backend/c/emit.c, scalar.c, storage.c, runtime.c, access.c, network.c | types and control flow, arithmetic, storage and calls, the functions a program carries, those for arguments and files, those for sockets and the clock |
+| backend/c/emit.c, scalar.c, storage.c, runtime.c, access.c, network.c, store.c | types and control flow, arithmetic, storage and calls, the functions a program carries, those for arguments and files, those for sockets and the clock, those for the snapshot store |
 
 ### Dependencies
 

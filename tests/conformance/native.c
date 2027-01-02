@@ -488,7 +488,7 @@ static void covers(const char *source, uint64_t value) {
   static const Host streams = {NULL, no_read, no_write};
   static const Files files = {NULL, no_file, a_file};
   static const Argument word = {(const unsigned char *)"xy", 2};
-  const Grants grants = {&streams, &files, &word, 1, &net, NULL};
+  const Grants grants = {&streams, &files, &word, 1, &net, NULL, NULL};
   length = 0;
   say("%s", source);
   Program *p = build();

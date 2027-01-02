@@ -30,7 +30,8 @@ enum {
   FILES = 15,
   MODULE_COUNT = 17,
   MODULE = 18,
-  CELLS = MODULE + 2 * CLASSIC_MODULES
+  STORE = MODULE + 2 * CLASSIC_MODULES,
+  CELLS = STORE + 1
 };
 static void text_of(const unsigned char *text, const uint32_t *cell, char *out,
                     size_t room) {
@@ -91,6 +92,7 @@ bool open_project(Project *p, unsigned char **text, size_t *bytes, Error *e) {
   p->wasm = !strcmp(word, "wasm");
   p->net = cell[NETWORK] == 2;
   p->files = cell[FILES] == 2;
+  p->store = cell[STORE] == 2;
   p->nclassic = cell[MODULE_COUNT];
   for (unsigned k = 0; k < p->nclassic; k++)
     text_of(all, cell + MODULE + 2 * k, p->classic[k], sizeof p->classic[k]);
@@ -123,7 +125,7 @@ extern const unsigned char starter_cli_readme[], starter_cli_main[],
 enum { STARTER_FILES = 4 };
 struct Starter {
   const char *name, *about, *ignored;
-  bool wasm, net, files;
+  bool wasm, net, files, store;
   const unsigned char *readme;
   struct {
     const char *path;
@@ -147,10 +149,10 @@ static const Starter starters[] = {
               {"src/routes.ery", starter_web_module},
               {"tests/main_test.ery", starter_web_test}}},
     {.name = "api",
-     .about = "a JSON API that validates and keeps what it is sent",
-     .ignored = "/build/\n/note-*\n",
+     .about = "a JSON API that keeps, updates and deletes notes",
+     .ignored = "/build/\n",
      .net = true,
-     .files = true,
+     .store = true,
      .readme = starter_api_readme,
      .file = {{"src/main.ery", starter_api_main},
               {"src/notes.ery", starter_api_module},
@@ -222,9 +224,21 @@ static bool write_ignored(const char *lines) {
 }
 /* A program that was there gets the permissions too, so they are said. */
 static bool say_permissions(const Starter *s) {
-  if (s->net || s->files)
-    printf("ery.toml allows the program:%s%s%s\n", s->net ? " network" : "",
-           s->net && s->files ? "," : "", s->files ? " files" : "");
+  if (s->net || s->files || s->store) {
+    printf("ery.toml allows the program:");
+    bool any = false;
+    if (s->net) {
+      printf(" network");
+      any = true;
+    }
+    if (s->files) {
+      printf("%s files", any ? "," : "");
+      any = true;
+    }
+    if (s->store)
+      printf("%s store", any ? "," : "");
+    putchar('\n');
+  }
   return true;
 }
 bool write_project(const char *name, const Starter *s) {
@@ -242,6 +256,8 @@ bool write_project(const char *name, const Starter *s) {
                                   s->net ? "true\n" : "false\n",
                                   "files = ",
                                   s->files ? "true\n" : "false\n",
+                                  "store = ",
+                                  s->store ? "true\n" : "false\n",
                                   NULL};
   const char *const readme[] = {
       "# ",

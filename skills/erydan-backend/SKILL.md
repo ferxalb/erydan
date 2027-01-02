@@ -1,6 +1,6 @@
 ---
 name: erydan-backend
-description: Build HTTP and JSON backends in Erydan with `use web`, from a new project to routes, validation, file storage, tests and a native server binary. Use when asked for an API, a web server or a backend in Erydan.
+description: Build HTTP and JSON backends in Erydan with `use web`, from a new project to routes, validation, snapshot storage, tests and a native server binary. Use when asked for an API, a web server or a backend in Erydan.
 ---
 
 # Backends in Erydan
@@ -8,15 +8,17 @@ description: Build HTTP and JSON backends in Erydan with `use web`, from a new p
 ## Start from a project
 
 ```sh
-ery new shop --template api    # JSON API with validation and file storage
+ery new shop --template api    # JSON API with validation and a snapshot store
 ery new site --template web    # routes only
 cd shop
 ery test
-ery run                        # listens on 127.0.0.1:8080
+mkdir -m 700 ../shop-data       # outside the project
+ERYDAN_STORE_DIR="$PWD/../shop-data" ery run   # listens on 127.0.0.1:8080
 ```
 
 In the `api` project, `src/main.ery` has the routes, `src/notes.ery` the
-handlers and validation, `src/store.ery` the files. Rename them to the domain.
+handlers and validation, `src/store.ery` the snapshot store. Rename them to the
+domain.
 
 ## A server
 
@@ -81,11 +83,15 @@ end
 
 * Variables of `main` do not reach handlers. Each worker is a process of its
   own: nothing in memory is shared, and a restart loses it.
-* `fs` only reads files and creates new ones, in one directory. Records that are
-  made once can be stored. **There is no update, delete, database or durable
-  write.** Say so instead of imitating them.
-* A name made from request data must be checked first. Build it from a number
-  that you parsed, as `store.ery` does.
+* `std.store` keeps one bounded snapshot in `ERYDAN_STORE_DIR`, which all workers
+  share. `src/store.ery` has records with create, read, update and delete on it.
+  Keep its rules: an id is never given twice, a wrong revision is 409, and a
+  store that is busy after a few tries is 503. Never repeat an `UnknownCommit`.
+  Every commit writes the whole snapshot, so it suits few and small records.
+  **There is no database, query or transaction over more than one snapshot.**
+* `fs` only reads files and creates new ones, in one directory. It has no update
+  or delete. A name made from request data must be checked first. Build it from a
+  number that you parsed.
 
 ## Before others reach it
 

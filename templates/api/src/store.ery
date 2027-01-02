@@ -1,69 +1,391 @@
-# Notes are files of the working directory, named note-1, note-2 and so on. Each
-# is made once and never changed, so two workers cannot take one number.
-use fs
+# Notes live in one versioned snapshot under ERYDAN_STORE_DIR (ADR 038).
+# Writers compare-and-publish under a nonblocking lock and never retry
+# UnknownCommit, because the replacement may already have succeeded.
+#
+# A slot holds the revision, the size plus one or 0 for a removed note, the id
+# and the title. A removed note leaves its id and revision until the slot is used
+# again. The next id is one more than the highest in any slot. Only a higher id
+# ever takes the place of the highest, so no id is given twice.
+use std.store
 
-pub struct Count
-    ok: Bool
-    value: UInt
+const FORMAT = 0x00023150414e5345
+const SLOTS = 64
+const TITLE = 200
+const ROOM = 208
+const STRIDE = 224
+const HEADER = 32
+const TOTAL = 14368
+const MAX_RETRIES = 4
+const MAX_U64 = 18446744073709551615
+
+# Conflict is a revision that is not the one of the note, or a note that was
+# removed. Busy is a store that other writers kept from this one.
+pub enum Status
+    Ok
+    Missing
+    Conflict
+    Busy
+    Full
+    Invalid
+    Failed
+    UnknownCommit
+    Exhausted
 end
 
-pub struct Added
-    ok: Bool
+pub struct Result
+    status: Status
     id: UInt
+    revision: UInt
+    count: UInt
 end
 
-def path_of(id: UInt)
-    "note-{id}"
+struct Loaded
+    status: Status
+    generation: UInt
 end
 
-# What a look into note id says. Ok and Small mean that it is there and Missing
-# that it is not. Anything else says neither.
-def look(id: UInt)
-    none = own(Byte, 0)
-    fs.read_file(path_of(id), none).status
+def outcome(status: Status, id: UInt, revision: UInt, count: UInt) -> Result
+    Result(status: status, id: id, revision: revision, count: count)
 end
 
-# Numbers have no gaps, so about 2 * log2(n) looks find the last one.
-pub def count() -> Count
-    high = 1
-    status = look(high)
-    while status == fs.Status.Ok or status == fs.Status.Small
-        high = high * 2
-        status = look(high)
+def read_u64(bytes: Bytes, start: UInt) -> UInt
+    word = 0
+    i = 0
+    while i < 8
+        word = word | (UInt(bytes[start + i]) << (i * 8))
+        i = i + 1
     end
-    if status != fs.Status.Missing
-        return Count(ok: false, value: 0)
+    word
+end
+
+def write_u64(bytes: mut Bytes, start: UInt, value: UInt)
+    i = 0
+    while i < 8
+        bytes[start + i] = Byte((value >> (i * 8)) & 255)
+        i = i + 1
     end
-    low = high / 2
-    while low + 1 < high
-        middle = (low + high) / 2
-        status = look(middle)
-        if status == fs.Status.Missing
-            high = middle
-        else
-            if status != fs.Status.Ok and status != fs.Status.Small
-                return Count(ok: false, value: 0)
-            end
-            low = middle
+end
+
+def zero_range(bytes: mut Bytes, start: UInt, stop: UInt)
+    i = start
+    while i < stop
+        bytes[i] = 0
+        i = i + 1
+    end
+end
+
+def slot_offset(key: UInt) -> UInt
+    HEADER + key * STRIDE
+end
+
+# Whether the id of a slot is also in one before it.
+def repeated(buf: Bytes, key: UInt) -> Bool
+    id = read_u64(buf, slot_offset(key) + 16)
+    k = 0
+    while k < key
+        if read_u64(buf, slot_offset(k) + 16) == id
+            return true
+        end
+        k = k + 1
+    end
+    false
+end
+
+# A slot that was never used is all zeros. Every new note takes a generation, so
+# no id is above it.
+def valid_slot(buf: Bytes, key: UInt, generation: UInt) -> Bool
+    at = slot_offset(key)
+    revision = read_u64(buf, at)
+    size = read_u64(buf, at + 8)
+    id = read_u64(buf, at + 16)
+    if id == 0
+        if revision != 0 or size != 0
+            return false
+        end
+    else
+        if revision == 0 or size > TITLE + 1 or id > generation or repeated(buf, key)
+            return false
         end
     end
-    Count(ok: true, value: low)
+    tail = 0
+    if size > 0
+        tail = size - 1
+    end
+    i = at + 24 + tail
+    while i < at + STRIDE
+        if buf[i] != 0
+            return false
+        end
+        i = i + 1
+    end
+    true
 end
 
-pub def read(id: UInt, into: mut Bytes)
-    fs.read_file(path_of(id), into)
+def check_snapshot(buf: Bytes) -> Loaded
+    if read_u64(buf, 0) != FORMAT or read_u64(buf, 8) != SLOTS or read_u64(buf, 16) != ROOM
+        return Loaded(status: Status.Invalid, generation: 0)
+    end
+    generation = read_u64(buf, 24)
+    if generation == 0
+        return Loaded(status: Status.Invalid, generation: 0)
+    end
+    key = 0
+    while key < SLOTS
+        if not valid_slot(buf, key, generation)
+            return Loaded(status: Status.Invalid, generation: 0)
+        end
+        key = key + 1
+    end
+    Loaded(status: Status.Ok, generation: generation)
 end
 
-pub def add(title: Text) -> Added
-    found = count()
-    if not found.ok
-        return Added(ok: false, id: 0)
+def load(buf: mut Bytes) -> Loaded
+    got = store.read(buf)
+    if got.status == store.Status.Missing
+        return Loaded(status: Status.Missing, generation: 0)
     end
-    id = found.value + 1
-    made = fs.create_file(path_of(id), title)
-    while made.status == fs.Status.Exists
-        id = id + 1
-        made = fs.create_file(path_of(id), title)
+    if got.status == store.Status.Busy
+        return Loaded(status: Status.Busy, generation: 0)
     end
-    Added(ok: made.status == fs.Status.Ok, id: id)
+    if got.status == store.Status.Small or got.status == store.Status.Invalid
+        return Loaded(status: Status.Invalid, generation: 0)
+    end
+    if got.status != store.Status.Ok or got.count != TOTAL
+        return Loaded(status: Status.Failed, generation: 0)
+    end
+    check_snapshot(buf)
+end
+
+def write_slot(buf: mut Bytes, key: UInt, id: UInt, revision: UInt, title: Text)
+    at = slot_offset(key)
+    src = title.bytes()
+    write_u64(buf, at, revision)
+    write_u64(buf, at + 8, src.len + 1)
+    write_u64(buf, at + 16, id)
+    i = 0
+    while i < src.len
+        buf[at + 24 + i] = src[i]
+        i = i + 1
+    end
+    zero_range(buf, at + 24 + src.len, at + STRIDE)
+end
+
+def save(buf: mut Bytes, expected_gen: UInt) -> Status
+    write_u64(buf, 0, FORMAT)
+    write_u64(buf, 8, SLOTS)
+    write_u64(buf, 16, ROOM)
+    write_u64(buf, 24, expected_gen + 1)
+    res = store.commit(expected_gen, buf)
+    if res.status == store.Status.Ok
+        if res.count != TOTAL
+            return Status.Failed
+        end
+        return Status.Ok
+    end
+    # Another writer was faster or has the lock. Neither says anything of a note.
+    if res.status == store.Status.Busy or res.status == store.Status.Conflict
+        return Status.Busy
+    end
+    if res.status == store.Status.Invalid
+        return Status.Invalid
+    end
+    if res.status == store.Status.UnknownCommit
+        return Status.UnknownCommit
+    end
+    Status.Failed
+end
+
+# A slot without a live note, or SLOTS.
+def free_slot(buf: Bytes) -> UInt
+    key = 0
+    while key < SLOTS
+        if read_u64(buf, slot_offset(key) + 8) == 0
+            return key
+        end
+        key = key + 1
+    end
+    SLOTS
+end
+
+# The slot of a live note, or SLOTS.
+def find(buf: Bytes, id: UInt) -> UInt
+    key = 0
+    while key < SLOTS
+        at = slot_offset(key)
+        if read_u64(buf, at + 8) != 0 and read_u64(buf, at + 16) == id
+            return key
+        end
+        key = key + 1
+    end
+    SLOTS
+end
+
+# The highest id that was given, or 0.
+def newest(buf: Bytes) -> UInt
+    highest = 0
+    key = 0
+    while key < SLOTS
+        id = read_u64(buf, slot_offset(key) + 16)
+        if id > highest
+            highest = id
+        end
+        key = key + 1
+    end
+    highest
+end
+
+pub def count() -> Result
+    buf = own(Byte, TOTAL)
+    loaded = load(buf)
+    if loaded.status == Status.Missing
+        return outcome(Status.Ok, 0, 0, 0)
+    end
+    if loaded.status != Status.Ok
+        return outcome(loaded.status, 0, 0, 0)
+    end
+    live = 0
+    key = 0
+    while key < SLOTS
+        if read_u64(buf, slot_offset(key) + 8) != 0
+            live = live + 1
+        end
+        key = key + 1
+    end
+    outcome(Status.Ok, 0, loaded.generation, live)
+end
+
+pub def read(id: UInt, into: mut Bytes) -> Result
+    buf = own(Byte, TOTAL)
+    loaded = load(buf)
+    if loaded.status != Status.Ok
+        return outcome(loaded.status, id, 0, 0)
+    end
+    key = find(buf, id)
+    if key == SLOTS
+        return outcome(Status.Missing, id, 0, 0)
+    end
+    at = slot_offset(key)
+    revision = read_u64(buf, at)
+    n = read_u64(buf, at + 8) - 1
+    if n > into.len
+        return outcome(Status.Failed, id, revision, n)
+    end
+    i = 0
+    while i < n
+        into[i] = buf[at + 24 + i]
+        i = i + 1
+    end
+    outcome(Status.Ok, id, revision, n)
+end
+
+pub def add(title: Text) -> Result
+    if title.len > TITLE
+        return outcome(Status.Invalid, 0, 0, 0)
+    end
+    buf = own(Byte, TOTAL)
+    attempt = 0
+    while attempt < MAX_RETRIES
+        loaded = load(buf)
+        if loaded.status == Status.Missing
+            zero_range(buf, 0, TOTAL)
+        else
+            if loaded.status != Status.Ok
+                return outcome(loaded.status, 0, 0, 0)
+            end
+        end
+        if loaded.generation == MAX_U64
+            return outcome(Status.Exhausted, 0, 0, 0)
+        end
+        key = free_slot(buf)
+        if key == SLOTS
+            return outcome(Status.Full, 0, 0, 0)
+        end
+        id = newest(buf) + 1
+        write_slot(buf, key, id, 1, title)
+        saved = save(buf, loaded.generation)
+        if saved == Status.Ok
+            return outcome(Status.Ok, id, 1, title.len)
+        end
+        if saved != Status.Busy
+            return outcome(saved, 0, 0, 0)
+        end
+        attempt = attempt + 1
+    end
+    outcome(Status.Busy, 0, 0, 0)
+end
+
+pub def update(id: UInt, expected: UInt, title: Text) -> Result
+    if expected == 0 or title.len > TITLE
+        return outcome(Status.Invalid, id, 0, 0)
+    end
+    buf = own(Byte, TOTAL)
+    attempt = 0
+    while attempt < MAX_RETRIES
+        loaded = load(buf)
+        if loaded.status != Status.Ok
+            return outcome(loaded.status, id, 0, 0)
+        end
+        key = find(buf, id)
+        if key == SLOTS
+            if id != 0 and id <= newest(buf)
+                return outcome(Status.Conflict, id, 0, 0)
+            end
+            return outcome(Status.Missing, id, 0, 0)
+        end
+        revision = read_u64(buf, slot_offset(key))
+        if revision != expected
+            return outcome(Status.Conflict, id, revision, 0)
+        end
+        if revision == MAX_U64 or loaded.generation == MAX_U64
+            return outcome(Status.Exhausted, id, revision, 0)
+        end
+        write_slot(buf, key, id, revision + 1, title)
+        saved = save(buf, loaded.generation)
+        if saved == Status.Ok
+            return outcome(Status.Ok, id, revision + 1, title.len)
+        end
+        if saved != Status.Busy
+            return outcome(saved, id, 0, 0)
+        end
+        attempt = attempt + 1
+    end
+    outcome(Status.Busy, id, 0, 0)
+end
+
+pub def remove(id: UInt, expected: UInt) -> Result
+    if expected == 0
+        return outcome(Status.Invalid, id, 0, 0)
+    end
+    buf = own(Byte, TOTAL)
+    attempt = 0
+    while attempt < MAX_RETRIES
+        loaded = load(buf)
+        if loaded.status != Status.Ok
+            return outcome(loaded.status, id, 0, 0)
+        end
+        key = find(buf, id)
+        if key == SLOTS
+            return outcome(Status.Missing, id, 0, 0)
+        end
+        at = slot_offset(key)
+        revision = read_u64(buf, at)
+        if revision != expected
+            return outcome(Status.Conflict, id, revision, 0)
+        end
+        if revision == MAX_U64 or loaded.generation == MAX_U64
+            return outcome(Status.Exhausted, id, revision, 0)
+        end
+        write_u64(buf, at, revision + 1)
+        write_u64(buf, at + 8, 0)
+        zero_range(buf, at + 24, at + STRIDE)
+        saved = save(buf, loaded.generation)
+        if saved == Status.Ok
+            return outcome(Status.Ok, id, revision + 1, 0)
+        end
+        if saved != Status.Busy
+            return outcome(saved, id, 0, 0)
+        end
+        attempt = attempt + 1
+    end
+    outcome(Status.Busy, id, 0, 0)
 end

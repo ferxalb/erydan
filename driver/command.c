@@ -30,6 +30,7 @@ enum {
   ALONE,
   OBJECT,
   DYNAMIC,
+  STORE,
   ANSWERS
 };
 /* The target of the system that this driver was built for, whether there is a
@@ -67,6 +68,7 @@ bool read_command(int argc, char **argv, Request *r) {
     r->application = f[APPLICATION];
     r->files = f[FILES];
     r->net = f[NETWORK];
+    r->store = f[STORE];
     if (f[ARGUMENTS] && f[ARGUMENTS] <= (uint32_t)argc) {
       r->arguments = argv + f[ARGUMENTS];
       r->count = argc - (int)f[ARGUMENTS];
@@ -85,6 +87,7 @@ bool read_command(int argc, char **argv, Request *r) {
   b->mode = f[APPLICATION] ? MODE_APPLICATION : MODE_RESULT;
   b->files = f[FILES];
   b->net = f[NETWORK];
+  b->store = f[STORE];
   b->record = f[RECORD];
   b->alone = f[ALONE];
   b->object = f[OBJECT];

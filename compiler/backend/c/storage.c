@@ -276,6 +276,10 @@ bool memory(const Unit *u, const Inst *i, unsigned j) {
   case CREATE_FILE:
     access_operation(u, i, j);
     return true;
+  case STORE_READ:
+  case STORE_COMMIT:
+    store_operation(u, i, j);
+    return true;
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:

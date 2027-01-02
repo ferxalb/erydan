@@ -23,6 +23,13 @@ bool uses_netx(const Program *program) {
       return true;
   return false;
 }
+bool uses_store(const Program *program) {
+  const IR *p = &program->ir;
+  for (unsigned j = 0; j < p->count; j++)
+    if (is_store(p->ins[j].op))
+      return true;
+  return false;
+}
 /* The first and last operation of each effect. */
 static const unsigned char range[][2] = {
     [EFFECT_ARGUMENTS] = {ARG_COUNT, ARG_GET},
@@ -30,7 +37,9 @@ static const unsigned char range[][2] = {
     [EFFECT_CREATE_FILE] = {CREATE_FILE, CREATE_FILE},
     [EFFECT_CLOCK] = {CLOCK, CLOCK},
     [EFFECT_LISTEN] = {NET_LISTEN, NET_LISTEN},
-    [EFFECT_CONNECT] = {NET_CONNECT, NET_CONNECT}};
+    [EFFECT_CONNECT] = {NET_CONNECT, NET_CONNECT},
+    [EFFECT_STORE_READ] = {STORE_READ, STORE_READ},
+    [EFFECT_STORE_COMMIT] = {STORE_COMMIT, STORE_COMMIT}};
 bool uses_effect(const Program *program, Effect effect) {
   const IR *p = &program->ir;
   for (unsigned j = 0; j < p->count; j++) {

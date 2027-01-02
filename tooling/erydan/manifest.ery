@@ -123,6 +123,7 @@ fn permission(source: u8[], key: u8[], at: u64, to: mut u32[]) {
     let mut field = 0
     if text::equals(key, b"network") { field = 14 }
     if text::equals(key, b"files") { field = 15 }
+    if text::equals(key, b"store") { field = 50 }
     let end = name_end(source, at)
     if field == 0 || to[field] != 0 { return wrong(to, at, end) }
     if text::equals(source[at..end], b"true") { to[field] = 2 }

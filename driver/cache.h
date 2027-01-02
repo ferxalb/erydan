@@ -10,7 +10,7 @@ typedef enum { PROFILE_DEBUG, PROFILE_RELEASE } Profile;
 typedef struct {
   Backend backend; /* explicit selection, or BACKEND_AUTO */
   Profile profile; /* optimization profile, independent of backend */
-  bool files, net; /* what the program may use */
+  bool files, net, store; /* what the program may use */
   unsigned test;   /* of the entry, or 0 */
 } Plan;
 typedef struct {

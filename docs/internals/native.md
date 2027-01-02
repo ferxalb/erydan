@@ -13,7 +13,7 @@ erydan build FILE --native (--library | --object) --out OUT --header HEADER [--j
 
 ## Coverage
 
-The native backend accepts the following EryIR 14 operations on the types allowed by validation. See [targets](targets.md#native-backend) for platform restrictions.
+The native backend accepts the following EryIR 15 operations on the types allowed by validation. See [targets](targets.md#native-backend) for platform restrictions.
 
 | Group | Operations |
 | --- | --- |
@@ -26,6 +26,7 @@ The native backend accepts the following EryIR 14 operations on the types allowe
 | arguments, files | ARG_COUNT, ARG_GET, READ_FILE, CREATE_FILE |
 | sockets, clock | CLOCK, NET_LISTEN, NET_CONNECT, NET_WAIT, NET_READABLE, NET_WRITABLE, NET_ACCEPT, NET_RECEIVE, NET_SEND, NET_CLOSE |
 | scalable networking and TLS ([on Linux](#stdnetx-on-linux) without TLS and names) | NETX_BIND, NETX_CONNECT, NETX_ACCEPT, NETX_RECV, NETX_SEND, NETX_WAIT, NETX_CTL, NETX_TLS_CONFIG, NETX_RESOLVE |
+| snapshot store (not in a library: `E504`) | STORE_READ, STORE_COMMIT |
 | bulk bytes | PUT_BYTES, FIND_BYTE, COUNT_BYTE, EQUAL_BYTES, PREFIX_BYTES, COUNT_WORDS, FIND_PAIR |
 
 Terminators are JUMP, BRANCH and RETURN. Types are all integer widths, `bool`, enums, structs, owning structs, views, loans, region buffers, owned buffers and fixed arrays, as parameters and results wherever EryIR allows them, in one module or across modules, and in instances of generic functions.
@@ -46,7 +47,7 @@ The list in native/profile.c is written out. An operation or type that a later E
 | loops | native/turn.c, native/x64/steady.c, lasting.c, wide.c | blocks and selected code | the condition of a loop at its end, constants and elements of a loop kept in registers, bytes sixteen at a time |
 | encoding | native/x64/encode.c, native/arm64/encode.c | machine instructions | bytes, and links for calls |
 | witness | check/witness.c, machine.c, meaning.c, storage.c, lifetime.c, memory.c, together.c, facts.c, lasting.c, parts.c, term.c, reciprocal.c, bulk.c, wide.c, decode.c, for ARM64 machine_arm64.c and decode_arm64.c | bytes, EryIR and a claim | accepted or E505 |
-| runtime | native/x64/runtime.c, memory.c, host.c, access.c, network.c | | the entry, the trap routine, for programs that allocate the buffers, for those with streams the transfers, and for others arguments, files and sockets |
+| runtime | native/x64/runtime.c, memory.c, host.c, access.c, network.c, store.c, store_linux.c | | the entry, the trap routine, for programs that allocate the buffers, for those with streams the transfers, and for others arguments, files, sockets and the snapshot store |
 | library | native/library.c, native/x64/library.c, check/library.c | a program without operations on the host | what it exports, the header, the entries for C and their runtime, and the check of these |
 | object | native/elf.c (`ery`), native/elf_part.c + elf_object.ery (`ery_self`) | text and links | an ELF64 relocatable file |
 | object check | check/object.c, digest.c | the file and what the witness saw | accepted or E505 |
@@ -115,6 +116,8 @@ A program carries one of eight runtimes, each the same bytes in every program bu
 | routines | as version 5 and those for sockets and the clock | as 7 and read file, create file |
 
 Version 9 is that of a [library](#libraries).
+
+Versions 5 to 8 also exist with the [snapshot store](../language/files.md#snapshot-store) behind them, 1,625 bytes longer. One more call before `main` opens the directory that `ERYDAN_STORE_DIR` names and keeps its descriptor in the word at 36 of the state, which nothing else uses. The two routines ask the kernel for `openat`, `fstat`, `read`, `write`, `close`, `flock`, `fsync`, `unlinkat` and `renameat`. Their source for the reader is native/store_source.c, in C, which no build compiles, and the same source is that of the store on ARM64. The suite `store` follows both against a directory in memory in which every call fails in turn.
 
 A program without allocations does no work for memory: no state, no mapping and no reserved register. Fixed arrays need no runtime. Versions 5 to 8 always have the state, as `r15` leads to the arguments through it.
 
@@ -399,6 +402,7 @@ A program for `x86_64-macos` has the functions of the one for Linux, byte for by
 | sockets or the clock | 4,612 | as arguments, and `clock_gettime`, `socket`, `fcntl`, `kqueue`, `accept`, `setsockopt`, `bind`, `listen`, `getsockname`, `connect`, `getsockopt`, `poll`, `kevent`, `close` |
 | both | 5,115 | all of these |
 | a library | 1,308 | `mmap`, `munmap`, `__error` |
+| the snapshot store, with arguments, files, sockets, both | 3,945, 4,397, 6,626, 7,078 | as without it, and `openat`, `fstat`, `close`, `fcntl`, `flock`, `fsync`, `unlinkat`, `renameat` |
 
 #### Mappings that are kept
 
@@ -420,11 +424,11 @@ The object is written by `tooling/erydan/macho_object.ery` in the driver and by 
 
 ### macOS on ARM64
 
-`aarch64-macos` takes every program that `x86_64-macos` does: arguments, files, sockets, the clock, `std::netx` and libraries for C included. `--no-linker` is E503. The record is [version 9](../../schemas/build.v9.json), or [version 12](../../schemas/build.v12.json) for a library and a program with files or sockets.
+`aarch64-macos` takes every program that `x86_64-macos` does: arguments, files, sockets, the clock, the snapshot store, `std::netx` and libraries for C included. `--no-linker` is E503. The record is [version 9](../../schemas/build.v9.json), or [version 12](../../schemas/build.v12.json) for a library and a program with files or sockets.
 
 Everything up to the selection is that of x86-64. native/arm64/encode.c turns each selected operation into one or a few instructions, with `x16` and `x17` for what one of them needs in between. `x18` is the system's and is never touched, `x29` and `x30` are kept as Darwin asks, and `sp` is a multiple of 16. A result of a function is in `x8`. Pages are 16 KiB, and a frame is still taken in steps of 4 KiB.
 
-native/arm64/runtime.c, kept.c, access.c and network.c are a runtime of its own that calls libSystem by the convention of the system: the stack at a multiple of 16, arguments behind the named ones of `fcntl` and `open` on the stack, `x18` untouched. The state is in `x24`, which C keeps. Its sources are C for the reader in host_source.c, which no build compiles. The witness knows it by digests and reads functions with a decoder and an account of the processor of its own, which gives terms to the same rules for EryIR. In the executable it also requires the three instructions of each jump to the system and a signature, which the linker makes and the kernel checks. The witness does not read the signature.
+native/arm64/runtime.c, kept.c, access.c, network.c and store.c are a runtime of its own that calls libSystem by the convention of the system: the stack at a multiple of 16, arguments behind the named ones of `fcntl` and `open` on the stack, `x18` untouched. The state is in `x24`, which C keeps. Its sources are C for the reader in host_source.c and, for the store, native/store_source.c, which no build compiles. The witness knows it by digests and reads functions with a decoder and an account of the processor of its own, which gives terms to the same rules for EryIR. In the executable it also requires the three instructions of each jump to the system and a signature, which the linker makes and the kernel checks. The witness does not read the signature.
 
 | Program | Runtime, bytes |
 | --- | --- |
@@ -434,6 +438,7 @@ native/arm64/runtime.c, kept.c, access.c and network.c are a runtime of its own 
 | files | 3,000 |
 | sockets or the clock | 5,560 |
 | both | 6,560 |
+| the snapshot store, with arguments, files, sockets, both | 4,056, 5,056, 7,616, 8,616 |
 
 **`std::netx`** is nine calls into `libery_netx.a` by the convention of Darwin, whose result is in `x0`. The generator moves it to `x8`. The driver links the archive that stands beside it, and the witness follows each `bl` and each jump of three instructions as for the system.
 

@@ -104,13 +104,16 @@ bool x64_runtime(Code *c, Needs needs, System system, uint32_t main_id,
       : needs.memory ? &x64_memory_runtime
                      : &plain_runtime;
   Runtime64 composed;
-  unsigned char bytes[ACCESS_RUNTIME];
-  if (needs.arguments || needs.files || needs.network) {
+  unsigned char bytes[STORE_RUNTIME];
+  if (needs.store) {
+    x64_store_runtime(needs.files, needs.network, system, &composed, bytes);
+    r = &composed;
+  } else if (needs.arguments || needs.files || needs.network) {
     x64_access_runtime(needs.files, needs.network, &composed, bytes);
     r = &composed;
   }
   *entry = c->size;
-  if (system == OS_MACOS && !x64_darwin_entry(c, needs.network))
+  if (system == OS_MACOS && !x64_darwin_entry(c, needs.network, needs.store))
     return false;
   if (!code_reserve(c, r->size, 1))
     return false;

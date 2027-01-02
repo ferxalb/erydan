@@ -2,7 +2,6 @@
 use web
 use std.encoding
 use store
-use fs
 use text
 
 const LONGEST = 200
@@ -10,6 +9,12 @@ const LONGEST = 200
 struct New
     ok: Bool
     title: Text
+end
+
+struct Edit
+    ok: Bool
+    title: Text
+    revision: UInt
 end
 
 # A title is one line of 1 to LONGEST bytes.
@@ -25,16 +30,38 @@ pub def acceptable(title: Text) -> Bool
     true
 end
 
+def fail_store(status: store.Status)
+    if status == store.Status.Busy
+        return web.error(503, "the store is busy")
+    end
+    if status == store.Status.Conflict
+        return web.error(409, "the note was changed")
+    end
+    if status == store.Status.Full
+        return web.error(507, "the store is full")
+    end
+    if status == store.Status.Exhausted
+        return web.error(507, "the revision limit was reached")
+    end
+    if status == store.Status.Invalid
+        return web.error(500, "the store is damaged")
+    end
+    if status == store.Status.UnknownCommit
+        return web.error(500, "the commit outcome is unknown")
+    end
+    web.error(500, "the note was not kept")
+end
+
 pub def health(req: web.Request)
     web.json(status: "ok")
 end
 
 pub def index(req: web.Request)
     found = store.count()
-    if not found.ok
-        return web.error(500, "the notes cannot be counted")
+    if found.status != store.Status.Ok
+        return fail_store(found.status)
     end
-    web.json(count: found.value)
+    web.json(count: found.count)
 end
 
 pub def show(req: web.Request)
@@ -44,16 +71,16 @@ pub def show(req: web.Request)
     end
     title = own(Byte, LONGEST)
     got = store.read(id.value, title)
-    if got.status == fs.Status.Missing
+    if got.status == store.Status.Missing
         return web.error(404, "no such note")
     end
-    if got.status != fs.Status.Ok
-        return web.error(500, "the note cannot be read")
+    if got.status != store.Status.Ok
+        return fail_store(got.status)
     end
     if not encoding.is_utf8(title[..got.count])
         return web.error(500, "the note is damaged")
     end
-    web.json(id: id.value, title: Text(title[..got.count]))
+    web.json(id: id.value, revision: got.revision, title: Text(title[..got.count]))
 end
 
 pub def create(req: web.Request)
@@ -62,8 +89,46 @@ pub def create(req: web.Request)
         return web.error(422, "title is one line of 1 to 200 bytes")
     end
     added = store.add(new.title)
-    if not added.ok
-        return web.error(500, "the note was not kept")
+    if added.status != store.Status.Ok
+        return fail_store(added.status)
     end
-    web.json(201, id: added.id, title: new.title)
+    web.json(201, id: added.id, revision: added.revision, title: new.title)
+end
+
+pub def update(req: web.Request)
+    id = text.parse_u64(req.param("id"))
+    if id.status != text.Status.Ok or id.value == 0
+        return web.error(404, "no such note")
+    end
+    edit = req.json(Edit)
+    if not edit.ok or edit.revision == 0 or not acceptable(edit.title)
+        return web.error(422, "title is one line of 1 to 200 bytes and revision is positive")
+    end
+    saved = store.update(id.value, edit.revision, edit.title)
+    if saved.status == store.Status.Missing
+        return web.error(404, "no such note")
+    end
+    if saved.status != store.Status.Ok
+        return fail_store(saved.status)
+    end
+    web.json(id: id.value, revision: saved.revision, title: edit.title)
+end
+
+pub def remove(req: web.Request)
+    id = text.parse_u64(req.param("id"))
+    if id.status != text.Status.Ok or id.value == 0
+        return web.error(404, "no such note")
+    end
+    rev = text.parse_u64(req.query("revision"))
+    if rev.status != text.Status.Ok or rev.value == 0
+        return web.error(422, "revision query parameter must be positive")
+    end
+    gone = store.remove(id.value, rev.value)
+    if gone.status == store.Status.Missing
+        return web.error(404, "no such note")
+    end
+    if gone.status != store.Status.Ok
+        return fail_store(gone.status)
+    end
+    web.json(id: id.value, revision: gone.revision, deleted: true)
 end

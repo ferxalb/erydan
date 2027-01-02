@@ -91,7 +91,9 @@ Encoding and decoding functions return `encoding::Result { count, status }` with
 | Function | Standard |
 | --- | --- |
 | `sha256`, `sha256_new` / `sha256_update` / `sha256_final` | FIPS 180-4 SHA-256 (32-byte digest) |
+| `sha256_state_init`, `sha256_state_k`, `sha256_state_blocks`, `sha256_state_finish`, `sha256_hex` | stack-only SHA-256 state primitives (`len(data) % 64 == 0`, `len(tail) >= 64`, `len(out) >= 32` or `>= 64` for hex) |
 | `sha512` | FIPS 180-4 SHA-512 (64-byte digest) |
+| `sha512_state_init`, `sha512_state_blocks`, `sha512_state_finish` | stack-only SHA-512 state primitives (`len(data) % 128 == 0`, `len(tail) < 128`, `len(out) >= 64`) |
 | `hmac_sha256`, `hmac_sha512` | RFC 2104 / RFC 4231 keyed MAC |
 | `hkdf_sha256_extract`, `hkdf_sha256_expand` | RFC 5869 key derivation (up to `255 * 32` bytes) |
 | `pbkdf2_hmac_sha256` | RFC 2898 / RFC 6070 password derivation (`iterations >= 1`, `len(dk_out) >= 1`) |

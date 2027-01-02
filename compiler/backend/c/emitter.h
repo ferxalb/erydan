@@ -85,10 +85,13 @@ void bulk_read_helpers(FILE *, unsigned wanted);
 void streams(FILE *, bool reads, bool writes);
 /* access.c */
 typedef struct {
-  bool arguments, reads, creates;
+  bool arguments, reads, creates, store_read, store_commit;
 } Reach;
 void access_functions(FILE *, Reach);
 void access_operation(const Unit *, const Inst *, unsigned j);
+/* store.c */
+void store_functions(FILE *, Reach);
+void store_operation(const Unit *, const Inst *, unsigned j);
 /* network.c */
 void socket_places(FILE *);
 void network_functions(const Unit *);

@@ -155,24 +155,84 @@ static const Known known_runtime[] = {
 /* What the operations of a program reach. A runtime that has more would make
    the object say more than the program does. */
 static bool permitted(const IR *p, const Known *runtime) {
-  bool arguments = false, files = false, network = false;
+  bool arguments = false, files = false, network = false, store = false;
   for (unsigned j = 0; p && j < p->count; j++) {
-    arguments |= is_access(p->ins[j].op) || is_net(p->ins[j].op);
+    arguments |= is_access(p->ins[j].op) || is_net(p->ins[j].op) ||
+                 is_store(p->ins[j].op);
     network |= is_net(p->ins[j].op);
     files |= p->ins[j].op == READ_FILE || p->ins[j].op == CREATE_FILE;
+    store |= is_store(p->ins[j].op);
   }
   return !runtime->routine[ROUTINE_COUNT] == !arguments &&
          !runtime->routine[ROUTINE_READ_FILE] == !files &&
-         !runtime->routine[ROUTINE_LISTEN] == !network;
+         !runtime->routine[ROUTINE_LISTEN] == !network &&
+         !runtime->routine[ROUTINE_STORE_READ] == !store;
 }
-static const Known *recognized(const Text *t) {
+/* One of the above with std::store behind it (ADR 038), and its digest. */
+typedef struct {
+  unsigned char like; /* its place in the table without */
+  uint32_t digest[8];
+} Stored;
+/* For Linux. The call of what opens the directory is before all but the entry,
+   and its routines are at the end. */
+enum {
+  LINUX_STORE = 0x654,
+  LINUX_STORE_CALL = 5,
+  LINUX_STORE_READ = 0xad,
+  LINUX_STORE_COMMIT = 0x254
+};
+static const Stored known_store_linux[] = {
+    {6,
+     {0x850e7f29, 0x0459080d, 0x6afed920, 0x144e75e1, 0x427bdc5f, 0xa367127c,
+      0x004ac446, 0x56536fd3}},
+    {7,
+     {0x6f467905, 0x281d8dc1, 0xcb49cea6, 0x98cd2e8b, 0x23403a1f, 0xce112cc2,
+      0xe5a8723e, 0x6c90edd2}},
+    {8,
+     {0xb53d0029, 0x574c40d1, 0x40b0fb1c, 0xc1b48d81, 0x0f981750, 0xc7638306,
+      0x1b57a4e1, 0xd2b2e0ca}},
+    {9,
+     {0x11211b0d, 0x00f81a95, 0x3a1fd4dc, 0x353c89a9, 0x50a1db8c, 0xa58d0e29,
+      0xbd59bad0, 0x3fb3bdff}},
+    {10,
+     {0xa5ff2327, 0x0c5c2ae5, 0x116f0763, 0xb40203f1, 0xe7982d37, 0x356c1448,
+      0x7aefffe3, 0x2e6edfe0}},
+    {11,
+     {0x5807501c, 0x16d92296, 0xf116f1b1, 0x8f78cbef, 0x0e0e81f3, 0x6229e62b,
+      0x8c4b9d1d, 0x44664087}},
+    {12,
+     {0x2864630b, 0x9851a3cb, 0xa8a279f5, 0x8296d0d5, 0x489f99ff, 0xd01f1122,
+      0x2fa2abe0, 0x8cefce2c}},
+    {13,
+     {0x9dbcf3b7, 0x7b64db5e, 0x1a12faca, 0xf0278cf6, 0xf4ed59a8, 0xd641e1f5,
+      0xb98474b0, 0xd8032f78}},
+};
+static bool recognized(const Text *t, Known *found) {
+  const uint32_t size = t->size - t->entry;
   uint32_t is[8];
-  digest(t->text + t->entry, t->size - t->entry, is);
+  digest(t->text + t->entry, size, is);
   for (unsigned k = 0; k < sizeof known_runtime / sizeof *known_runtime; k++)
-    if (t->size - t->entry == known_runtime[k].size &&
-        !memcmp(is, known_runtime[k].digest, sizeof is))
-      return &known_runtime[k];
-  return NULL;
+    if (size == known_runtime[k].size &&
+        !memcmp(is, known_runtime[k].digest, sizeof is)) {
+      *found = known_runtime[k];
+      return true;
+    }
+  for (unsigned k = 0; k < sizeof known_store_linux / sizeof *known_store_linux;
+       k++) {
+    const Known *base = &known_runtime[known_store_linux[k].like];
+    const uint32_t store_at = base->size + LINUX_STORE_CALL;
+    if (size != store_at + LINUX_STORE ||
+        memcmp(is, known_store_linux[k].digest, sizeof is))
+      continue;
+    *found = *base;
+    found->main += LINUX_STORE_CALL;
+    for (unsigned j = 0; j < ROUTINES; j++)
+      found->routine[j] += found->routine[j] ? LINUX_STORE_CALL : 0;
+    found->routine[ROUTINE_STORE_READ] = store_at + LINUX_STORE_READ;
+    found->routine[ROUTINE_STORE_COMMIT] = store_at + LINUX_STORE_COMMIT;
+    return true;
+  }
+  return false;
 }
 /* The same runtimes for macOS: the bytes that enter the kernel are calls of
    adapters behind them, and one that starts a process has 2 more bytes at its
@@ -183,9 +243,14 @@ static const Known *recognized(const Text *t) {
 enum {
   SHIFTED = 2,
   WITH_QUEUE = 9,
+  WITH_STORE = 5,
+  WITH_QUEUE_STORE = 12,
+  STORE_INIT_CALL = 5,
+  STORE_READ_OFF = 0x116,
+  STORE_COMMIT_OFF = 0x27e,
   CALL_BYTES = 5,
-  CALLS = 64,
-  LONGEST = 8192
+  CALLS = 96,
+  LONGEST = 10240
 };
 static const struct {
   unsigned char like; /* its place in the table above */
@@ -250,6 +315,44 @@ static const struct {
                      1308,
                      {0xeac5ce62, 0x1bc87b0a, 0xecee8846, 0x260cd65f,
                       0x24b358a6, 0x8761709b, 0x959bc078, 0xd5f7c2ad}}};
+/* macOS x86_64 store publication runtimes (ADR 038), layered over
+   known_runtime[6..13] with STORE_INIT_CALL and x64_darwin_entry store slots. */
+static const struct {
+  unsigned char like;
+  uint32_t size, digest[8];
+} known_store_darwin[] = {
+    {6,
+     3945,
+     {0x1e9fa464, 0x23e6815a, 0x1c6acc2f, 0x28f50b35, 0xb54582c8, 0x38206e3a,
+      0x906590a0, 0x2a60e3d4}},
+    {7,
+     3945,
+     {0xfd5265a4, 0xec199088, 0xcf7089ac, 0x893b04a5, 0xd2f831d9, 0xc5f84e66,
+      0x6989a85d, 0x5362dce7}},
+    {10,
+     6626,
+     {0x3eaeadc4, 0xb6a55a00, 0xf1b7ac27, 0xf4d2fa87, 0x902d0dcf, 0x96aa3b1b,
+      0xc9a14218, 0xdc34f99a}},
+    {11,
+     6626,
+     {0x17692b1a, 0x89cc851e, 0xf5cb54f0, 0xe50f96eb, 0xa45c0ca6, 0x05bea283,
+      0x6c44f952, 0x20a8546e}},
+    {8,
+     4397,
+     {0x83bf147d, 0x375e5d2c, 0x1570748b, 0xaabbcfa9, 0x62b32548, 0x3526cc6d,
+      0x33688f39, 0xc6dcd906}},
+    {9,
+     4397,
+     {0x6baf995d, 0xe3d37e5c, 0x7567afb2, 0x433c20f6, 0xc4e3bd5e, 0xc8ab4a74,
+      0xa5e34650, 0xb1cb3212}},
+    {12,
+     7078,
+     {0xf8cd6564, 0xf54082ed, 0x205aec7f, 0x641d2218, 0x2bf9497e, 0xe085689f,
+      0x42eda1c8, 0xdb72f86d}},
+    {13,
+     7078,
+     {0x9f261aab, 0xe4e5d3b9, 0x17d5ab4e, 0xbe8866b9, 0xaa6e7745, 0x83bfcbde,
+      0x06d9c5ee, 0x2319b420}}};
 /* The digest of a runtime for macOS, with its calls of the system. */
 static bool with_calls(const Text *t, uint32_t is[8]) {
   unsigned char all[LONGEST + CALLS * CALL_BYTES];
@@ -391,6 +494,38 @@ static const Known known_arm64[] = {
      {ARM64_MEMORY(0), [ROUTINE_DROP] = 0x370, [ROUTINE_RETURN] = 4},
      {0xa4e1e124, 0x6f672a2c, 0x8eae9006, 0xf24a6777, 0x9ea21156, 0xb8a8745f,
       0x67d8afd7, 0xdecf20ee}}};
+/* The store is behind all else, and nothing before it moves. */
+enum {
+  ARM64_STORE = 0x808,
+  ARM64_STORE_READ = 0x134,
+  ARM64_STORE_COMMIT = 0x330
+};
+static const Stored known_store_arm64[] = {
+    {6,
+     {0xc0d6cc9a, 0xcbd2f2db, 0xae479395, 0x546b62ad, 0x2075826e, 0x06ae8e8f,
+      0x78d949f8, 0xa0fbefe6}},
+    {7,
+     {0xbd760354, 0xa6c3c589, 0xd71bde25, 0x21b15c51, 0x305bdd61, 0x37786904,
+      0x7bf7f2be, 0x1bed622f}},
+    {8,
+     {0x884ccf2f, 0xc7c658fb, 0x236ca417, 0x27353b1f, 0x3d362e8c, 0x81d9e269,
+      0xec4ea3c5, 0xe6009b89}},
+    {9,
+     {0xe22b1e0c, 0xf81cdb6c, 0x587ebbbc, 0xf36e8d73, 0x091bf0ee, 0xca91e4ce,
+      0x4aa0be3e, 0xa7135161}},
+    {10,
+     {0x44c8eb37, 0xada4a7aa, 0x477f33b3, 0x8b375ceb, 0xede854a5, 0x1ccc2702,
+      0x1f819ef4, 0xdae74495}},
+    {11,
+     {0xd9f3fbae, 0x6b6efa0f, 0x3da6cf2d, 0xf31ccb88, 0xb64556fd, 0x985d0c63,
+      0xe734a0e4, 0x95eedbd3}},
+    {12,
+     {0xa4f03247, 0xe7191f1f, 0xacc80c4e, 0x0670ae7d, 0x4c3bad9a, 0x678c4ea5,
+      0xa5920e99, 0x360798d8}},
+    {13,
+     {0x4c1f272f, 0x44d889e4, 0x05d6c05c, 0xbbe66e54, 0xc918f21a, 0x73583f80,
+      0xd58bdcf4, 0x1aaeda79}},
+};
 #undef ARM64_MEMORY
 #undef ARM64_STREAMS
 #undef ARM64_ARGUMENTS
@@ -406,6 +541,17 @@ static bool recognized_arm64(const Text *t, Known *found) {
       *found = known_arm64[k];
       return true;
     }
+  for (unsigned k = 0; k < sizeof known_store_arm64 / sizeof *known_store_arm64;
+       k++) {
+    const Known *base = &known_arm64[known_store_arm64[k].like];
+    if (t->size - t->entry != base->size + ARM64_STORE ||
+        memcmp(is, known_store_arm64[k].digest, sizeof is))
+      continue;
+    *found = *base;
+    found->routine[ROUTINE_STORE_READ] = base->size + ARM64_STORE_READ;
+    found->routine[ROUTINE_STORE_COMMIT] = base->size + ARM64_STORE_COMMIT;
+    return true;
+  }
   return false;
 }
 static bool recognized_darwin(const Text *t, Known *found) {
@@ -424,6 +570,23 @@ static bool recognized_darwin(const Text *t, Known *found) {
       found->main += shift;
       for (unsigned j = 0; j < ROUTINES; j++)
         found->routine[j] += found->routine[j] ? shift : 0;
+      return true;
+    }
+  for (unsigned k = 0;
+       k < sizeof known_store_darwin / sizeof *known_store_darwin; k++)
+    if (size == known_store_darwin[k].size &&
+        !memcmp(is, known_store_darwin[k].digest, sizeof is)) {
+      const Known *base = &known_runtime[known_store_darwin[k].like];
+      *found = *base;
+      const uint32_t entry_shift =
+          base->routine[ROUTINE_LISTEN] ? WITH_QUEUE_STORE : WITH_STORE;
+      const uint32_t shift = entry_shift + STORE_INIT_CALL;
+      found->main += shift;
+      for (unsigned j = 0; j < ROUTINES; j++)
+        found->routine[j] += found->routine[j] ? shift : 0;
+      const uint32_t store_at = entry_shift + base->size + STORE_INIT_CALL;
+      found->routine[ROUTINE_STORE_READ] = store_at + STORE_READ_OFF;
+      found->routine[ROUTINE_STORE_COMMIT] = store_at + STORE_COMMIT_OFF;
       return true;
     }
   return false;
@@ -449,13 +612,13 @@ bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
   }
   Known here;
   const Known *runtime = &here;
-  if (t->system == OS_LINUX && !arm64)
-    runtime = recognized(t);
-  else if (t->system != OS_MACOS ||
-           !(arm64 ? recognized_arm64 : recognized_darwin)(t, &here))
+  if (t->system == OS_LINUX ? arm64 || !recognized(t, &here)
+                            : t->system != OS_MACOS ||
+                                  !(arm64 ? recognized_arm64
+                                          : recognized_darwin)(t, &here))
     return false;
   /* One that ends the process in the other way is not what was asked for. */
-  if (!runtime || runtime->mode != t->mode ||
+  if (runtime->mode != t->mode ||
       !runtime->routine[ROUTINE_RETURN] == library || !permitted(t->p, runtime))
     return false;
   /* The runtime calls main and nothing else of the program, and that of a

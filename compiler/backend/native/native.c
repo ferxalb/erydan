@@ -306,6 +306,11 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   if (!in_profile(program, with_netx, e) ||
       (target->system == OS_LINUX && !root && !without_names(program, e)))
     return false;
+  if (root && uses_store(program)) {
+    *e = (Error){504, {0, 0}, "store operations are outside this native target",
+                 0};
+    return false;
+  }
   Exports x = {.root = root};
   if (root) {
     uint32_t cap = p->nf ? p->nf : 1;
@@ -357,7 +362,8 @@ static bool emit(const Program *program, const Target *target, Mode mode,
                             .arguments = uses_effect(program, EFFECT_ARGUMENTS),
                             .files = uses_effect(program, EFFECT_READ_FILE) ||
                                      uses_effect(program, EFFECT_CREATE_FILE),
-                            .network = legacy_net},
+                            .network = legacy_net,
+                            .store = uses_store(program)},
                     target, &x, out, image, o, e);
   begin(o, STAGES);
   if (!ok) {

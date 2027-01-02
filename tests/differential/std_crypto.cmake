@@ -106,6 +106,83 @@ fn test_pbkdf2() -> u64 {
     0
 }
 
+fn test_state_api() -> u64 {
+    let mut s = array(u32, 8)
+    let mut k = array(u32, 64)
+    let mut tail = array(u8, 64)
+    let mut d32 = own(u8, 32)
+    let mut hex64 = own(u8, 64)
+    let mut s64 = array(u64, 8)
+    let mut d64 = own(u8, 64)
+    let mut bad63 = own(u8, 63)
+    let mut bad127 = own(u8, 127)
+    let mut bad128 = own(u8, 128)
+    let msg = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+    let mut long256 = own(u8, 67)
+    let mut i = 0
+    while i < 67 {
+        long256[i] = 97u8
+        i = i + 1
+    }
+    if crypto::sha256_state_init(s[..7]) != crypto::Status::Small { return 36 }
+    if crypto::sha256_state_k(k[..63]) != crypto::Status::Small { return 37 }
+    if crypto::sha256_state_init(s) != crypto::Status::Ok { return 38 }
+    if crypto::sha256_state_k(k) != crypto::Status::Ok { return 39 }
+    if crypto::sha256_state_blocks(s[..7], b"", k) != crypto::Status::Small { return 40 }
+    if crypto::sha256_state_blocks(s, b"", k[..63]) != crypto::Status::Small { return 41 }
+    if crypto::sha256_state_blocks(s, bad63, k) != crypto::Status::Invalid { return 42 }
+    if crypto::sha256_state_blocks(s, long256[..65], k) != crypto::Status::Invalid { return 43 }
+    if crypto::sha256_state_blocks(s, b"", k) != crypto::Status::Ok { return 44 }
+    if crypto::sha256_state_finish(s[..7], tail, 0, k, d32) != crypto::Status::Small { return 45 }
+    if crypto::sha256_state_finish(s, tail[..63], 0, k, d32) != crypto::Status::Small { return 46 }
+    if crypto::sha256_state_finish(s, tail, 0, k[..63], d32) != crypto::Status::Small { return 47 }
+    if crypto::sha256_state_finish(s, tail, 0, k, d32[..31]) != crypto::Status::Small { return 48 }
+    if crypto::sha256_state_finish(s, tail, 0, k, d32) != crypto::Status::Ok { return 49 }
+    if !eq_hex(d32, b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 50 }
+    if crypto::sha256_hex(s[..7], hex64) != crypto::Status::Small { return 51 }
+    if crypto::sha256_hex(s, hex64[..63]) != crypto::Status::Small { return 52 }
+    if crypto::sha256_hex(s, hex64) != crypto::Status::Ok { return 53 }
+    if !text::equals(hex64, b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 54 }
+    if crypto::sha256_state_init(s) != crypto::Status::Ok { return 55 }
+    if crypto::sha256_state_blocks(s, long256[..64], k) != crypto::Status::Ok { return 56 }
+    i = 0
+    while i < 3 {
+        tail[i] = long256[64 + i]
+        i = i + 1
+    }
+    if crypto::sha256_state_finish(s, tail, 67, k, d32) != crypto::Status::Ok { return 57 }
+    if crypto::sha256(long256, hex64[..32]) != crypto::Status::Ok { return 58 }
+    if !encoding::ct_equal(d32, hex64[..32]) { return 59 }
+    if crypto::sha512_state_init(s64[..7]) != crypto::Status::Small { return 60 }
+    if crypto::sha512_state_init(s64) != crypto::Status::Ok { return 61 }
+    if crypto::sha512_state_blocks(s64[..7], b"") != crypto::Status::Small { return 62 }
+    if crypto::sha512_state_blocks(s64, bad127) != crypto::Status::Invalid { return 63 }
+    let mut bad129 = own(u8, 129)
+    if crypto::sha512_state_blocks(s64, bad129) != crypto::Status::Invalid { return 64 }
+    if crypto::sha512_state_blocks(s64, b"") != crypto::Status::Ok { return 65 }
+    if crypto::sha512_state_finish(s64[..7], b"", 0, d64) != crypto::Status::Small { return 66 }
+    if crypto::sha512_state_finish(s64, b"", 0, d64[..63]) != crypto::Status::Small { return 67 }
+    if crypto::sha512_state_finish(s64, bad128, 0, d64) != crypto::Status::Invalid { return 68 }
+    if crypto::sha512_state_finish(s64, b"", 0, d64) != crypto::Status::Ok { return 69 }
+    if !eq_hex(d64, b"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 70 }
+    if crypto::sha512_state_init(s64) != crypto::Status::Ok { return 71 }
+    let mut blk = own(u8, 131)
+    fill_bytes(blk, 97u8)
+    if crypto::sha512_state_blocks(s64, blk[..128]) != crypto::Status::Ok { return 72 }
+    if crypto::sha512_state_finish(s64, blk[128..], 131, d64) != crypto::Status::Ok { return 73 }
+    let mut want64 = own(u8, 64)
+    if crypto::sha512(blk, want64) != crypto::Status::Ok { return 74 }
+    if !encoding::ct_equal(d64, want64) { return 75 }
+    if crypto::sha512_state_init(s64) != crypto::Status::Ok { return 76 }
+    if crypto::sha512_state_finish(s64, msg, len(msg), d64) != crypto::Status::Ok { return 77 }
+    if !eq_hex(d64, b"204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 78 }
+    let msg112 = b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
+    if crypto::sha512_state_init(s64) != crypto::Status::Ok { return 79 }
+    if crypto::sha512_state_finish(s64, msg112, len(msg112), d64) != crypto::Status::Ok { return 80 }
+    if !eq_hex(d64, b"8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 81 }
+    0
+}
+
 fn main() -> u64 {
     let r1 = test_sha256()
     if r1 != 0 { return r1 }
@@ -117,7 +194,9 @@ fn main() -> u64 {
     if r4 != 0 { return r4 }
     let r5 = test_pbkdf2()
     if r5 != 0 { return r5 }
-    if io::write_all(b"OK\n").status != io::Status::Ok { return 36 }
+    let r6 = test_state_api()
+    if r6 != 0 { return r6 }
+    if io::write_all(b"OK\n").status != io::Status::Ok { return 82 }
     0
 }
 ]=])

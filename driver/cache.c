@@ -200,6 +200,10 @@ bool make_program(const Program *p, const Plan *plan, const Source *sources,
     *e = (Error){17, {0, 0}, "program needs permission for the network", 0};
     return false;
   }
+  if (actual != BACKEND_WASM && !plan->store && uses_store(p)) {
+    *e = (Error){29, {0, 0}, "program needs permission for the store", 0};
+    return false;
+  }
   if (fallback)
     fprintf(stderr,
             "note: auto backend selected c (%s) because native does not "
@@ -234,6 +238,10 @@ bool make_program(const Program *p, const Plan *plan, const Source *sources,
   } else {
     char *lvl = (char *)(plan->profile == PROFILE_RELEASE ? "-O2" : "-O0");
     ok = native(p, MODE_APPLICATION, out, lvl);
+    if (!ok && !host_cc_available()) {
+      *e = (Error){502, {0, 0}, "no C compiler on this host", 0};
+      return false;
+    }
   }
   if (!ok) {
     *e = (Error){501, {0, 0}, "native build failed or destination exists", 0};

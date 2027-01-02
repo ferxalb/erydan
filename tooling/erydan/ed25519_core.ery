@@ -1,4 +1,4 @@
-import sha512
+import std::crypto
 
 fn clear_words(out: mut u32[]) {
     let mut i = 0
@@ -393,9 +393,9 @@ pub fn verify(signature: u8[], key: u8[], message: u8[]) -> u32 {
     let full = total / 128 * 128
     let mut state = array(u64, 8)
     let mut digest = array(u8, 64)
-    sha512::start(state)
-    if full > 0 { sha512::blocks(state, encoded[0..full]) }
-    sha512::finish(state, encoded[full..total], total, digest)
+    let ig_s = crypto::sha512_state_init(state)
+    if full > 0 { let ig_b = crypto::sha512_state_blocks(state, encoded[0..full]) }
+    let ig_f = crypto::sha512_state_finish(state, encoded[full..total], total, digest)
 
     let mut h = array(u32, 8)
     remainder(h, digest)

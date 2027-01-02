@@ -9,7 +9,7 @@ erydan --version
 erydan check FILE --json
 erydan inspect FILE --json [--schema 2..8]
 erydan run FILE --json
-erydan run FILE --app [--allow-files] [--allow-net] [-- ARGUMENTS]
+erydan run FILE --app [--allow-files] [--allow-net] [--allow-store] [-- ARGUMENTS]
 erydan build FILE BACKEND [--app] --out PROGRAM [OPTIONS]
 erydan build FILE BACKEND (--library | --object | --dynamic) --out OUT --header HEADER [--json]
 erydan build FILE --backend wasm --target wasm32-core --out OUT [--json]
@@ -42,7 +42,7 @@ The native backend uses no C compiler or assembler. It refuses what it does not 
 | --- | --- |
 | `--out PATH` | where the result goes. An existing file is never replaced (E501) |
 | `--app` | the program is an [application](language/streams.md#applications): the streams are its own and its result is the exit status |
-| `--allow-files`, `--allow-net` | permission for [files](language/files.md#permission) and the [network](language/network.md#permission). Only with `--app` |
+| `--allow-files`, `--allow-net`, `--allow-store` | permission for [files](language/files.md#permission), the [network](language/network.md#permission) and [snapshot store publication](language/files.md#snapshot-store). Only with `--app` (or on `ery` project commands, where `ery.toml` can also set them under `[permissions]`) |
 | `--opt 0`, `--opt 2` | the level for the C compiler, 2 unless stated. Only for `--backend c` |
 | `--no-linker` | writes the executable for Linux [without a linker](internals/native.md#without-a-linker). Only for the native backend |
 | `--json` | prints the [build record](#json) |
@@ -64,7 +64,7 @@ Permissions limit what a program may ask for. They are [no sandbox](security-mod
 | --- | --- |
 | 0 | success |
 | 1 | the program was rejected, a tool failed, or `run --json` ended in a trap |
-| 2 | the command line is wrong (E012), a file cannot be read (E010), the inspection version cannot state the program (E013), or a permission is missing (E015, E016, E017) |
+| 2 | the command line is wrong (E012), a file cannot be read (E010), the inspection version cannot state the program (E013), or a permission is missing (E015, E016, E017, E029) |
 
 `run FILE --app` ends with the status of the application instead, once it has started.
 
@@ -90,6 +90,7 @@ The version of a build record follows from what was built. The first row that fi
 | Build | Schema |
 | --- | --- |
 | `--backend wasm` | [build.v11](../schemas/build.v11.json) |
+| with `--allow-store` | [build.v14](../schemas/build.v14.json) |
 | `--dynamic`, on macOS x86_64 | [build.v10](../schemas/build.v10.json) |
 | native, for macOS on arm64, a library or with `--allow-files` or `--allow-net` | [build.v12](../schemas/build.v12.json) |
 | any other native build for macOS on arm64 | [build.v9](../schemas/build.v9.json) |

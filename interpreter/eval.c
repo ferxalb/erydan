@@ -475,6 +475,9 @@ static OUTLINE bool rare(Machine *m, const Inst *i, unsigned j) {
   case NETX_TLS_CONFIG:
   case NETX_RESOLVE:
     return host_netx(m, i, j);
+  case STORE_READ:
+  case STORE_COMMIT:
+    return host_store(m, i, j);
   default:
     return storage(m, i, j);
   }
@@ -701,6 +704,12 @@ bool evaluate_run(const Program *program, Run *run, uint64_t *result,
   }
   if (!(grants && grants->netx) && uses_netx(program)) {
     *e = (Error){17, {0, 0}, "program needs permission for the network", 0};
+    return false;
+  }
+  if (!(grants && grants->store && grants->store->read &&
+        grants->store->commit) &&
+      uses_store(program)) {
+    *e = (Error){29, {0, 0}, "program needs permission for the store", 0};
     return false;
   }
   Layout layout;

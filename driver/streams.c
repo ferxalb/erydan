@@ -30,8 +30,8 @@ static uint64_t write_stream(void *context, Stream stream,
                                        : HOST_FAILED;
 }
 int run_application(const Program *p, const Files *files, const Net *net,
-                    const Netx *netx, char **arguments, unsigned count,
-                    const Source *sources) {
+                    const Netx *netx, const Store *store, char **arguments,
+                    unsigned count, const Source *sources) {
   static const Host host = {.read = read_stream, .write = write_stream};
   Argument *given = calloc(count ? count : 1, sizeof *given);
   if (!given)
@@ -44,14 +44,14 @@ int run_application(const Program *p, const Files *files, const Net *net,
      is stopped there instead, as it always was. */
   if (least_version(p, sources) >= 7)
     signal(SIGXFSZ, SIG_IGN);
-  const Grants grants = {&host, files, given, count, net, netx};
+  const Grants grants = {&host, files, given, count, net, netx, store};
   uint64_t value;
   Error e;
   bool ended = evaluate_granted(p, &grants, &value, &e);
   free(given);
   if (ended)
     return value > STATUS_LAST ? STATUS_RANGE : (int)value;
-  if (e.code == 16 || e.code == 17)
+  if (e.code == 16 || e.code == 17 || e.code == 29)
     return report(e, sources);
   /* As a built program says it: with the module's number unless it is the root.
    */

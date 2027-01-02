@@ -76,7 +76,7 @@ compile "$work/library.c"
 "$work/stage" --native "$target" "$work/plan_part.o" "$work/plan_part.h" \
   tooling/erydan/plan.ery
 "$work/stage" --native "$target" "$work/revision_part.o" "$work/revision_part.h" \
-  tooling/erydan/revision.ery tooling/erydan/sha256.ery
+  tooling/erydan/revision.ery
 
 objects=
 for source in $(sources builder) driver/sha256.c; do

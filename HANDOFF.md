@@ -13,8 +13,8 @@ installing them with the `skills` command has not been tried against the
 published repository.
 
 The templates are data in the C driver. No host work was moved to C for them,
-but the driver that writes them is still C. A template for update and delete
-waits for the storage operations of ADR 038.
+but the driver that writes them is still C. `templates/api` now uses
+`std::store` (ADR 038) for create, read, update and delete with revisions.
 
 A review found, and `project` now covers: a note cut inside a character ended a
 worker of `api` with E407, a lookup that always failed ended it with E401, and
@@ -22,11 +22,12 @@ worker of `api` with E407, a lookup that always failed ended it with E401, and
 `templates/api/src/notes.ery` now uses `encoding.is_utf8()` from the new
 `std::encoding` module instead of probing via `web.request(...).is_text()`.
 
-Three pure-Erydan modules were added to the standard library (`STANDARD_MODULES`
-is now 17, keeping existing module order and adding `encoding`, `crypto`, and
-`client` at the end). The 2026 edition reaches them as `use std.encoding` and so
-on. They are not among the bare names of `compiler/frontend/head.c`, which would
-take the files of those names away from existing projects:
+Three pure-Erydan modules were added first (`encoding`, `crypto`, `client`), and
+`store` (`compiler/std/store.ery`) brings `STANDARD_MODULES` to 18. The 2026
+edition reaches them as `use std.encoding`, `use std.crypto`, `use std.client`
+and `use std.store`. They are not among the bare names of
+`compiler/frontend/head.c`, which would take the files of those names away from
+existing projects:
 
 - `compiler/std/encoding.ery` (`is_utf8`, `ct_equal`, strict RFC 4648 hex,
   base64 and base64url, RFC 3986 percent coding, HTML escaping);
@@ -49,16 +50,61 @@ results. Differential suites `std_encoding`, `std_crypto` and `std_client` live
 under `tests/backend_std.cmake` and `tests/profiles.cmake` (keeping
 `CMakeLists.txt` at 990 lines).
 
-Still left for backend completeness and reduced C dependence: unifying
-`tooling/erydan/sha256.ery` and `sha512.ery` with `compiler/std/crypto.ery`,
-implementing ADR 038 (`rt_store`), environment variables, wall clock, CSPRNG,
-byte-based `HEAP_BYTES` beyond 1 MiB, shared handler context, non-blocking
-streaming, IPv6/peer IP/`AF_UNIX`/UDP in `std::netx`, pure-Erydan DNS/TLS and
+`tooling/erydan/sha256.ery` and `tooling/erydan/sha512.ery` are removed.
+`compiler/std/crypto.ery` now holds the single implementation of SHA-256 and
+SHA-512, adding stack-only `sha256_state_init`, `sha256_state_k`,
+`sha256_state_blocks`, `sha256_state_finish`, `sha256_hex`, `sha512_state_init`,
+`sha512_state_blocks` and `sha512_state_finish` (all returning `Status`, zero
+`own()`). `revision.ery`, `digest.ery`, `digest64.ery`, `blake2b.ery` and
+`ed25519_core.ery` import `std::crypto`. `compiler/std/crypto.ery` is 915 lines
+and keeps one responsibility (FIPS 180-4, RFC 2104, RFC 5869 and RFC 6070
+primitives). To stay within `ARRAY_CELLS` when all 17 standard modules are
+imported together, `sha256_k` and `sha512_k` assign entries directly,
+`sha256_state_blocks` and `sha512_block` use 16-word `w` rings (keeping the
+8-round unrolled SHA-256 loop and its 64-word `t`), `sha256_hex` computes hex
+digits arithmetically, and `sha512_state_finish` calls `sha512_state_blocks`.
+`tests/differential/std_crypto.cmake` covers the new state primitives, including
+`Small`/`Invalid` boundaries and the 112-byte two-block FIPS 180-4 SHA-512
+vector.
+
+- `std::store` (ADR 038, EryIR 15): `STORE_READ` and `STORE_COMMIT` behind
+  `--app --allow-store` (`E029`), `ERYDAN_STORE_DIR` opened once with
+  `O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`, fixed names `snapshot.ery`,
+  `snapshot.lock` and `snapshot.tmp`, nonblocking `flock`, header subset check,
+  stale `snapshot.tmp` removal, exclusive write + sync + `renameat` +
+  directory sync, each `F_FULLFSYNC` on macOS (`UnknownCommit` on any failure after `renameat`). Includes
+  [inspect.v9.json](schemas/inspect.v9.json),
+  [build.v14.json](schemas/build.v14.json), deterministic interpreter host model
+  (`interpreter/store.c`), C backend parity (`compiler/backend/c/store.c`), and
+  digest-verified native runtimes for `x86_64-macos`, `x86_64-linux` and
+  `aarch64-macos` (`compiler/backend/native/x64/store.c`, `store_linux.c`,
+  `compiler/backend/native/arm64/store.c`, `compiler/backend/check/runtimes.c`).
+  WebAssembly, libraries and C parts refuse store operations (`E504` / `E507`).
+  Connected to
+  projects via `tooling/erydan/manifest.ery` (`store = true` at cell 50),
+  `driver/project.{h,c}`, `driver/develop.c` (forwarding `store` and treating
+  `E029` as unplaced), `driver/start.{h,c}` (forwarding only
+  `ERYDAN_STORE_DIR`, bounded to 4,095 bytes before `fork()`, when granted and
+  used), and `templates/api/` (pure-Erydan
+  64-slot × 200-byte snapshot CRUD with `PUT`/`DELETE`, monotonic revisions,
+  no ID recycling, immediate `UnknownCommit` error, `503` on nonblocking lock
+  contention without spinning). Covered by `store`, `store_darwin`, `std_store`
+  (`tests/conformance/store_race.c`), `project`, and eight planted defects in
+  `tests/defects_store.cmake`.
+
+Still left for backend completeness and reduced C dependence: qualifying store
+durability per host and filesystem, environment variables, wall clock, CSPRNG, byte-based
+`HEAP_BYTES` beyond 1 MiB, shared handler context, non-blocking streaming,
+IPv6/peer IP/`AF_UNIX`/UDP in `std::netx`, pure-Erydan DNS/TLS and
 `aarch64-linux` native code.
 
 CHANGELOG.md says `Unreleased`. Rename the heading to `## v0.0.2` before the
 release, which tooling/release_notes.cmake requires.
 
+`compiler/backend/native/x64/darwin.c` is 870 lines (single responsibility:
+Darwin libSystem stubs and entry), `tests/conformance/darwin.c` is 976 lines,
+`compiler/std/crypto.ery` is 915 lines, and `tests/defects.cmake` is 1,000 lines
+(ADR 038 defects live in `tests/defects_store.cmake`).
 driver/develop.c is over 700 lines and keeps one responsibility, the commands
 for people. The files of templates are embedded by cmake/starters.cmake, which
 keeps CMakeLists.txt under 1,000 lines.
@@ -74,10 +120,67 @@ defects of `serve.ery` and `client.ery` was noticed there by `serve_watch` or
 `std_client`. Not run since: `bootstrap`, sanitizers, Linux, arm64, and the
 defects, mutation and `sanitizers-macos` that tooling/affected.cmake names.
 
+With the hash unification above, the 106 suites of the `local` profile and
+`bootstrap` (86.03 s) passed on `macOS 26 x86_64`, Release, along with
+`public.cmake`. Not run: `sanitizers-macos` (named by `tooling/affected.cmake`
+for `tooling/bootstrap.sh`), Linux, arm64, sanitizers, `-DERYDAN_C_PARTS=ON`,
+and re-benchmarking `digest` throughput after the unification.
+
+With ADR 038 (`std::store`, EryIR 15) above, the 109 suites of the `local`
+profile (`764 s`, including `public.cmake`, `store`, `store_darwin`, and
+`std_store`) and `bootstrap` (`88.39 s`) passed on `macOS 26 x86_64`, Release.
+`tests/conformance/store.c` also covers forged witness checks (`VIEW` on
+`STORE_READ`, `ROUTINE_STORE_COMMIT` link on `STORE_READ`). Not run: Linux,
+arm64, sanitizers, `-DERYDAN_C_PARTS=ON`, executing `tests/defects.cmake`
+(including the five new defects in `tests/defects_store.cmake`), durability
+across power loss, and the 10 `exhaustive.yml` jobs named by
+`tooling/affected.cmake` (`defects` for `compiler/ir/flow.c`, `defects-macos`
+for `compiler/ir/rules.c`, `campaigns` for `compiler/backend/c/emit.c`,
+`sanitizers-macos` for `compiler/backend/check/macho.c`, `mutation` for
+`compiler/frontend/expr.c`).
+
+With `std::store` connected to `ery.toml` and `templates/api`, the four focused
+suites `project` (`31.14 s`), `std_store` (`3.84 s`), `self_made` (`7.58 s`)
+and `built_parts` (`3.52 s`) passed on `macOS 26 x86_64`, Release (incremental
+`erydan` build, `--parallel 2`, `-j1`). Not re-run after this change: the full
+109-suite `local` profile, `bootstrap`, Linux, `arm64`, sanitizers,
+`tests/defects.cmake`, and the `exhaustive.yml` jobs named by
+`tooling/affected.cmake`.
+
+A review of the store then found, and the suites named now cover:
+
+- `templates/api` took a slot for each note for good, so the 65th creation was
+  507 even when every note had been deleted. A slot now holds the id beside the
+  title and is used again. The next id is one more than the highest in any slot,
+  deleted ones included, so none is given twice. The snapshot has 14,368 bytes,
+  and one of the earlier layout is refused as damaged, with 500 (`project`).
+- A writer that lost to others four times got 409. It gets 503, and 409 is only
+  for a note that was deleted or has another revision (`project`, with a store
+  that always loses).
+- On macOS a commit used `fsync`, which leaves the bytes in the cache of the
+  drive. The interpreter, generated C and native code use `F_FULLFSYNC`, and
+  `fsync` only on `ENOTSUP`, `ENOTTY` or `EINVAL` (`store_darwin`, and
+  `std_store` with `tests/conformance/store_sync.c` between each program and the
+  system). The eight digests of the store runtimes changed with the adapter.
+- A project that has to go through C on a host without a C compiler ended with
+  E501 as if the compiler had failed. It is E502 (`std_store`, with a driver
+  that finds no compiler).
+- The `api` template needed that compiler on every target but `x86_64-macos`, as
+  only that one had a native store runtime. `x86_64-linux` and `aarch64-macos`
+  have one now, both made with Clang from native/store_source.c, which no build
+  compiles, as the rest of the ARM64 runtime is from host_source.c. `store`
+  follows both on every host against a directory in memory
+  (tests/conformance/store_disk.c, store_followed.c): each call of the system
+  fails in turn, and order, status, count and the files left are compared. 25
+  changes to that source, each put in by hand, were all noticed. **Neither has
+  run on its own system yet**: `std_store` and `project` do that in CI.
+- Four planted defects had a text that was gone or there twice, and
+  tests/defects.cmake did not copy `templates`, which the configure step reads.
+  The texts of all 920 are in their files exactly once.
+
 The [web guide](docs/language/web.md#crud-and-storage) describes the gap between CRUD
-routes and the storage API. Persistent update and deletion still need a
-storage contract covering concurrent writers and interrupted writes. The
-shortener distinguishes a missing link from a failed or oversized file read.
+routes and the storage API. The shortener distinguishes a missing link from a
+failed or oversized file read.
 
 The [record store example](examples/store/crud.ery) exercises a bounded,
 versioned CRUD core in Erydan, with no host operations. The direct suite
@@ -85,17 +188,15 @@ compares its interpreter and machine-code results against zero. The examples
 now include a versioned snapshot codec with validation before
 restore and preserved deletion revisions. The format is described in the
 [web guide](docs/language/web.md#record-snapshots).
-The remaining storage work is explicit file authority and a bounded,
-crash-tested publication protocol. Specify the writer lock and the distinction
-between publication and durable confirmation before adding host operations to
-the validator, native runtime and witness. Keep the record logic in Erydan.
-A handler context can then pass that authority explicitly to a route.
+The remaining storage work is qualifying durability per host and filesystem. Keep the record logic in Erydan.
 
 The maintainer authorized replacing the live snapshot inside a dedicated
-store when necessary. [ADR 038](docs/adr/038-store-publication.md) specifies
-the proposed native read and commit boundary. The snapshot codec carries
-the generation needed for compare-and-publish. Store grants, EryIR host
-operations and native routines remain unimplemented.
+store when necessary. [ADR 038](docs/adr/038-store-publication.md) is now
+implemented through EryIR 15 (`std::store`), `E029`, `inspect.v9`, `build.v14`,
+the interpreter host model, C backend parity, the verified native runtimes,
+`ery.toml` (`[permissions] store = true`), selective
+`ERYDAN_STORE_DIR` forwarding and `templates/api`. Durability qualification per
+host/filesystem remains open.
 
 The snapshot module now checks a proposal's header and successor generation
 against the generation supplied by the caller. The restoration example

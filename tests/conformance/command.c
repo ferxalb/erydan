@@ -22,11 +22,12 @@
 #else
 #define HOST_NAME "other-" HOST_SYSTEM
 #endif
-/* --allow-files or --allow-net, each at most once. */
-static bool permission(const char *word, bool *files, bool *net) {
-  bool *which = !strcmp(word, "--allow-files") ? files
-                : !strcmp(word, "--allow-net") ? net
-                                               : NULL;
+/* --allow-files, --allow-net or --allow-store, each at most once. */
+static bool permission(const char *word, bool *files, bool *net, bool *store) {
+  bool *which = !strcmp(word, "--allow-files")   ? files
+                : !strcmp(word, "--allow-net")   ? net
+                : !strcmp(word, "--allow-store") ? store
+                                                 : NULL;
   if (!which || *which)
     return false;
   return *which = true;
@@ -42,7 +43,7 @@ static bool options(int argc, char **argv, int k, Build *b) {
       b->alone = true;
     else if (!strcmp(argv[k], "--app") && b->mode == MODE_RESULT)
       b->mode = MODE_APPLICATION;
-    else if (permission(argv[k], &b->files, &b->net))
+    else if (permission(argv[k], &b->files, &b->net, &b->store))
       continue;
     else if (!strcmp(argv[k], "--opt") && !b->direct && !chosen &&
              k + 1 < argc) {
@@ -55,7 +56,7 @@ static bool options(int argc, char **argv, int k, Build *b) {
     } else
       return false;
   }
-  return (!b->files && !b->net) || b->mode == MODE_APPLICATION;
+  return (!b->files && !b->net && !b->store) || b->mode == MODE_APPLICATION;
 }
 /* --library, --object or --dynamic, --out and a path, --header and a path, and
    maybe --json. */
@@ -106,7 +107,7 @@ static bool build(int argc, char **argv, Build *b) {
   if (argc > k && !strcmp(argv[k], "--app")) {
     b->mode = MODE_APPLICATION;
     k++;
-    while (argc > k && permission(argv[k], &b->files, &b->net))
+    while (argc > k && permission(argv[k], &b->files, &b->net, &b->store))
       k++;
   }
   if (argc < k + 2 || strcmp(argv[k], "--out"))
@@ -119,7 +120,7 @@ static bool build(int argc, char **argv, Build *b) {
 static bool application_run(int argc, char **argv, Request *r) {
   int k = 4;
   r->application = true;
-  while (k < argc && permission(argv[k], &r->files, &r->net))
+  while (k < argc && permission(argv[k], &r->files, &r->net, &r->store))
     k++;
   if (k == argc)
     return true;
@@ -142,7 +143,7 @@ static bool expected(int argc, char **argv, Request *r) {
     return inspects || runs || !strcmp(argv[1], "check");
   /* Inspection stays at version 1 unless a caller asks for a later one. */
   if (argc != 6 || !inspects || strcmp(argv[4], "--schema") ||
-      strlen(argv[5]) != 1 || !strchr("2345678", argv[5][0]))
+      strlen(argv[5]) != 1 || !strchr("23456789", argv[5][0]))
     return false;
   r->version = (unsigned)(argv[5][0] - '0');
   return true;
@@ -159,13 +160,13 @@ static void compare(int argc, char **argv) {
   if (same && want) {
     const Build *x = &a.build, *y = &b.build;
     same = a.version == b.version && a.application == b.application &&
-           a.files == b.files && a.net == b.net &&
+           a.files == b.files && a.net == b.net && a.store == b.store &&
            a.arguments == b.arguments && a.count == b.count &&
            same_text(x->out, y->out) && same_text(x->level, y->level) &&
            same_text(x->target, y->target) && same_text(x->header, y->header) &&
            x->record == y->record && x->direct == y->direct &&
            x->alone == y->alone && x->mode == y->mode && x->files == y->files &&
-           x->net == y->net && x->object == y->object &&
+           x->net == y->net && x->store == y->store && x->object == y->object &&
            x->dynamic == y->dynamic && x->wasm == y->wasm;
   }
   tried++;
@@ -179,13 +180,14 @@ static void compare(int argc, char **argv) {
   exit(1);
 }
 static char *vocabulary[] = {
-    "--json", "--app", "--allow-files", "--allow-net", "--out", "--opt",
-    "--no-linker", "--library", "--object", "--dynamic", "--header", "--target",
-    "--schema", "--", "wasm", "0", "2", "8", "9", "", "--jso", "--json ",
+    "--json", "--app", "--allow-files", "--allow-net", "--allow-store", "--out",
+    "--opt", "--no-linker", "--library", "--object", "--dynamic", "--header",
+    "--target", "--schema", "--", "wasm", "0", "2", "8", "9", "10", "", "--jso",
+    "--json ",
     /* 31, 32 and 33 bytes, of which the last begins like an option */
     "abcdefghijklmnopqrstuvwxyz01234", "abcdefghijklmnopqrstuvwxyz012345",
     "--out-abcdefghijklmnopqrstuvwxyz0"};
-enum { SHORT = 14, ALL = sizeof vocabulary / sizeof *vocabulary, MOST = 40 };
+enum { SHORT = 15, ALL = sizeof vocabulary / sizeof *vocabulary, MOST = 40 };
 static char *line[MOST + 1] = {"erydan"};
 static void behind(int at, int more) {
   compare(at, line);

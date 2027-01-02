@@ -68,6 +68,8 @@ static bool operation(const Inst *i, bool with_netx) {
   case ARG_GET:
   case READ_FILE:
   case CREATE_FILE:
+  case STORE_READ:
+  case STORE_COMMIT:
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:
@@ -156,6 +158,8 @@ bool allocates(const IR *p) {
     case ARG_GET:
     case READ_FILE:
     case CREATE_FILE:
+    case STORE_READ:
+    case STORE_COMMIT:
     case CLOCK:
     case NET_LISTEN:
     case NET_CONNECT:

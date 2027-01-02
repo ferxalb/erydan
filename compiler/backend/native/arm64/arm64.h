@@ -41,5 +41,6 @@ typedef struct {
 } ArmPart;
 extern const ArmPart arm64_kept, arm64_kept_library, /* kept.c */
     arm64_arguments, arm64_files,                    /* access.c */
-    arm64_sockets;                                   /* network.c */
+    arm64_sockets,                                   /* network.c */
+    arm64_store;                                     /* store.c */
 #endif

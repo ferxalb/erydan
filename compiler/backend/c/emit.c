@@ -465,10 +465,13 @@ static void entry_point(const Unit *u, Reach reach) {
                         : "int main(void){\n",
         out);
   fputs("#ifdef SIGPIPE\nsignal(SIGPIPE,SIG_IGN);\n#endif\n", out);
-  if (reach.arguments || reach.reads || reach.creates || u->network)
+  if (reach.arguments || reach.reads || reach.creates || reach.store_read ||
+      reach.store_commit || u->network)
     fputs("#ifdef SIGXFSZ\nsignal(SIGXFSZ,SIG_IGN);\n#endif\n", out);
   if (reach.arguments)
     fputs("ery_count=argc>1?(uint64_t)argc-1:0;\nery_given=argv+1;\n", out);
+  if (reach.store_read || reach.store_commit)
+    fputs("ery_store_open();\n", out);
   if (u->mode == MODE_APPLICATION)
     fprintf(out, "const uint64_t r=f%u();\nreturn r>%d?%d:(int)r;\n}\n",
             u->p->main_id, STATUS_LAST, STATUS_RANGE);
@@ -498,7 +501,7 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   bool reads = false, writes = false, puts = false;
   bool written = true, used[PROGRAM_FUNCS], enum_used[TYPES] = {false};
   unsigned bulk_reads = 0; /* a bit for each that is written */
-  Reach reach = {false, false, false};
+  Reach reach = {0};
   bool structs = false, words = false, typed = false;
   unsigned max_ops = 0, max_slots = 0;
   for (unsigned k = 0; k < p->nt; k++)
@@ -519,6 +522,8 @@ static bool emit(const Program *program, Mode mode, const Source *part,
     reach.arguments |= i->op == ARG_COUNT || i->op == ARG_GET;
     reach.reads |= i->op == READ_FILE;
     reach.creates |= i->op == CREATE_FILE;
+    reach.store_read |= i->op == STORE_READ;
+    reach.store_commit |= i->op == STORE_COMMIT;
     words |= i->op == ALLOC && i->elem == U64;
     typed |= i->op == ALLOC && i->elem != U64;
   }
@@ -588,17 +593,20 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   }
   u.unwind = u.owners ? "ery_unwind();" : p->nr ? "ery_release(0);" : "";
   const bool host = reads || writes, files = reach.reads || reach.creates,
-             access = files || reach.arguments || u.network;
-  if (files || u.network) /* where some systems keep O_NOFOLLOW and queues */
+             store = reach.store_read || reach.store_commit,
+             access = files || store || reach.arguments || u.network;
+  if (files || store || u.network) /* where some systems keep O_NOFOLLOW and queues */
     fputs("#ifdef __APPLE__\n#define _DARWIN_C_SOURCE\n#endif\n", out);
   if (host || access || mode == MODE_APPLICATION)
     fputs("#define _POSIX_C_SOURCE 200809L\n#include <signal.h>\n", out);
-  if (host || files || u.network)
+  if (host || files || store || u.network)
     fputs("#include <errno.h>\n#include <unistd.h>\n", out);
-  if (files || u.network)
+  if (files || store || u.network)
     fputs("#include <fcntl.h>\n", out);
-  if (files)
+  if (files || store)
     fputs("#include <sys/stat.h>\n", out);
+  if (store)
+    fputs("#include <sys/file.h>\n", out);
   if (u.network)
     fputs("#include <netinet/in.h>\n#include <poll.h>\n"
           "#include <sys/socket.h>\n#include <time.h>\n",
@@ -633,6 +641,7 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   if (host)
     streams(out, reads, writes);
   access_functions(out, reach);
+  store_functions(out, reach);
   if (u.network)
     network_functions(&u);
   if (u.netx)

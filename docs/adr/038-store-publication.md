@@ -1,4 +1,4 @@
-# ADR 038 · Proposed store publication
+# ADR 038 · Store publication
 
 The record and snapshot formats stay in Erydan. A native store grant permits
 publication of one snapshot in a host-selected directory. The application
@@ -44,6 +44,12 @@ lock through that final sync. A failure before replacement preserves the live
 snapshot. A failure after replacement returns `UnknownCommit`. A caller that
 loses its reply must also account for a possible committed change.
 
+On macOS `fsync` leaves the bytes in the cache of the drive, where a power
+failure can lose them. Each sync there is `F_FULLFSYNC`. Only if the file system
+has no such call (`ENOTSUP`, `ENOTTY` or `EINVAL`) does `fsync` stand in, and
+then `Ok` says no more than `fsync` does. Any other error is one of the commit,
+as a later `fsync` could hide it.
+
 Remove temporary files on handled failures. A killed worker can leave a
 temporary file. Use one fixed temporary name and remove a stale entry
 under the lock before creating a new one. Recovery never publishes a temporary
@@ -62,9 +68,22 @@ result with that model. Inject failures before and after replacement and
 exercise two worker processes trying to commit the same generation.
 Qualify durability per host and filesystem before advertising it.
 
-Start with the interpreter host model for missing, busy, conflict, invalid,
-failed, uncertain and successful outcomes. The first native target must run
-the same state transitions through its verified runtime. Add other native
-targets only after running the same cases on their hosts. Connect the
-capability to web handlers after two independent processes demonstrate that
-only one proposal for the same generation can publish.
+## Implementation status
+
+Implemented as EryIR 15 (`STORE_READ`, `STORE_COMMIT`), `std::store`,
+diagnostic `E029`, inspection [version 9](../../schemas/inspect.v9.json),
+build record [version 14](../../schemas/build.v14.json), the interpreter host
+model (`interpreter/store.c`), C backend parity (`compiler/backend/c/store.c`),
+and the native targets `x86_64-macos` and `x86_64-linux`
+(`compiler/backend/native/x64/store.c`, `store_linux.c`) and `aarch64-macos`
+(`compiler/backend/native/arm64/store.c`), with digest-authorized variants in
+`compiler/backend/check/runtimes.c`. The last two have one source for the
+reader, `compiler/backend/native/store_source.c`. Connected to projects via
+`[permissions] store = true` in `ery.toml` (`tooling/erydan/manifest.ery`,
+`driver/project.c`, `driver/develop.c`), selective `ERYDAN_STORE_DIR`
+forwarding in `driver/start.c`, and the `api` starter template
+(`templates/api/`, supporting create, read, update and delete with revisions).
+The host supplies the directory through `ERYDAN_STORE_DIR` (opened once with
+`O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC` before `main`). WebAssembly,
+libraries and C parts refuse store operations (`E504` / `E507`). Qualifying
+durability per host and filesystem remains open.

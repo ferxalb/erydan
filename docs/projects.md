@@ -40,7 +40,7 @@ Commands work from every directory of the project. `run`, `check` and `fmt` also
 | --- | --- | --- |
 | `cli`, if none is named | a program with a module | none |
 | `web`, also `--web` | a web server with routes | network |
-| `api` | a JSON API on the port 8080: validation, and notes kept as files | network, files |
+| `api` | a JSON API on the port 8080: validation, and notes kept, updated and deleted in a snapshot store | network, store |
 | `tool` | a command that takes the name of a file and counts it | files |
 | `wasm` | functions for a [WebAssembly module](language/portable.md), with `target = "wasm"` | none |
 
@@ -51,8 +51,10 @@ that was there is not changed: the lines that it may lack are printed.
 Each has tests and a `README.md` that says what it does and does not. The
 [files](../templates/) are part of the compiler, so making a project reads
 nothing from the network. A name that is no template is E012, and nothing is
-made. The `api` project creates and reads records. It cannot update or delete
-one, as [`std::fs`](language/files.md#files) cannot.
+made. The `api` project creates, reads, updates and deletes notes in a bounded
+snapshot store under `ERYDAN_STORE_DIR` ([ADR 038](adr/038-store-publication.md)).
+It is built as native code on every host that has a native target. Elsewhere it
+goes through C, and a host without a C compiler answers E502.
 
 ## Skills for coding agents
 
@@ -88,6 +90,7 @@ target = "native"
 [permissions]
 network = false
 files = false
+store = false
 
 [editions]
 classic = ["old_module"]
@@ -95,7 +98,7 @@ classic = ["old_module"]
 
 `name`, `edition` and `entry` are needed. `edition` is `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and one list of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
 
-Permissions hold for the program and its tests, and `--allow-net` and `--allow-files` add one for a single command.
+Permissions hold for the program and its tests, and `--allow-net`, `--allow-files` and `--allow-store` add one for a single command. When `store` is granted and the program uses `std::store`, `ery run` and `ery test` forward only `ERYDAN_STORE_DIR` from the host environment. On targets without a native snapshot store runtime (`x86_64-linux`, `aarch64-macos`), `ery build` without `--backend` selects the existing C backend (`fallback: true`); explicit `--backend native` still refuses with `E504`.
 
 ## Building again
 

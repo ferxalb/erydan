@@ -1,0 +1,12 @@
+# Planted defects for ADR 038 snapshot store publication rules (EryIR 15).
+set(f compiler/ir/rules.c)
+plant(${f} "return i->n == 1 && bytes(p, f, at, i->arg[0], true);" "return i->n == 1 && bytes(p, f, at, i->arg[0], false);")
+plant(${f} "return i->op == STORE_COMMIT && i->n == 2 && reg(p, f, i->arg[0], U64) &&" "return i->op == STORE_COMMIT && i->n == 2 &&")
+set(f compiler/backend/check/storage.c)
+plant(${f} "writes ? ROUTINE_STORE_READ : ROUTINE_STORE_COMMIT;" "ROUTINE_STORE_READ;")
+plant(${f} "if (!offered(w, writes ? i->arg[0] : i->arg[1], at, writes, asked + n))" "if (!offered(w, writes ? i->arg[0] : i->arg[1], at, false, asked + n))")
+set(f compiler/backend/check/runtimes.c)
+plant(${f} "!runtime->routine[ROUTINE_STORE_READ] == !store;" "true;")
+plant(${f} "entry_shift + STORE_INIT_CALL;" "entry_shift;")
+plant(${f} "= store_at + LINUX_STORE_READ;" "= store_at + LINUX_STORE_COMMIT;")
+plant(${f} "= base->size + ARM64_STORE_COMMIT;" "= base->size + ARM64_STORE_READ;")

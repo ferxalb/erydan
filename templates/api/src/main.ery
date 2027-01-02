@@ -9,5 +9,7 @@ def main()
     app.get("/notes", notes.index)
     app.get("/notes/:id", notes.show)
     app.post("/notes", notes.create)
+    app.put("/notes/:id", notes.update)
+    app.delete("/notes/:id", notes.remove)
     app.listen(8080)
 end

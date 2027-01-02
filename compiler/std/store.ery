@@ -1,0 +1,18 @@
+pub enum Status: u8 {
+    Ok = 0, Missing = 1, Small = 2, Busy = 3, Conflict = 4, Invalid = 5,
+    Failed = 6, UnknownCommit = 7
+}
+
+pub struct Result { count: u64, status: Status }
+
+fn outcome(moved: u64) {
+    Result { count: moved & 0xffffffff, status: cast(Status, cast(u8, moved >> 32)) }
+}
+
+pub fn read(buffer: mut u8[]) {
+    outcome(host_store_read(buffer))
+}
+
+pub fn commit(expected: u64, data: u8[]) {
+    outcome(host_store_commit(expected, data))
+}

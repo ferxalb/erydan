@@ -7,11 +7,31 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-static char *environment[] = {"PATH=/usr/bin:/bin", "LC_ALL=C", NULL};
+enum { STORE_ENV_ROOM = 4096 + 18 };
+/* Fixed minimal environment, plus ERYDAN_STORE_DIR only when explicitly
+   granted for snapshot store operations (ADR 038). Built before fork(). */
+static void build_env(bool with_store, char buf[STORE_ENV_ROOM], char *out[4]) {
+  out[0] = "PATH=/usr/bin:/bin";
+  out[1] = "LC_ALL=C";
+  out[2] = NULL;
+  out[3] = NULL;
+  if (!with_store)
+    return;
+  const char *dir = getenv("ERYDAN_STORE_DIR");
+  if (!dir || !*dir)
+    return;
+  const size_t n = strlen(dir);
+  if (n >= STORE_ENV_ROOM - 18)
+    return;
+  snprintf(buf, STORE_ENV_ROOM, "ERYDAN_STORE_DIR=%s", dir);
+  out[2] = buf;
+}
 static volatile sig_atomic_t running;
 static void pass_on(int signal_) {
   if (running > 0)
@@ -21,8 +41,11 @@ static int status_of(int status) {
   return WIFEXITED(status) ? WEXITSTATUS(status) : 121;
 }
 int run_program(const char *path, char **arguments, int count,
-                const char *once) {
+                const char *once, bool with_store) {
   char **args = calloc((size_t)count + 2, sizeof *args);
+  char env_buf[STORE_ENV_ROOM];
+  char *env[4];
+  build_env(with_store, env_buf, env);
   int ends[2];
   if (!args || pipe(ends)) {
     free(args);
@@ -45,7 +68,7 @@ int run_program(const char *path, char **arguments, int count,
   const pid_t child = fork();
   if (!child) {
     sigprocmask(SIG_SETMASK, &usual, NULL);
-    execve(path, args, environment);
+    execve(path, args, env);
     _exit(126);
   }
   running = child;
@@ -88,6 +111,9 @@ static bool more_output(const Job *job, int from, size_t *n, bool *full) {
   return got > 0 || (got < 0 && errno == EINTR);
 }
 Ran run_job(const Job *job, size_t *n, int *status) {
+  char env_buf[STORE_ENV_ROOM];
+  char *env[4];
+  build_env(job->with_store, env_buf, env);
   int ends[2];
   *n = 0;
   if (pipe(ends))
@@ -104,7 +130,7 @@ Ran run_job(const Job *job, size_t *n, int *status) {
       close(ends[1]);
     if (none > 2)
       close(none);
-    execve(job->arguments[0], job->arguments, environment);
+    execve(job->arguments[0], job->arguments, env);
     _exit(126);
   }
   close(ends[1]);
@@ -138,11 +164,12 @@ Ran run_job(const Job *job, size_t *n, int *status) {
   return full ? RAN_TOO_MUCH : ended ? RAN : RAN_OUT_OF_TIME;
 }
 Ran run_limited(const char *path, unsigned limit, char *output, size_t room,
-                size_t *n, int *status) {
+                size_t *n, int *status, bool with_store) {
   char *arguments[] = {(char *)path, NULL};
   return run_job(&(Job){.arguments = arguments,
                         .milliseconds = limit,
                         .output = output,
-                        .room = room},
+                        .room = room,
+                        .with_store = with_store},
                  n, status);
 }

@@ -51,7 +51,7 @@ static void diagnostics(void) {
          "\"start\":1},\"version\":2}\n");
   for (unsigned code = 1; code < 600; code++) {
     const bool two = code == 10 || code == 12 || code == 13 || code == 15 ||
-                     code == 16 || code == 17;
+                     code == 16 || code == 17 || code == 29;
     REQUIRE(report((Error){code, {0, 0}, "m", 0}, NULL) == (two ? 2 : 1));
     snprintf(want, sizeof want,
              "{\"code\":\"E%03u\",\"kind\":\"diagnostic\",\"message\":\"m\","

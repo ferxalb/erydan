@@ -1,3 +1,11 @@
+# EryIR 15
+
+EryIR 15 extends EryIR 14 with two snapshot store publication operations (`STORE_READ`, `STORE_COMMIT`) behind `std::store` ([ADR 038](../adr/038-store-publication.md)), preserving all EryIR 14 instruction numbers and meanings.
+
+* `STORE_READ` takes one `LOAN` `u8[]` PARAM (tracked as an origin write in validation and flow analysis) and returns `u64` packing `StoreOutcome` above `OUTCOME_SHIFT` and byte count below it.
+* `STORE_COMMIT` takes a `u64` expected generation and one `VIEW` or `LOAN` `u8[]` PARAM (read-only) and returns `u64` packing `StoreOutcome` above `OUTCOME_SHIFT` and byte count below it.
+* Neither exposes paths, descriptors or OS error numbers. `uses_store` and `inspect --schema 9` cover `std::store`. Every native target supports it. A library refuses it with `E504`.
+
 # EryIR 14
 
 EryIR 14 extends EryIR 13 with six reusable read-only bulk byte operations (`FIND_BYTE`, `COUNT_BYTE`, `EQUAL_BYTES`, `PREFIX_BYTES`, `COUNT_WORDS`, `FIND_PAIR`), exposed only to the standard library as `bulk_find`, `bulk_count`, `bulk_eq`, `bulk_prefix`, `bulk_words` and `bulk_pair`, and lets `BAND` and `BOR` work on `bool`. All EryIR 13 instruction numbers and meanings are unchanged. None traps, none writes memory, and none touches any host resource.

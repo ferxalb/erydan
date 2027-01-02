@@ -180,6 +180,17 @@ extern const Runtime64 x64_network_part;
 enum { ACCESS_RUNTIME = 1603 + NETWORK_PART };
 void x64_access_runtime(bool with_files, bool with_network, Runtime64 *r,
                         unsigned char to[ACCESS_RUNTIME]);
+/* store.c. The snapshot store (ADR 038), behind the runtime of access.c when
+   needs.store is true: with store_part on macOS and with the bytes of
+   store_linux.c, which are fewer, on Linux. */
+enum {
+  STORE_PART = 0x6cf,
+  STORE_LINUX = 0x654,
+  STORE_RUNTIME = ACCESS_RUNTIME + 5 + STORE_PART
+};
+extern const unsigned char x64_store_linux[STORE_LINUX];
+void x64_store_runtime(bool with_files, bool with_network, System system,
+                       Runtime64 *r, unsigned char to[STORE_RUNTIME]);
 /* What stands on macOS between a runtime and the functions of the system. */
 typedef struct {
   const unsigned char *bytes;
@@ -197,6 +208,6 @@ typedef enum {
 extern const Part64 x64_queue_part[QUEUE_PARTS];
 /* darwin.c. What macOS has before a runtime, and what it does to the one that
    begins at `from` and ends with the text. */
-bool x64_darwin_entry(Code *, bool with_network);
+bool x64_darwin_entry(Code *, bool with_network, bool with_store);
 bool x64_darwin(Code *, uint32_t from);
 #endif

@@ -1,10 +1,11 @@
-import sha256
+import std::crypto
 import std::io
 
 fn main() {
     let mut k = array(u32, 64)
-    sha256::constants(k)
-    let mut state = sha256::start()
+    let ig_k = crypto::sha256_state_k(k)
+    let mut state = array(u32, 8)
+    let ig_i = crypto::sha256_state_init(state)
     let mut buffer = own(u8, 65536)
     let mut held = 0
     let mut total = 0
@@ -16,7 +17,7 @@ fn main() {
         total = total + got.count
         held = held + got.count
         let mut at = held - held % 64
-        state = sha256::blocks(state, buffer[0..at], k)
+        let ig_b = crypto::sha256_state_blocks(state, buffer[0..at], k)
         let mut rest = 0
         while at < held {
             buffer[rest] = buffer[at]
@@ -25,9 +26,10 @@ fn main() {
         }
         held = rest
     }
-    state = sha256::finish(state, buffer[0..64], total, k)
+    let mut raw = array(u8, 32)
+    let ig_f = crypto::sha256_state_finish(state, buffer[0..64], total, k, raw)
     let mut line = array(u8, 65)
-    sha256::text(state, line[0..64])
+    let ig_h = crypto::sha256_hex(state, line[0..64])
     line[64] = 10
     let done = io::write_all(line)
     if done.status != io::Status::Ok { return 2 }

@@ -50,7 +50,7 @@ enum {
   NETX_INDEX_BITS = 12,
   NETX_LAST_GENERATION = 0xffffe,
   SOCKET_BYTES = 1024,    /* the most of a buffer that can hold sockets */
-  STANDARD_MODULES = 17,  /* of the standard library */
+  STANDARD_MODULES = 18,  /* of the standard library */
   ROUTES = 48,            /* that one server registers (2026 edition) */
   ASSERTIONS = 100        /* of one test */
 };
@@ -288,6 +288,29 @@ typedef struct {
                        unsigned char *out, size_t out_n);
   void (*cleanup)(void *context);
 } Netx;
+/* Snapshot store publication (ADR 038, std::store). Operations return
+   (StoreOutcome << OUTCOME_SHIFT) | count without exposing paths, descriptors
+   or host error numbers. */
+typedef enum {
+  STORE_OK,            /* snapshot read, or published and synced (ADR 038) */
+  STORE_MISSING,       /* live snapshot absent (read only) */
+  STORE_SMALL,         /* buffer smaller than live snapshot (read only) */
+  STORE_BUSY,          /* nonblocking writer lock contended (commit only) */
+  STORE_CONFLICT,      /* live generation != expected (commit only) */
+  STORE_INVALID,       /* invalid proposed or live header, or non-regular file */
+  STORE_FAILED,        /* failure before replacement; live snapshot preserved */
+  STORE_UNKNOWN_COMMIT /* failure after replacement; outcome uncertain */
+} StoreOutcome;
+typedef struct {
+  StoreOutcome outcome;
+  uint64_t count;
+} StoreMoved;
+typedef struct {
+  void *context;
+  StoreMoved (*read)(void *context, unsigned char *, size_t n);
+  StoreMoved (*commit)(void *context, uint64_t expected,
+                       const unsigned char *, size_t n);
+} Store;
 /* All that a run may use. What is NULL is not permitted. The arguments go
    without the name of the program, and there may be none. */
 typedef struct {
@@ -297,6 +320,7 @@ typedef struct {
   unsigned count;
   const Net *net;
   const Netx *netx;
+  const Store *store;
 } Grants;
 typedef enum {
   EFFECT_ARGUMENTS,
@@ -304,7 +328,9 @@ typedef enum {
   EFFECT_CREATE_FILE,
   EFFECT_CLOCK,
   EFFECT_LISTEN, /* a listener, and the connections that it accepts */
-  EFFECT_CONNECT /* a connection to an address that the program chooses */
+  EFFECT_CONNECT, /* a connection to an address that the program chooses */
+  EFFECT_STORE_READ,
+  EFFECT_STORE_COMMIT
 } Effect;
 /* Whether any function of the program has such an operation, which is so
    whenever a module imports std::args, std::fs or std::net, and whether main
@@ -315,6 +341,8 @@ bool reaches_effect(const Program *, Effect);
 bool uses_network(const Program *);
 /* Whether it uses std::netx (scalable sockets, DNS, IPv6, TLS). */
 bool uses_netx(const Program *);
+/* Whether it uses std::store (bounded snapshot publication). */
+bool uses_store(const Program *);
 /* Whether main can reach what std::netx has only with the names of hosts and
    the TLS of a system: a connection, a resolution, a TLS setting, or a listener
    whose host is not a literal address. A connection counts whatever its host

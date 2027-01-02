@@ -132,6 +132,11 @@ enum {
                    unbroken  run of other bytes than 9 to 13 and 32. */
   FIND_PAIR, /* first index >= arg[2] in u8 PARAM arg[0] of the low byte of u16
                 arg[1] with its high byte right behind, or len(arg[0]). */
+  /* EryIR 15. Bounded snapshot store publication (ADR 038, std::store).
+     Results hold a StoreOutcome above OUTCOME_SHIFT and a count below it. */
+  STORE_READ,   /* live snapshot into u8 LOAN PARAM arg[0] */
+  STORE_COMMIT, /* compare-and-publish u8 VIEW PARAM arg[1] for expected u64
+                   arg[0] */
   OPCODES
 };
 /* The host operations. Each asks the host once for a transfer of at most the
@@ -156,6 +161,10 @@ static inline bool is_netx(unsigned op) {
 /* Reusable read-only bulk byte operations. */
 static inline bool is_bulk_read(unsigned op) {
   return op >= FIND_BYTE && op <= FIND_PAIR;
+}
+/* Snapshot store publication operations (ADR 038). */
+static inline bool is_store(unsigned op) {
+  return op >= STORE_READ && op <= STORE_COMMIT;
 }
 enum { JUMP = 1, BRANCH, RETURN };
 /* The most names and numbers a bound may be a sum of, for two ranges to be

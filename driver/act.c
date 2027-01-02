@@ -10,6 +10,7 @@
 #include "files.h"
 #include "network.h"
 #include "netx.h"
+#include "store.h"
 #include "streams.h"
 #endif
 #ifdef HOST_CC
@@ -24,6 +25,14 @@ static const char *application(const Build *b) {
   return b->mode == MODE_APPLICATION ? "\"mode\":\"application\"," : "";
 }
 static const char *permissions(const Build *b) {
+  if (b->files && b->net && b->store)
+    return "\"permissions\":[\"files\",\"network\",\"store\"],";
+  if (b->files && b->store)
+    return "\"permissions\":[\"files\",\"store\"],";
+  if (b->net && b->store)
+    return "\"permissions\":[\"network\",\"store\"],";
+  if (b->store)
+    return "\"permissions\":[\"store\"],";
   return b->files && b->net ? "\"permissions\":[\"files\",\"network\"],"
          : b->net           ? "\"permissions\":[\"network\"],"
          : b->files         ? "\"permissions\":[\"files\"],"
@@ -48,13 +57,15 @@ static void record_macos(const Build *b, const Object *o, const char *made,
   printf("\"kind\":\"build\",%s\"object\":{\"bytes\":%zu,\"sha256\":\"%s\"},"
          "\"ok\":true,\"output\":\"%s\",%s\"target\":\"%s\",\"version\":%d}\n",
          application(b), o->size, digest, made, permissions(b), t->name,
-         t->isa == ISA_AARCH64 ? (b->header || b->files || b->net ? 12 : 9)
+         b->store               ? 14
+         : t->isa == ISA_AARCH64 ? (b->header || b->files || b->net ? 12 : 9)
          : b->dynamic          ? 10
                                : 8);
 }
 #endif
 static unsigned record_version(const Build *b, unsigned otherwise) {
-  return b->net                        ? 5
+  return b->store                      ? 14
+         : b->net                      ? 5
          : b->files                    ? 4
          : b->mode == MODE_APPLICATION ? 3
                                        : otherwise;
@@ -248,6 +259,10 @@ int execute(const Program *p, const char *cmd, const Request *r,
     return report(
         (Error){17, {0, 0}, "program needs permission for the network", 0},
         sources);
+  if (b->out && !b->store && uses_store(p))
+    return report(
+        (Error){29, {0, 0}, "program needs permission for the store", 0},
+        sources);
   if (b->out && b->direct)
     return b->alone ? build_alone(p, b, sources) : build_direct(p, b, sources);
   if (b->out) {
@@ -268,17 +283,25 @@ int execute(const Program *p, const char *cmd, const Request *r,
         sources);
 #endif
   }
-  if (r->application)
+  if (r->application) {
 #ifdef MODULE_HOST
-    return run_application(p, r->files ? &working_directory : NULL,
-                           r->net ? &host_network_access : NULL,
-                           r->net ? &host_netx_access : NULL, r->arguments,
-                           (unsigned)r->count, sources);
+    Store store;
+    int dirfd = -1;
+    if (r->store)
+      open_store_env(&store, &dirfd);
+    const int rc = run_application(
+        p, r->files ? &working_directory : NULL,
+        r->net ? &host_network_access : NULL,
+        r->net ? &host_netx_access : NULL, r->store ? &store : NULL,
+        r->arguments, (unsigned)r->count, sources);
+    close_store_env(&dirfd);
+    return rc;
 #else
     return report(
         (Error){502, {0, 0}, "native driver unsupported on this host", 0},
         sources);
 #endif
+  }
   if (!strcmp(cmd, "run")) {
     Error e;
     uint64_t value;

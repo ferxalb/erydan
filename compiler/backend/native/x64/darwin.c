@@ -23,6 +23,9 @@
        adapter asks for the error of the socket.
      - mmap and munmap set errno. In a library that is the caller's, so both
        put back what it was, whatever they answer.
+     - fsync leaves the bytes in the cache of the drive. So a file is flushed
+       with F_FULLFSYNC, and by fsync only if the error is one of a file system
+       that has no such call: 45, 25 or 22. fsync could hide any other.
      - A wait counts in milliseconds. The time is rounded up, and one above
        1000000 ends as if by a signal, after which the runtime looks again.
      - A program with sockets waits through a queue, which queue.c has with what
@@ -486,6 +489,93 @@ static const unsigned char move_part[] = {
     0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _write */
     0xe9, 0x02, 0x00, 0x00, 0x00  /* jmp result */
 };
+static const unsigned char store_openat_part[] = {
+    0x55,                         /* pushq %rbp */
+    0x48, 0x89, 0xe5,             /* movq %rsp, %rbp */
+    0x57,                         /* pushq %rdi */
+    0x56,                         /* pushq %rsi */
+    0x52,                         /* pushq %rdx */
+    0x41, 0x50,                   /* pushq %r8 */
+    0x41, 0x51,                   /* pushq %r9 */
+    0x41, 0x52,                   /* pushq %r10 */
+    0x48, 0x8d, 0x64, 0x24, 0xe8, /* leaq -0x18(%rsp), %rsp */
+    0x48, 0x83, 0xe4, 0xf0,       /* andq $-0x10, %rsp */
+    0x31, 0xc0,                   /* xorl %eax, %eax */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _openat */
+    0xe9, 0x00, 0x00, 0x00, 0x00  /* jmp result */
+};
+static const unsigned char flock_part[] = {
+    0x55,                         /* pushq %rbp */
+    0x48, 0x89, 0xe5,             /* movq %rsp, %rbp */
+    0x57,                         /* pushq %rdi */
+    0x56,                         /* pushq %rsi */
+    0x52,                         /* pushq %rdx */
+    0x41, 0x50,                   /* pushq %r8 */
+    0x41, 0x51,                   /* pushq %r9 */
+    0x41, 0x52,                   /* pushq %r10 */
+    0x48, 0x8d, 0x64, 0x24, 0xe8, /* leaq -0x18(%rsp), %rsp */
+    0x48, 0x83, 0xe4, 0xf0,       /* andq $-0x10, %rsp */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _flock */
+    0xe9, 0x00, 0x00, 0x00, 0x00  /* jmp result */
+};
+static const unsigned char fsync_part[] = {
+    0x55,                         /* pushq %rbp */
+    0x48, 0x89, 0xe5,             /* movq %rsp, %rbp */
+    0x57,                         /* pushq %rdi */
+    0x56,                         /* pushq %rsi */
+    0x52,                         /* pushq %rdx */
+    0x41, 0x50,                   /* pushq %r8 */
+    0x41, 0x51,                   /* pushq %r9 */
+    0x41, 0x52,                   /* pushq %r10 */
+    0x48, 0x8d, 0x64, 0x24, 0xe8, /* leaq -0x18(%rsp), %rsp */
+    0x48, 0x83, 0xe4, 0xf0,       /* andq $-0x10, %rsp */
+    0xbe, 0x33, 0x00, 0x00, 0x00, /* movl $0x33, %esi */
+    0x31, 0xc0,                   /* xorl %eax, %eax */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _fcntl */
+    0x85, 0xc0,                   /* testl %eax, %eax */
+    0x74, 0x1f,                   /* je 45 */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq ___error */
+    0x8b, 0x00,                   /* movl (%rax), %eax */
+    0x83, 0xf8, 0x2d,             /* cmpl $0x2d, %eax */
+    0x74, 0x0a,                   /* je 3c */
+    0x83, 0xf8, 0x19,             /* cmpl $0x19, %eax */
+    0x74, 0x05,                   /* je 3c */
+    0x83, 0xf8, 0x16,             /* cmpl $0x16, %eax */
+    0x75, 0x0e,                   /* jne 4a */
+    0x48, 0x8b, 0x7d, 0xf8,       /* movq -0x8(%rbp), %rdi */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _fsync */
+    0xe9, 0x00, 0x00, 0x00, 0x00, /* jmp result */
+    0x83, 0xc8, 0xff,             /* orl $-0x1, %eax */
+    0xe9, 0x00, 0x00, 0x00, 0x00  /* jmp result */
+};
+static const unsigned char unlinkat_part[] = {
+    0x55,                         /* pushq %rbp */
+    0x48, 0x89, 0xe5,             /* movq %rsp, %rbp */
+    0x57,                         /* pushq %rdi */
+    0x56,                         /* pushq %rsi */
+    0x52,                         /* pushq %rdx */
+    0x41, 0x50,                   /* pushq %r8 */
+    0x41, 0x51,                   /* pushq %r9 */
+    0x41, 0x52,                   /* pushq %r10 */
+    0x48, 0x8d, 0x64, 0x24, 0xe8, /* leaq -0x18(%rsp), %rsp */
+    0x48, 0x83, 0xe4, 0xf0,       /* andq $-0x10, %rsp */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _unlinkat */
+    0xe9, 0x00, 0x00, 0x00, 0x00  /* jmp result */
+};
+static const unsigned char renameat_part[] = {
+    0x55,                         /* pushq %rbp */
+    0x48, 0x89, 0xe5,             /* movq %rsp, %rbp */
+    0x57,                         /* pushq %rdi */
+    0x56,                         /* pushq %rsi */
+    0x52,                         /* pushq %rdx */
+    0x41, 0x50,                   /* pushq %r8 */
+    0x41, 0x51,                   /* pushq %r9 */
+    0x41, 0x52,                   /* pushq %r10 */
+    0x48, 0x8d, 0x64, 0x24, 0xe8, /* leaq -0x18(%rsp), %rsp */
+    0x48, 0x83, 0xe4, 0xf0,       /* andq $-0x10, %rsp */
+    0xe8, 0x00, 0x00, 0x00, 0x00, /* callq _renameat */
+    0xe9, 0x00, 0x00, 0x00, 0x00  /* jmp result */
+};
 /* An adapter leads only to those before it. */
 typedef enum {
   PART_OUT,
@@ -514,6 +604,11 @@ typedef enum {
   PART_CONNECT,
   PART_MOVE,
   PART_WAIT,
+  PART_STORE_OPENAT,
+  PART_FLOCK,
+  PART_FSYNC,
+  PART_UNLINKAT,
+  PART_RENAMEAT,
   PARTS
 } PartName;
 static const Part64 parts[PARTS] = {
@@ -538,6 +633,11 @@ static const Part64 parts[PARTS] = {
     [PART_NAME] = {name_part, sizeof name_part},
     [PART_CONNECT] = {connect_part, sizeof connect_part},
     [PART_MOVE] = {move_part, sizeof move_part},
+    [PART_STORE_OPENAT] = {store_openat_part, sizeof store_openat_part},
+    [PART_FLOCK] = {flock_part, sizeof flock_part},
+    [PART_FSYNC] = {fsync_part, sizeof fsync_part},
+    [PART_UNLINKAT] = {unlinkat_part, sizeof unlinkat_part},
+    [PART_RENAMEAT] = {renameat_part, sizeof renameat_part},
 };
 static const Part64 *part_of(unsigned k) {
   static const unsigned char other[PARTS] = {[PART_SHUT] = 1 + QUEUE_SHUT,
@@ -635,6 +735,19 @@ static const struct {
     {PART_WAIT, SYSTEM + EXTERNAL_POLL, 508},
     {PART_WAIT, PART_ERROR, 527},
     {PART_WAIT, PART_OUT, 561},
+    {PART_STORE_OPENAT, SYSTEM + EXTERNAL_OPENAT, 25},
+    {PART_STORE_OPENAT, PART_RESULT, 30},
+    {PART_FLOCK, SYSTEM + EXTERNAL_FLOCK, 23},
+    {PART_FLOCK, PART_RESULT, 28},
+    {PART_FSYNC, SYSTEM + EXTERNAL_FCNTL, 30},
+    {PART_FSYNC, SYSTEM + EXTERNAL_ERRNO, 39},
+    {PART_FSYNC, SYSTEM + EXTERNAL_FSYNC, 65},
+    {PART_FSYNC, PART_RESULT, 70},
+    {PART_FSYNC, PART_RESULT, 78},
+    {PART_UNLINKAT, SYSTEM + EXTERNAL_UNLINKAT, 23},
+    {PART_UNLINKAT, PART_RESULT, 28},
+    {PART_RENAMEAT, SYSTEM + EXTERNAL_RENAMEAT, 23},
+    {PART_RENAMEAT, PART_RESULT, 28},
 };
 /* What the runtimes have where they enter the kernel, and at the one place
    where the arguments lie elsewhere. */
@@ -658,6 +771,11 @@ static const struct {
     {7, {0xb8, 0x01, 0x01, 0, 0, 0x0f, 0x05}, PART_OPEN},
     {7, {0xb8, 0x0f, 0x01, 0, 0, 0x0f, 0x05}, PART_WAIT},
     {7, {0xb8, 0x20, 0x01, 0, 0, 0x0f, 0x05}, PART_ACCEPT},
+    {7, {0xb8, 0xb0, 0x01, 0, 0, 0x0f, 0x05}, PART_STORE_OPENAT},
+    {7, {0xb8, 0xb1, 0x01, 0, 0, 0x0f, 0x05}, PART_FLOCK},
+    {7, {0xb8, 0xb2, 0x01, 0, 0, 0x0f, 0x05}, PART_FSYNC},
+    {7, {0xb8, 0xb3, 0x01, 0, 0, 0x0f, 0x05}, PART_UNLINKAT},
+    {7, {0xb8, 0xb4, 0x01, 0, 0, 0x0f, 0x05}, PART_RENAMEAT},
     /* xor %eax,%eax, syscall, cmp $-4,%rax, je: the distance follows */
     {9, {0x31, 0xc0, 0x0f, 0x05, 0x48, 0x83, 0xf8, 0xfc, 0x74}, PART_READ},
     /* mov %r10d,%eax, syscall */
@@ -675,7 +793,25 @@ static void set_field(unsigned char *at, uint32_t v) {
 /* The process starts with the count in rdi and the address of the arguments in
    rsi, which go where a runtime looks for the count. With sockets the state of
    queue.c lies before them. */
-bool x64_darwin_entry(Code *c, bool with_network) {
+bool x64_darwin_entry(Code *c, bool with_network, bool with_store) {
+  if (with_store) {
+    static const unsigned char env[] = {0x52, 0x6a, 0xff}; /* push rdx; push -1 */
+    static const unsigned char q[] = {0x6a, 0x42, 0x59, 0x6a, 0x00, 0xe2, 0xfc};
+    static const unsigned char head[] = {0x56, 0x57}; /* push rsi; push rdi */
+    const uint32_t need = (uint32_t)(sizeof env + (with_network ? sizeof q : 0) +
+                                     sizeof head);
+    if (!code_reserve(c, need, 0))
+      return false;
+    memcpy(c->text + c->size, env, sizeof env);
+    c->size += sizeof env;
+    if (with_network) {
+      memcpy(c->text + c->size, q, sizeof q);
+      c->size += sizeof q;
+    }
+    memcpy(c->text + c->size, head, sizeof head);
+    c->size += sizeof head;
+    return true;
+  }
   static const unsigned char pushes[] = {0x6a, 0x42, /* push $66 */
                                          0x59,       /* pop %rcx */
                                          0x6a, 0x00, /* push $0 */
@@ -690,7 +826,7 @@ bool x64_darwin_entry(Code *c, bool with_network) {
   return true;
 }
 bool x64_darwin(Code *c, uint32_t from) {
-  enum { SITES = 32 };
+  enum { SITES = 64 };
   struct {
     uint32_t at;
     unsigned part;

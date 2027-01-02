@@ -155,6 +155,33 @@ static bool access_operation(Parser *p, unsigned op, Span at, Value *out,
   i.arg[1] = op == NET_CLOSE ? 0 : bytes.reg;
   return emit(p, i, out);
 }
+/* Bounded snapshot store publication primitives (std::store, EryIR 15). */
+static bool store_operation(Parser *p, unsigned op, Span at, Value *out,
+                            unsigned depth) {
+  Inst i = {.op = (unsigned char)op, .type = U64, .at = at};
+  if (op == STORE_READ) {
+    Value bytes;
+    if (!expression(p, &bytes, depth + 1) || !need(p, ')'))
+      return false;
+    if (!require(p, &bytes, VIEW, bytes.at) || !unify(&p->types, bytes.elem, U8))
+      return fail(p, 208, bytes.at, "type mismatch");
+    written(p, bytes.root);
+    i.n = 1;
+    i.arg[0] = bytes.reg;
+    return emit(p, i, out);
+  }
+  Value expected, bytes;
+  if (!expression(p, &expected, depth + 1) ||
+      !require(p, &expected, U64, expected.at) || !need(p, ',') ||
+      !expression(p, &bytes, depth + 1) || !need(p, ')'))
+    return false;
+  if (!require(p, &bytes, VIEW, bytes.at) || !unify(&p->types, bytes.elem, U8))
+    return fail(p, 208, bytes.at, "type mismatch");
+  i.n = 2;
+  i.arg[0] = expected.reg;
+  i.arg[1] = bytes.reg;
+  return emit(p, i, out);
+}
 /* Scalable network/DNS/TLS primitives (std::netx, EryIR 13). */
 static bool netx_operation(Parser *p, unsigned op, Span at, Value *out,
                            unsigned depth) {
@@ -335,6 +362,8 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
          : spelled(p, id, "netx_ctl")         ? NETX_CTL
          : spelled(p, id, "netx_tls_config")  ? NETX_TLS_CONFIG
          : spelled(p, id, "netx_resolve")     ? NETX_RESOLVE
+         : spelled(p, id, "host_store_read")  ? STORE_READ
+         : spelled(p, id, "host_store_commit") ? STORE_COMMIT
                                               : 0;
   *known = op != 0;
   if (!op)
@@ -345,6 +374,8 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
     return access_operation(p, op, at, out, depth);
   if (is_netx(op))
     return netx_operation(p, op, at, out, depth);
+  if (is_store(op))
+    return store_operation(p, op, at, out, depth);
   if (op == PUT_BYTES)
     return bulk_operation(p, at, out, depth);
   if (is_bulk_read(op))

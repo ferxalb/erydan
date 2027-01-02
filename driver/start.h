@@ -1,14 +1,14 @@
 #ifndef ERYDAN_DRIVER_START_H
 #define ERYDAN_DRIVER_START_H
 /* Starting a program that was built here, with an argument vector and a small
-   environment that is always the same. */
+   fixed environment (plus ERYDAN_STORE_DIR only when granted). */
 #include <stdbool.h>
 #include <stddef.h>
 /* Runs it with the streams of this process and gives its exit status, or 121 if
    a signal ended it. With `once`, a private directory that holds only the
    program, both are removed as soon as it has started. */
 int run_program(const char *path, char **arguments, int count,
-                const char *once);
+                const char *once, bool with_store);
 typedef enum { RAN, RAN_OUT_OF_TIME, RAN_NOT, RAN_TOO_MUCH } Ran;
 /* A program that runs without input until a deadline, and everything that it
    started ends with it. */
@@ -21,9 +21,10 @@ typedef struct {
   /* Only its standard output is kept, and one byte more than there is room for
      ends it. Otherwise its errors are kept too, and the rest is lost. */
   bool exact;
+  bool with_store; /* forward ERYDAN_STORE_DIR only, never full environ */
 } Job;
 Ran run_job(const Job *, size_t *n, int *status);
 /* The same for a program without arguments. */
 Ran run_limited(const char *path, unsigned milliseconds, char *output,
-                size_t room, size_t *n, int *status);
+                size_t room, size_t *n, int *status, bool with_store);
 #endif

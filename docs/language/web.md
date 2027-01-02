@@ -145,8 +145,13 @@ returns zero. A destination that exists is refused. An unsuccessful create
 may leave a partial file under the ordinary [file contract](files.md#files).
 Checkpoint creation does not synchronize the file or directory. Distinct
 processes can export different successors of the same checkpoint.
-[ADR 038](../adr/038-store-publication.md) specifies the proposed runtime
-operation that would serialize publication of a live snapshot.
+[ADR 038](../adr/038-store-publication.md) defines the runtime operation
+that serializes publication of a live snapshot, now implemented for the
+interpreter, the C backend and native code (`std::store`) and
+connected to `ery.toml` (`[permissions] store = true`) and the `api` starter
+template (create, read, update and delete with revisions under
+`ERYDAN_STORE_DIR`). Qualifying durability per host and filesystem remains
+open.
 
 ## Requests
 

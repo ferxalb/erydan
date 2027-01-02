@@ -51,7 +51,11 @@ static const char *const system_name[EXTERNALS] = {
     [EXTERNAL_NETX_WAIT] = "_ery_netx_wait",
     [EXTERNAL_NETX_CTL] = "_ery_netx_ctl",
     [EXTERNAL_NETX_TLS_CONFIG] = "_ery_netx_tls_config",
-    [EXTERNAL_NETX_RESOLVE] = "_ery_netx_resolve"};
+    [EXTERNAL_NETX_RESOLVE] = "_ery_netx_resolve",
+    [EXTERNAL_FLOCK] = "_flock",
+    [EXTERNAL_FSYNC] = "_fsync",
+    [EXTERNAL_UNLINKAT] = "_unlinkat",
+    [EXTERNAL_RENAMEAT] = "_renameat"};
 static const char process[] = "_main", stem[] = "_ery_", local[] = "_ery_f";
 /* One function has two forms on x86-64, and the older one is not wanted. */
 static const char *name_of(uint32_t external, bool arm64) {

@@ -193,6 +193,8 @@ unsigned reads_of(const Work *w, unsigned at, Range out[READS]) {
   case ARG_GET:
   case READ_FILE:
   case CREATE_FILE:
+  case STORE_READ:
+  case STORE_COMMIT:
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:
@@ -264,6 +266,8 @@ bool disturbs(const Work *w, unsigned at) {
   case ARG_GET:
   case READ_FILE:
   case CREATE_FILE:
+  case STORE_READ:
+  case STORE_COMMIT:
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:

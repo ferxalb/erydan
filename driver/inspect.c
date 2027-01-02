@@ -25,7 +25,7 @@
 #define ASK(result, name, ...)                                                 \
   (result) = erydan_inspect_##name(__VA_ARGS__)
 #endif
-enum { USES_NETWORK = 1, USES_SYSTEM = 2 };
+enum { USES_NETWORK = 1, USES_SYSTEM = 2, USES_STORE = 4 };
 enum { IS_PUBLIC = 1, IS_SPECIALIZED = 2, RESULT_INFERRED = 4 };
 enum { TYPE_SLICE = 1, TYPE_OWNED = 2, TYPE_DECLARED = 4 };
 enum {
@@ -127,7 +127,8 @@ unsigned least_version(const Program *p, const Source *sources) {
       (uses_effect(p, EFFECT_ARGUMENTS) || uses_effect(p, EFFECT_READ_FILE) ||
                uses_effect(p, EFFECT_CREATE_FILE)
            ? USES_SYSTEM
-           : 0u);
+           : 0u) |
+      (uses_store(p) ? USES_STORE : 0u);
   uint64_t least = 1;
   ASK(least, uses_version, uses);
   for (unsigned m = 0; m < modules(p); m++) {
@@ -146,7 +147,8 @@ static int representable(const Program *p, const Source *sources,
                                         "program needs inspection version 5",
                                         "program needs inspection version 6",
                                         "program needs inspection version 7",
-                                        "program needs inspection version 8"};
+                                        "program needs inspection version 8",
+                                        "program needs inspection version 9"};
   const unsigned whole = least_version(p, sources);
   if (whole > version)
     return report((Error){13, entry(p), message[whole - 3], 0}, sources);
@@ -181,7 +183,8 @@ static uint64_t reached(const Program *p) {
       reaches_effect(p, EFFECT_CONNECT),     reaches_effect(p, EFFECT_CREATE_FILE),
       reaches_effect(p, EFFECT_LISTEN),      reaches_effect(p, EFFECT_READ_FILE),
       reaches_stream(p, STREAM_ERR),         reaches_stream(p, STREAM_IN),
-      reaches_stream(p, STREAM_OUT)};
+      reaches_stream(p, STREAM_OUT),         reaches_effect(p, EFFECT_STORE_COMMIT),
+      reaches_effect(p, EFFECT_STORE_READ)};
   uint64_t set = 0;
   for (unsigned k = 0; k < sizeof all / sizeof *all; k++)
     set |= (uint64_t)all[k] << k;

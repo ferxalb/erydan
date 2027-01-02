@@ -6,8 +6,8 @@
 enum { PATH_ROOM = 4096, CLASSIC_MODULES = 16 };
 typedef struct {
   char name[65], version[40], entry[201];
-  bool wasm;       /* the target is the module, not a program */
-  bool files, net; /* what its programs may use */
+  bool wasm;              /* the target is the module, not a program */
+  bool files, net, store; /* what its programs may use */
   Edition edition;
   char classic[CLASSIC_MODULES][64];
   unsigned nclassic;

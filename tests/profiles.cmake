@@ -159,6 +159,9 @@ set(suites
   std_encoding:fast:3:posix
   std_crypto:fast:5:posix
   std_client:fast:3:posix
+  store:fast:2:all
+  store_darwin:fast:1:macosx64
+  std_store:fast:5:native
   network_generated:full:17:all
   network_programs:full:30:posix
   ready:fast:8:native
@@ -205,6 +208,10 @@ endif()
 if(macos_target) # the linker and the SDK are there, which only the host can say
   set(need_macos TRUE)
 endif()
+set(need_macosx64 FALSE)
+if(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND NOT CMAKE_CROSSCOMPILING)
+  set(need_macosx64 TRUE)
+endif()
 if(UNIX)
   set(need_posix TRUE)
   if(NOT CMAKE_CROSSCOMPILING)
@@ -233,7 +240,7 @@ set(local_suites
   netx_linux netx_engines netx_servers serve_c serve_conc_c serve_burst_c
   guard infer context whole types modules flow driver native modules_native built_parts self_made
   direct streams_programs access_programs ewc network_programs ready
-  library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges std_encoding std_crypto std_client macho_parts macho_parts_driver plan builder equivalence)
+  library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges std_encoding std_crypto std_client store store_darwin std_store macho_parts macho_parts_driver plan builder equivalence)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

@@ -199,6 +199,16 @@ static bool bulk_read(const IR *p, const Function *f, unsigned at,
   return i->n == 2 && i->type == BOOL && bytes(p, f, at, i->arg[0], false) &&
          bytes(p, f, at, i->arg[1], false);
 }
+/* Snapshot store publication operations (EryIR 15, ADR 038). */
+static bool store_rule(const IR *p, const Function *f, unsigned at,
+                       const Inst *i) {
+  if (i->type != U64 || i->elem || i->target)
+    return false;
+  if (i->op == STORE_READ)
+    return i->n == 1 && bytes(p, f, at, i->arg[0], true);
+  return i->op == STORE_COMMIT && i->n == 2 && reg(p, f, i->arg[0], U64) &&
+         bytes(p, f, at, i->arg[1], false);
+}
 static bool memory(const IR *p, const Layout *l, const Function *f, unsigned at,
                    const Inst *i) {
   switch (i->op) {
@@ -288,6 +298,9 @@ static bool memory(const IR *p, const Layout *l, const Function *f, unsigned at,
   case NETX_TLS_CONFIG:
   case NETX_RESOLVE:
     return netx_rule(p, f, at, i);
+  case STORE_READ:
+  case STORE_COMMIT:
+    return store_rule(p, f, at, i);
   default:
     return false;
   }

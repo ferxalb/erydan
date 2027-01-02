@@ -194,8 +194,28 @@ static void fake_exit(int status) {
   (void)status;
   exit(1);
 }
+static int fake_flock(int fd, int op) {
+  ALIGNED();
+  return (int)note(EXTERNAL_FLOCK, N(fd), N(op), 0, 0, 0, 0);
+}
+static int fake_fsync(int fd) {
+  ALIGNED();
+  return (int)note(EXTERNAL_FSYNC, N(fd), 0, 0, 0, 0, 0);
+}
+static int fake_unlinkat(int dir, const char *path, int flags) {
+  ALIGNED();
+  return (int)note(EXTERNAL_UNLINKAT, N(dir), N(path), N(flags), 0, 0, 0);
+}
+static int fake_renameat(int od, const char *op, int nd, const char *np) {
+  ALIGNED();
+  return (int)note(EXTERNAL_RENAMEAT, N(od), N(op), N(nd), N(np), 0, 0);
+}
 typedef void (*Any)(void);
 static const Any fakes[EXTERNALS] = {
+    [EXTERNAL_FLOCK] = (Any)fake_flock,
+    [EXTERNAL_FSYNC] = (Any)fake_fsync,
+    [EXTERNAL_UNLINKAT] = (Any)fake_unlinkat,
+    [EXTERNAL_RENAMEAT] = (Any)fake_renameat,
     [EXTERNAL_READ] = (Any)fake_read,
     [EXTERNAL_WRITE] = (Any)fake_write,
     [EXTERNAL_CLOSE] = (Any)fake_close,

@@ -246,6 +246,37 @@ static bool accessed(Witness *w, const Inst *i, unsigned at) {
   set_value(w, v, w->reg[R_AX] = t_name(&w->terms, NAME_RESULT, v));
   return true;
 }
+static bool stored_op(Witness *w, const Inst *i, unsigned at) {
+  static const unsigned char into[] = {R_DI, R_SI, R_DX};
+  Term asked[3] = {0};
+  unsigned n = 0;
+  const bool writes = i->op == STORE_READ;
+  const unsigned routine =
+      writes ? ROUTINE_STORE_READ : ROUTINE_STORE_COMMIT;
+  if (i->type != U64 || i->n != (writes ? 1 : 2))
+    return refuse(w, "a store access has other operands");
+  if (!writes) {
+    if (i->arg[0] < w->f->first || i->arg[0] >= at ||
+        w->p->ins[i->arg[0]].type != U64)
+      return refuse(w, "a store commit has no generation");
+    if (!(asked[n++] = known(w, i->arg[0])))
+      return false;
+  }
+  if (!offered(w, writes ? i->arg[0] : i->arg[1], at, writes, asked + n))
+    return false;
+  n += 2;
+  if (!runtime(w, routine))
+    return false;
+  for (unsigned k = 0; k < n; k++)
+    if (w->reg[into[k]] != asked[k])
+      return refuse(w, "a store access is asked for something else");
+  returned(w, 0);
+  if (writes)
+    changed(w, i->arg[0], 0);
+  const uint32_t v = value_at(w, at);
+  set_value(w, v, w->reg[R_AX] = t_name(&w->terms, NAME_RESULT, v));
+  return true;
+}
 /* A socket or the clock: the same for a cell, which is a slice of bytes, before
    or after a number or other bytes. What is lent to an operation counts as
    written, whether its bytes change or the system's idea of it. */
@@ -507,6 +538,9 @@ bool follow_storage(Witness *w, unsigned at) {
   case READ_FILE:
   case CREATE_FILE:
     return accessed(w, i, at);
+  case STORE_READ:
+  case STORE_COMMIT:
+    return stored_op(w, i, at);
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:

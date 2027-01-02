@@ -432,6 +432,10 @@ static bool moves(Processor *p, uint32_t w) {
   access(p, at, n, 1u << size, what, r, vector);
   return true;
 }
+unsigned char *arm64_memory(const ArmCall *c, uint64_t at, uint64_t bytes,
+                            bool write) {
+  return memory(c->processor, at, bytes, write);
+}
 /* What libSystem does for a program, and what any function of it may change. */
 static bool system_call(Processor *p, const char *name) {
   static const uint64_t errno_at = UINT64_C(0x300000000);
@@ -444,7 +448,14 @@ static bool system_call(Processor *p, const char *name) {
     p->pc = 0;
     return true;
   }
-  if (!strcmp(name, "_openat")) {
+  ArmCall asked = {.name = name, .x = p->x, .processor = p};
+  if (run->outside && run->outside(run->context, &asked)) {
+    if (asked.wrong)
+      return wrong(p, asked.wrong);
+    if (asked.error)
+      p->error = asked.error;
+    r = asked.answer;
+  } else if (!strcmp(name, "_openat")) {
     /* The mode stands on the stack, where this system has what is variable. */
     const unsigned char *path = memory(p, p->x[1], 1, false),
                         *mode = memory(p, p->x[SP], 8, false);
@@ -675,12 +686,20 @@ bool arm64_run(const Object *o, ArmRun *run) {
   const uint64_t top = stack + STACK - 4096;
   p.x[0] = run->count + 1;
   p.x[1] = stack + WORDS;
-  for (unsigned k = 0, at = NAMES; ok && k <= run->count; k++) {
-    const char *name = k ? run->arguments[k - 1] : "program";
+  for (unsigned k = 0, e = 0, nulls = 0, at = NAMES; ok && nulls < 2; k++) {
+    const char *name = k > run->count
+                           ? run->environment && nulls ? run->environment[e++]
+                                                       : NULL
+                       : k ? run->arguments[k - 1]
+                           : "program";
+    const uint64_t from = name ? stack + at : 0;
     for (unsigned j = 0; j < 8; j++)
-      r->to[WORDS + 8 * k + j] = (unsigned char)((stack + at) >> 8 * j);
-    memcpy(r->to + at, name, strlen(name) + 1);
-    at += (unsigned)strlen(name) + 1;
+      r->to[WORDS + 8 * k + j] = (unsigned char)(from >> 8 * j);
+    nulls += !name;
+    if (name) {
+      memcpy(r->to + at, name, strlen(name) + 1);
+      at += (unsigned)strlen(name) + 1;
+    }
   }
   Region *lent = NULL;
   if (run->entry) {

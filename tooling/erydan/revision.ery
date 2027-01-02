@@ -1,23 +1,33 @@
-import sha256
+import std::crypto
 
-pub fn digest_start(state: mut u32[]) { sha256::keep(sha256::start(), state) }
+pub fn digest_start(state: mut u32[]) {
+    let ignored = crypto::sha256_state_init(state)
+}
 
 pub fn digest_blocks(state: mut u32[], bytes: u8[]) {
     let mut k = array(u32, 64)
-    sha256::constants(k)
-    sha256::keep(sha256::blocks(sha256::resume(state), bytes, k), state)
+    let ig_k = crypto::sha256_state_k(k)
+    let ig_b = crypto::sha256_state_blocks(state, bytes, k)
 }
 
 pub fn digest_end(state: u32[], tail: u8[], total: u64, out: mut u8[]) {
     let mut k = array(u32, 64)
-    sha256::constants(k)
+    let ig_k = crypto::sha256_state_k(k)
+    let mut s = array(u32, 8)
+    let mut i = 0
+    while i < 8 {
+        s[i] = state[i]
+        i = i + 1
+    }
     let mut last = array(u8, 64)
     let mut at = 0
     while at < len(tail) {
         last[at] = tail[at]
         at = at + 1
     }
-    sha256::text(sha256::finish(sha256::resume(state), last, total, k), out)
+    let mut raw = array(u8, 32)
+    let ig_f = crypto::sha256_state_finish(s, last, total, k, raw)
+    let ig_h = crypto::sha256_hex(s, out)
 }
 
 fn main() { 0 }

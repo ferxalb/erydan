@@ -24,77 +24,215 @@ fn sha256_init(s: mut u32[]) {
 }
 
 fn sha256_k(k: mut u32[]) {
-    let all = [
-        0x428a2f98u32, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-        0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-    ]
-    let mut i = 0
-    while i < 64 {
-        k[i] = all[i]
-        i = i + 1
+    k[0] = 0x428a2f98u32
+    k[1] = 0x71374491u32
+    k[2] = 0xb5c0fbcfu32
+    k[3] = 0xe9b5dba5u32
+    k[4] = 0x3956c25bu32
+    k[5] = 0x59f111f1u32
+    k[6] = 0x923f82a4u32
+    k[7] = 0xab1c5ed5u32
+    k[8] = 0xd807aa98u32
+    k[9] = 0x12835b01u32
+    k[10] = 0x243185beu32
+    k[11] = 0x550c7dc3u32
+    k[12] = 0x72be5d74u32
+    k[13] = 0x80deb1feu32
+    k[14] = 0x9bdc06a7u32
+    k[15] = 0xc19bf174u32
+    k[16] = 0xe49b69c1u32
+    k[17] = 0xefbe4786u32
+    k[18] = 0x0fc19dc6u32
+    k[19] = 0x240ca1ccu32
+    k[20] = 0x2de92c6fu32
+    k[21] = 0x4a7484aau32
+    k[22] = 0x5cb0a9dcu32
+    k[23] = 0x76f988dau32
+    k[24] = 0x983e5152u32
+    k[25] = 0xa831c66du32
+    k[26] = 0xb00327c8u32
+    k[27] = 0xbf597fc7u32
+    k[28] = 0xc6e00bf3u32
+    k[29] = 0xd5a79147u32
+    k[30] = 0x06ca6351u32
+    k[31] = 0x14292967u32
+    k[32] = 0x27b70a85u32
+    k[33] = 0x2e1b2138u32
+    k[34] = 0x4d2c6dfcu32
+    k[35] = 0x53380d13u32
+    k[36] = 0x650a7354u32
+    k[37] = 0x766a0abbu32
+    k[38] = 0x81c2c92eu32
+    k[39] = 0x92722c85u32
+    k[40] = 0xa2bfe8a1u32
+    k[41] = 0xa81a664bu32
+    k[42] = 0xc24b8b70u32
+    k[43] = 0xc76c51a3u32
+    k[44] = 0xd192e819u32
+    k[45] = 0xd6990624u32
+    k[46] = 0xf40e3585u32
+    k[47] = 0x106aa070u32
+    k[48] = 0x19a4c116u32
+    k[49] = 0x1e376c08u32
+    k[50] = 0x2748774cu32
+    k[51] = 0x34b0bcb5u32
+    k[52] = 0x391c0cb3u32
+    k[53] = 0x4ed8aa4au32
+    k[54] = 0x5b9cca4fu32
+    k[55] = 0x682e6ff3u32
+    k[56] = 0x748f82eeu32
+    k[57] = 0x78a5636fu32
+    k[58] = 0x84c87814u32
+    k[59] = 0x8cc70208u32
+    k[60] = 0x90befffau32
+    k[61] = 0xa4506cebu32
+    k[62] = 0xbef9a3f7u32
+    k[63] = 0xc67178f2u32
+}
+
+pub fn sha256_state_init(s: mut u32[]) -> Status {
+    if len(s) < 8 { return Status::Small }
+    sha256_init(s)
+    Status::Ok
+}
+
+pub fn sha256_state_k(k: mut u32[]) -> Status {
+    if len(k) < 64 { return Status::Small }
+    sha256_k(k)
+    Status::Ok
+}
+
+pub fn sha256_state_blocks(s: mut u32[], data: u8[], k: u32[]) -> Status {
+    if len(s) < 8 || len(k) < 64 { return Status::Small }
+    if len(data) % 64 != 0 { return Status::Invalid }
+    let mut w = array(u32, 16)
+    let mut t = array(u32, 64)
+    let add = k[0..64]
+    let mut s0 = s[0]
+    let mut s1 = s[1]
+    let mut s2 = s[2]
+    let mut s3 = s[3]
+    let mut s4 = s[4]
+    let mut s5 = s[5]
+    let mut s6 = s[6]
+    let mut s7 = s[7]
+    let mut from = 0
+    while from < len(data) {
+        let part = data[from..from + 64]
+        let mut i = 0
+        let mut at = 0
+        while at <= 60 {
+            let x = (cast(u32, part[at]) << 24) | (cast(u32, part[at + 1]) << 16)
+                | (cast(u32, part[at + 2]) << 8) | cast(u32, part[at + 3])
+            w[i] = x
+            t[i] = add32(x, add[i])
+            i = i + 1
+            at = at + 4
+        }
+        i = 0
+        while i < 48 {
+            let x = w[(i + 1) & 15]
+            let y = w[(i + 14) & 15]
+            let near = rotr32(x, 7) ^ rotr32(x, 18) ^ (x >> 3)
+            let far = rotr32(y, 17) ^ rotr32(y, 19) ^ (y >> 10)
+            let z = add32(add32(add32(w[i & 15], near), w[(i + 9) & 15]), far)
+            w[i & 15] = z
+            t[i + 16] = add32(z, add[i + 16])
+            i = i + 1
+        }
+        let mut a = s0
+        let mut b = s1
+        let mut c = s2
+        let mut d = s3
+        let mut e = s4
+        let mut f = s5
+        let mut g = s6
+        let mut h = s7
+        i = 0
+        let mut both = b ^ c
+        let mut other = 0u32
+        while i <= 56 {
+            h = add32(h, t[i])
+            h = add32(h, ((f ^ g) & e) ^ g)
+            h = add32(h, rotr32(rotr32(rotr32(e, 14) ^ e, 5) ^ e, 6))
+            d = add32(d, h)
+            other = a ^ b
+            h = add32(h, (both & other) ^ b)
+            h = add32(h, rotr32(rotr32(rotr32(a, 9) ^ a, 11) ^ a, 2))
+            g = add32(g, t[i + 1])
+            g = add32(g, ((e ^ f) & d) ^ f)
+            g = add32(g, rotr32(rotr32(rotr32(d, 14) ^ d, 5) ^ d, 6))
+            c = add32(c, g)
+            both = h ^ a
+            g = add32(g, (other & both) ^ a)
+            g = add32(g, rotr32(rotr32(rotr32(h, 9) ^ h, 11) ^ h, 2))
+            f = add32(f, t[i + 2])
+            f = add32(f, ((d ^ e) & c) ^ e)
+            f = add32(f, rotr32(rotr32(rotr32(c, 14) ^ c, 5) ^ c, 6))
+            b = add32(b, f)
+            other = g ^ h
+            f = add32(f, (both & other) ^ h)
+            f = add32(f, rotr32(rotr32(rotr32(g, 9) ^ g, 11) ^ g, 2))
+            e = add32(e, t[i + 3])
+            e = add32(e, ((c ^ d) & b) ^ d)
+            e = add32(e, rotr32(rotr32(rotr32(b, 14) ^ b, 5) ^ b, 6))
+            a = add32(a, e)
+            both = f ^ g
+            e = add32(e, (other & both) ^ g)
+            e = add32(e, rotr32(rotr32(rotr32(f, 9) ^ f, 11) ^ f, 2))
+            d = add32(d, t[i + 4])
+            d = add32(d, ((b ^ c) & a) ^ c)
+            d = add32(d, rotr32(rotr32(rotr32(a, 14) ^ a, 5) ^ a, 6))
+            h = add32(h, d)
+            other = e ^ f
+            d = add32(d, (both & other) ^ f)
+            d = add32(d, rotr32(rotr32(rotr32(e, 9) ^ e, 11) ^ e, 2))
+            c = add32(c, t[i + 5])
+            c = add32(c, ((a ^ b) & h) ^ b)
+            c = add32(c, rotr32(rotr32(rotr32(h, 14) ^ h, 5) ^ h, 6))
+            g = add32(g, c)
+            both = d ^ e
+            c = add32(c, (other & both) ^ e)
+            c = add32(c, rotr32(rotr32(rotr32(d, 9) ^ d, 11) ^ d, 2))
+            b = add32(b, t[i + 6])
+            b = add32(b, ((h ^ a) & g) ^ a)
+            b = add32(b, rotr32(rotr32(rotr32(g, 14) ^ g, 5) ^ g, 6))
+            f = add32(f, b)
+            other = c ^ d
+            b = add32(b, (both & other) ^ d)
+            b = add32(b, rotr32(rotr32(rotr32(c, 9) ^ c, 11) ^ c, 2))
+            a = add32(a, t[i + 7])
+            a = add32(a, ((g ^ h) & f) ^ h)
+            a = add32(a, rotr32(rotr32(rotr32(f, 14) ^ f, 5) ^ f, 6))
+            e = add32(e, a)
+            both = b ^ c
+            a = add32(a, (other & both) ^ c)
+            a = add32(a, rotr32(rotr32(rotr32(b, 9) ^ b, 11) ^ b, 2))
+            i = i + 8
+        }
+        s0 = add32(s0, a)
+        s1 = add32(s1, b)
+        s2 = add32(s2, c)
+        s3 = add32(s3, d)
+        s4 = add32(s4, e)
+        s5 = add32(s5, f)
+        s6 = add32(s6, g)
+        s7 = add32(s7, h)
+        from = from + 64
     }
+    s[0] = s0
+    s[1] = s1
+    s[2] = s2
+    s[3] = s3
+    s[4] = s4
+    s[5] = s5
+    s[6] = s6
+    s[7] = s7
+    Status::Ok
 }
 
 fn sha256_block(s: mut u32[], data: u8[], k: u32[]) {
-    let mut w = own(u32, 64)
-    let mut i = 0
-    while i < 16 {
-        let at = i * 4
-        w[i] = (cast(u32, data[at]) << 24) | (cast(u32, data[at + 1]) << 16)
-            | (cast(u32, data[at + 2]) << 8) | cast(u32, data[at + 3])
-        i = i + 1
-    }
-    while i < 64 {
-        let x = w[i - 15]
-        let y = w[i - 2]
-        let s0 = rotr32(x, 7) ^ rotr32(x, 18) ^ (x >> 3)
-        let s1 = rotr32(y, 17) ^ rotr32(y, 19) ^ (y >> 10)
-        w[i] = add32(add32(add32(w[i - 16], s0), w[i - 7]), s1)
-        i = i + 1
-    }
-    let mut a = s[0]
-    let mut b = s[1]
-    let mut c = s[2]
-    let mut d = s[3]
-    let mut e = s[4]
-    let mut f = s[5]
-    let mut g = s[6]
-    let mut h = s[7]
-    i = 0
-    while i < 64 {
-        let ep1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
-        let ch = (e & f) ^ ((~e) & g)
-        let t1 = add32(add32(add32(add32(h, ep1), ch), k[i]), w[i])
-        let ep0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
-        let maj = (a & b) ^ (a & c) ^ (b & c)
-        let t2 = add32(ep0, maj)
-        h = g
-        g = f
-        f = e
-        e = add32(d, t1)
-        d = c
-        c = b
-        b = a
-        a = add32(t1, t2)
-        i = i + 1
-    }
-    s[0] = add32(s[0], a)
-    s[1] = add32(s[1], b)
-    s[2] = add32(s[2], c)
-    s[3] = add32(s[3], d)
-    s[4] = add32(s[4], e)
-    s[5] = add32(s[5], f)
-    s[6] = add32(s[6], g)
-    s[7] = add32(s[7], h)
+    let ignored = sha256_state_blocks(s, data[..64], k)
 }
 
 fn sha256_store(s: u32[], out: mut u8[]) {
@@ -114,8 +252,9 @@ fn sha256_feed(s: mut u32[], tail: mut u8[], used: u64, data: u8[], k: u32[]) ->
     let mut at = 0
     while at < len(data) {
         if have == 0 && len(data) - at >= 64 {
-            sha256_block(s, data[at..at + 64], k)
-            at = at + 64
+            let full = (len(data) - at) / 64 * 64
+            let ignored = sha256_state_blocks(s, data[at..at + full], k)
+            at = at + full
         } else {
             let mut take = 64 - have
             if take > len(data) - at { take = len(data) - at }
@@ -163,6 +302,36 @@ fn sha256_close(s: mut u32[], tail: mut u8[], used: u64, total: u64, k: u32[], o
     tail[63] = cast(u8, bits & 255)
     sha256_block(s, tail[..64], k)
     sha256_store(s, out)
+}
+
+pub fn sha256_state_finish(
+    s: mut u32[], tail: mut u8[], total: u64, k: u32[], out: mut u8[]
+) -> Status {
+    if len(s) < 8 || len(k) < 64 || len(tail) < 64 || len(out) < 32 {
+        return Status::Small
+    }
+    sha256_close(s, tail, total % 64, total, k, out[..32])
+    Status::Ok
+}
+
+pub fn sha256_hex(s: u32[], out: mut u8[]) -> Status {
+    if len(s) < 8 || len(out) < 64 { return Status::Small }
+    let mut w = 0
+    while w < 8 {
+        let word = s[w]
+        let mut i = 0
+        while i < 8 {
+            let n = cast(u64, (word >> (28 - 4 * i)) & 15u32)
+            if n < 10 {
+                out[w * 8 + i] = cast(u8, 48 + n)
+            } else {
+                out[w * 8 + i] = cast(u8, 87 + n)
+            }
+            i = i + 1
+        }
+        w = w + 1
+    }
+    Status::Ok
 }
 
 fn copy_u32_8(dst: mut u32[], src: u32[]) {
@@ -407,33 +576,86 @@ pub fn pbkdf2_hmac_sha256(password: u8[], salt: u8[], iterations: u64, dk_out: m
 }
 
 fn sha512_k(k: mut u64[]) {
-    let all = [
-        0x428a2f98d728ae22u64, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
-        0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
-        0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
-        0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
-        0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
-        0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
-        0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
-        0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
-        0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
-        0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
-        0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
-        0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
-        0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
-        0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
-        0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
-        0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
-        0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
-        0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
-        0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
-        0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817
-    ]
-    let mut i = 0
-    while i < 80 {
-        k[i] = all[i]
-        i = i + 1
-    }
+    k[0] = 0x428a2f98d728ae22u64
+    k[1] = 0x7137449123ef65cdu64
+    k[2] = 0xb5c0fbcfec4d3b2fu64
+    k[3] = 0xe9b5dba58189dbbcu64
+    k[4] = 0x3956c25bf348b538u64
+    k[5] = 0x59f111f1b605d019u64
+    k[6] = 0x923f82a4af194f9bu64
+    k[7] = 0xab1c5ed5da6d8118u64
+    k[8] = 0xd807aa98a3030242u64
+    k[9] = 0x12835b0145706fbeu64
+    k[10] = 0x243185be4ee4b28cu64
+    k[11] = 0x550c7dc3d5ffb4e2u64
+    k[12] = 0x72be5d74f27b896fu64
+    k[13] = 0x80deb1fe3b1696b1u64
+    k[14] = 0x9bdc06a725c71235u64
+    k[15] = 0xc19bf174cf692694u64
+    k[16] = 0xe49b69c19ef14ad2u64
+    k[17] = 0xefbe4786384f25e3u64
+    k[18] = 0x0fc19dc68b8cd5b5u64
+    k[19] = 0x240ca1cc77ac9c65u64
+    k[20] = 0x2de92c6f592b0275u64
+    k[21] = 0x4a7484aa6ea6e483u64
+    k[22] = 0x5cb0a9dcbd41fbd4u64
+    k[23] = 0x76f988da831153b5u64
+    k[24] = 0x983e5152ee66dfabu64
+    k[25] = 0xa831c66d2db43210u64
+    k[26] = 0xb00327c898fb213fu64
+    k[27] = 0xbf597fc7beef0ee4u64
+    k[28] = 0xc6e00bf33da88fc2u64
+    k[29] = 0xd5a79147930aa725u64
+    k[30] = 0x06ca6351e003826fu64
+    k[31] = 0x142929670a0e6e70u64
+    k[32] = 0x27b70a8546d22ffcu64
+    k[33] = 0x2e1b21385c26c926u64
+    k[34] = 0x4d2c6dfc5ac42aedu64
+    k[35] = 0x53380d139d95b3dfu64
+    k[36] = 0x650a73548baf63deu64
+    k[37] = 0x766a0abb3c77b2a8u64
+    k[38] = 0x81c2c92e47edaee6u64
+    k[39] = 0x92722c851482353bu64
+    k[40] = 0xa2bfe8a14cf10364u64
+    k[41] = 0xa81a664bbc423001u64
+    k[42] = 0xc24b8b70d0f89791u64
+    k[43] = 0xc76c51a30654be30u64
+    k[44] = 0xd192e819d6ef5218u64
+    k[45] = 0xd69906245565a910u64
+    k[46] = 0xf40e35855771202au64
+    k[47] = 0x106aa07032bbd1b8u64
+    k[48] = 0x19a4c116b8d2d0c8u64
+    k[49] = 0x1e376c085141ab53u64
+    k[50] = 0x2748774cdf8eeb99u64
+    k[51] = 0x34b0bcb5e19b48a8u64
+    k[52] = 0x391c0cb3c5c95a63u64
+    k[53] = 0x4ed8aa4ae3418acbu64
+    k[54] = 0x5b9cca4f7763e373u64
+    k[55] = 0x682e6ff3d6b2b8a3u64
+    k[56] = 0x748f82ee5defb2fcu64
+    k[57] = 0x78a5636f43172f60u64
+    k[58] = 0x84c87814a1f0ab72u64
+    k[59] = 0x8cc702081a6439ecu64
+    k[60] = 0x90befffa23631e28u64
+    k[61] = 0xa4506cebde82bde9u64
+    k[62] = 0xbef9a3f7b2c67915u64
+    k[63] = 0xc67178f2e372532bu64
+    k[64] = 0xca273eceea26619cu64
+    k[65] = 0xd186b8c721c0c207u64
+    k[66] = 0xeada7dd6cde0eb1eu64
+    k[67] = 0xf57d4f7fee6ed178u64
+    k[68] = 0x06f067aa72176fbau64
+    k[69] = 0x0a637dc5a2c898a6u64
+    k[70] = 0x113f9804bef90daeu64
+    k[71] = 0x1b710b35131c471bu64
+    k[72] = 0x28db77f523047d84u64
+    k[73] = 0x32caab7b40c72493u64
+    k[74] = 0x3c9ebe0a15c9bebcu64
+    k[75] = 0x431d67c49c100d4cu64
+    k[76] = 0x4cc5d4becb3e42b6u64
+    k[77] = 0x597f299cfc657e2au64
+    k[78] = 0x5fcb6fab3ad6faecu64
+    k[79] = 0x6c44198c4a475817u64
 }
 
 fn sha512_init(s: mut u64[]) {
@@ -448,7 +670,7 @@ fn sha512_init(s: mut u64[]) {
 }
 
 fn sha512_block(s: mut u64[], data: u8[], k: u64[]) {
-    let mut w = own(u64, 80)
+    let mut w = array(u64, 16)
     let mut i = 0
     while i < 16 {
         let mut val = 0
@@ -458,14 +680,6 @@ fn sha512_block(s: mut u64[], data: u8[], k: u64[]) {
             b = b + 1
         }
         w[i] = val
-        i = i + 1
-    }
-    while i < 80 {
-        let x = w[i - 15]
-        let y = w[i - 2]
-        let s0 = rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
-        let s1 = rotr64(y, 19) ^ rotr64(y, 61) ^ (y >> 6)
-        w[i] = add64(add64(add64(w[i - 16], s0), w[i - 7]), s1)
         i = i + 1
     }
     let mut a = s[0]
@@ -478,9 +692,20 @@ fn sha512_block(s: mut u64[], data: u8[], k: u64[]) {
     let mut h = s[7]
     i = 0
     while i < 80 {
+        let mut wi = 0u64
+        if i < 16 {
+            wi = w[i]
+        } else {
+            let x = w[(i + 1) & 15]
+            let y = w[(i + 14) & 15]
+            let s0 = rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
+            let s1 = rotr64(y, 19) ^ rotr64(y, 61) ^ (y >> 6)
+            wi = add64(add64(add64(w[i & 15], s0), w[(i + 9) & 15]), s1)
+            w[i & 15] = wi
+        }
         let ep1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41)
         let ch = ((f ^ g) & e) ^ g
-        let t1 = add64(add64(add64(add64(h, ep1), ch), k[i]), w[i])
+        let t1 = add64(add64(add64(add64(h, ep1), ch), k[i]), wi)
         let ep0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39)
         let maj = (a & b) | (c & (a | b))
         let t2 = add64(ep0, maj)
@@ -530,35 +755,108 @@ fn sha512_feed(s: mut u64[], tail: mut u8[], used: u64, data: u8[], k: u64[]) ->
     have
 }
 
-fn sha512_close(s: mut u64[], tail: mut u8[], used: u64, total: u64, k: u64[], out: mut u8[]) {
-    let mut at = used
-    tail[at] = 0x80u8
-    at = at + 1
-    if at > 112 {
-        while at < 128 {
-            tail[at] = 0u8
-            at = at + 1
-        }
-        sha512_block(s, tail[..128], k)
-        at = 0
-    }
-    while at < 119 {
-        tail[at] = 0u8
-        at = at + 1
-    }
-    tail[119] = cast(u8, total >> 61)
-    let bits = wrapping_mul(total, 8)
-    let mut b = 0
-    while b < 8 {
-        tail[127 - b] = cast(u8, (bits >> (8 * b)) & 255)
-        b = b + 1
-    }
-    sha512_block(s, tail[..128], k)
+fn sha512_store(s: u64[], out: mut u8[]) {
     let mut i = 0
     while i < 64 {
         out[i] = cast(u8, (s[i / 8] >> (56 - 8 * (i % 8))) & 255)
         i = i + 1
     }
+}
+
+fn sha512_pad_tail(tail: mut u8[], used: u64, total: u64) -> u64 {
+    let mut at = used
+    tail[at] = 0x80u8
+    at = at + 1
+    let mut extra = 0
+    if at > 112 {
+        while at < 128 {
+            tail[at] = 0u8
+            at = at + 1
+        }
+        extra = 1
+    }
+    while extra == 0 && at < 119 {
+        tail[at] = 0u8
+        at = at + 1
+    }
+    if extra == 0 {
+        tail[119] = cast(u8, total >> 61)
+        let bits = wrapping_mul(total, 8)
+        let mut b = 0
+        while b < 8 {
+            tail[127 - b] = cast(u8, (bits >> (8 * b)) & 255)
+            b = b + 1
+        }
+    }
+    extra
+}
+
+fn sha512_close(s: mut u64[], tail: mut u8[], used: u64, total: u64, k: u64[], out: mut u8[]) {
+    if sha512_pad_tail(tail, used, total) != 0 {
+        sha512_block(s, tail[..128], k)
+        let mut at = 0
+        while at < 119 {
+            tail[at] = 0u8
+            at = at + 1
+        }
+        tail[119] = cast(u8, total >> 61)
+        let bits = wrapping_mul(total, 8)
+        let mut b = 0
+        while b < 8 {
+            tail[127 - b] = cast(u8, (bits >> (8 * b)) & 255)
+            b = b + 1
+        }
+    }
+    sha512_block(s, tail[..128], k)
+    sha512_store(s, out)
+}
+
+pub fn sha512_state_init(s: mut u64[]) -> Status {
+    if len(s) < 8 { return Status::Small }
+    sha512_init(s)
+    Status::Ok
+}
+
+pub fn sha512_state_blocks(s: mut u64[], data: u8[]) -> Status {
+    if len(s) < 8 { return Status::Small }
+    if len(data) % 128 != 0 { return Status::Invalid }
+    let mut k = array(u64, 80)
+    sha512_k(k)
+    let mut at = 0
+    while at < len(data) {
+        sha512_block(s, data[at..at + 128], k)
+        at = at + 128
+    }
+    Status::Ok
+}
+
+pub fn sha512_state_finish(s: mut u64[], tail: u8[], total: u64, out: mut u8[]) -> Status {
+    if len(s) < 8 || len(out) < 64 { return Status::Small }
+    if len(tail) >= 128 { return Status::Invalid }
+    let mut last = array(u8, 128)
+    let mut i = 0
+    while i < len(tail) {
+        last[i] = tail[i]
+        i = i + 1
+    }
+    if sha512_pad_tail(last, len(tail), total) != 0 {
+        let ig_1 = sha512_state_blocks(s, last[..128])
+        let mut at = 0
+        while at < 119 {
+            last[at] = 0u8
+            at = at + 1
+        }
+        last[119] = cast(u8, total >> 61)
+        let bits = wrapping_mul(total, 8)
+        let mut b = 0
+        while b < 8 {
+            last[127 - b] = cast(u8, (bits >> (8 * b)) & 255)
+            b = b + 1
+        }
+    }
+    let ig_2 = sha512_state_blocks(s, last[..128])
+    sha512_store(s, out[..64])
+    Status::Ok
 }
 
 pub fn sha512(msg: u8[], out: mut u8[]) -> Status {

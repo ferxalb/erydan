@@ -15,6 +15,19 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+/* A call of the system that a test answers itself: its name, the registers x0
+   to x7 and what it says. */
+typedef struct {
+  const char *name;
+  const uint64_t *x;
+  void *processor;
+  uint64_t answer;
+  int error;         /* or 0 to leave what there was */
+  const char *wrong; /* ends the program */
+} ArmCall;
+/* The memory of the program, or NULL where it has none. */
+unsigned char *arm64_memory(const ArmCall *, uint64_t at, uint64_t bytes,
+                            bool write);
 typedef struct {
   /* What the program meets. */
   const char *input;
@@ -23,6 +36,10 @@ typedef struct {
   uint64_t most;     /* instructions, or 0 for a number that is enough */
   const char *const *arguments; /* after the name of the program */
   unsigned count;
+  const char *const *environment; /* up to a NULL, or NULL for an empty one */
+  /* Asked before the system that is here. False leaves the call to that. */
+  bool (*outside)(void *context, ArmCall *);
+  void *context;
   /* The one file there is, or NULL, and one that the program makes. */
   const char *file, *content;
   char made[2][64]; /* its name and what is in it */

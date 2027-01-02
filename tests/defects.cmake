@@ -35,14 +35,14 @@ if(NOT parts)
 endif()
 # Include the same configure and install inputs as a fresh source build.
 foreach(entry CMakeLists.txt LICENSE README.md cmake tooling compiler interpreter
-    include runtime driver tests examples benchmarks schemas docs editors)
+    include runtime driver templates tests examples benchmarks schemas docs editors)
   file(COPY "${root}/${entry}" DESTINATION "${work}/src")
 endforeach()
 set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
-set(direct context whole compose hostile separate flow modules streams access network forged_network bulk bulk_read straight turned)
-set(code bulk bulk_read lasting wide wide_two form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal scan forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
+set(direct context whole compose hostile separate flow modules streams access network store forged_network bulk bulk_read straight turned)
+set(code store bulk bulk_read lasting wide wide_two form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal scan forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served ewc std_edges std_client netx_servers streams access network http network_programs streams_programs access_programs)
 set(netx netx netx_engines netx_servers)
@@ -51,7 +51,7 @@ find_program(NODE node)
 if(NOT NODE)
   list(REMOVE_ITEM wasm wasm_host wasm_modules)
 endif()
-set(targets context_test whole_test guard_test compose_test hostile_test separate_test flow_test modules_test
+set(targets store_test context_test whole_test guard_test compose_test hostile_test separate_test flow_test modules_test
   compose_generated generated_tool native_test memory_generated witness_test forged_test mutant_test driver_test
   oom_test reach_test forged_memory_test forged_claims_test heap_test abi_test reciprocal_test scan_test facts_test runtime_test
   streams_test forged_streams_test streams_generated closed_probe erydan
@@ -847,7 +847,7 @@ plant(${f} "    s->unsettled += (uint64_t)r;" "    s->unsettled += 0;")
 set(f compiler/backend/native/x64/queue.c)
 plant(${f} "0x8d, 0x48, 0x18," "0x8d, 0x48, 0x17,")
 set(f compiler/backend/check/runtimes.c)
-plant(${f} "found->main += shift;" "")
+plant(${f} "SHIFTED;\n      found->main += shift;" "SHIFTED;")
 plant(${f} "return mains == !library;" "return mains < 2;")
 plant(${f} "    all[n++] = (unsigned char)external;
 " "    n++;
@@ -996,4 +996,5 @@ set(f compiler/backend/c/emit.c)
 plant(${f} "i->op == INDEX ? value : (used & USE_P) != 0;" "i->op == INDEX || (used & USE_P) != 0;")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_netx.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/defects_loops.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/defects_store.cmake")
 finish()

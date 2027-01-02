@@ -132,7 +132,7 @@ sh install.sh --uninstall --prefix "/opt/Erydan Preview"
 
 ## Build from source
 
-On macOS, see [building without CMake](../DEVELOPMENT.md#building-without-cmake)
+On macOS and on Linux on x86-64, see [building without CMake](../DEVELOPMENT.md#building-without-cmake)
 for the C17 bootstrap and subsequent incremental builds with `ery-build`.
 
 With CMake 4.5+ and a C17 compiler:

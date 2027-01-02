@@ -185,9 +185,11 @@ static unsigned entries_of(const char *path) {
   return n;
 }
 bool open_output(Build *b, const char *out) {
-  if (!private_directory(out) || !realpath(out, b->out))
+  char path[4096], full[PATH_MAX]; /* realpath may write all of that */
+  if (!private_directory(out) || !realpath(out, full) ||
+      strlen(full) >= sizeof b->out)
     return failed("cannot be used", out);
-  char path[4096];
+  memcpy(b->out, full, strlen(full) + 1);
   snprintf(path, sizeof path, "%s/lock", b->out);
   struct stat st;
   /* Only an empty directory becomes one of this kind. The second look is for a
@@ -355,12 +357,14 @@ static bool look(Tool *t) {
 #endif
   return true;
 }
+#ifdef __APPLE__
 static bool unchanged(const Tool *recorded) {
   Tool now = *recorded;
   return look(&now) && now.size == recorded->size &&
          now.seconds == recorded->seconds &&
          now.nanoseconds == recorded->nanoseconds;
 }
+bool has_openssl(void) { return false; } /* the system has TLS of its own */
 static void selection(char selected[1024], char developer[1024]) {
   const ssize_t n = readlink("/var/db/xcode_select_link", selected, 1023);
   selected[n > 0 ? n : 0] = 0;
@@ -401,3 +405,42 @@ bool find_tools(Build *b, bool confirm) {
   b->confirmed = true;
   return true;
 }
+#else
+/* Linux has its tools and the files of its C library in fixed places. So
+   nothing is asked of a process, and no path comes from the record of a build.
+ */
+#define LIBC_VERSION "/usr/include/features.h"
+#define OPENSSL_VERSION "/usr/include/openssl/opensslv.h"
+bool has_openssl(void) {
+  static const char *const places[] = {"/usr/lib/x86_64-linux-gnu/libssl.so",
+                                       "/usr/lib64/libssl.so",
+                                       "/usr/lib/libssl.so"};
+  bool library = false;
+  for (size_t k = 0; k < sizeof places / sizeof *places; k++)
+    library |= !access(places[k], R_OK);
+  return library && !access(OPENSSL_VERSION, R_OK);
+}
+/* The headers that state the versions stand for those of the system, which the
+   compiler does not name as inputs, as the settings of the SDK do on macOS. */
+static Digest settings_of(const Build *b) {
+  const Digest libc = file_digest(LIBC_VERSION);
+  if (!b->openssl)
+    return libc;
+  const Digest both[] = {libc, file_digest(OPENSSL_VERSION)};
+  return digest_of(both, sizeof both);
+}
+bool find_tools(Build *b, bool confirm) {
+  (void)confirm;
+  Toolchain now = {.cc.path = "/usr/bin/cc",
+                   .ar.path = "/usr/bin/ar",
+                   .ld.path = "/usr/bin/ld"};
+  b->have_tools = look(&now.cc) && look(&now.ar) && look(&now.ld) &&
+                  !access(LIBC_VERSION, R_OK);
+  if (!b->have_tools)
+    return failed("no cc, ar, ld and headers of a C library", "/usr");
+  now.sdk_settings = settings_of(b);
+  b->tools = now;
+  b->confirmed = true;
+  return true;
+}
+#endif

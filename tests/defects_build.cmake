@@ -25,10 +25,8 @@ plant(${f} "its_weight * time < weight * its_time" "its_weight < weight")
 plant(${f} "if holds[at] != 0 && (!across || is_kept(registers, reg)) {" "if holds[at] != 0 {")
 plant(${f} "        if p > 0 && p < 32 && is_vacant(registers, holds, p - 1, across) { return p - 1 }\n" "")
 plant(${f} "v >= len(place) || to < from ||" "v >= len(place) ||")
-# What tooling/build asks its planner, which only a host that has it shows.
-set(needs Darwin)
+# What tooling/build asks its planner.
 set(f tooling/erydan/plan.ery)
 plant(${f} "if mark[need] == 1 { return n + 1 + need }" "")
 plant(${f} "if then[i] != now[i] { return 4 }" "")
 plant(${f} "if dirty[cast(u64, deps[at])] != 0 { dirty[node] = 2 }" "dirty[node] = 2")
-set(needs "")

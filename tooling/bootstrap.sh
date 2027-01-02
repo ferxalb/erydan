@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds Erydan on macOS from a C compiler alone, without CMake or make:
+# Builds Erydan from a C compiler alone, without CMake or make, on macOS and on
+# Linux on x86-64:
 #
 #   sh tooling/bootstrap.sh OUT
 #
@@ -9,11 +10,11 @@
 # ery-build made.
 set -eu
 [ $# -eq 1 ] || { echo "usage: sh tooling/bootstrap.sh OUT" >&2; exit 2; }
-[ "$(uname -s)" = Darwin ] || { echo "bootstrap: macOS only" >&2; exit 1; }
-case $(uname -m) in
-  x86_64) target=x86_64-macos ;;
-  arm64) target=aarch64-macos ;;
-  *) echo "bootstrap: unknown architecture" >&2; exit 1 ;;
+case $(uname -s)-$(uname -m) in
+  Darwin-x86_64) target=x86_64-macos ;;
+  Darwin-arm64) target=aarch64-macos ;;
+  Linux-x86_64) target=x86_64-linux ;;
+  *) echo "bootstrap: macOS, or Linux on x86-64, only" >&2; exit 1 ;;
 esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 umask 077
@@ -32,8 +33,15 @@ if [ ! -e "$out/lock" ]; then
 fi
 [ ! -L "$out/lock" ] && [ "$(head -c 64 -- "$out/lock")" = 'ery-build 1' ] ||
   { echo "bootstrap: $1 is no directory of ery-build" >&2; exit 1; }
-cc=$(/usr/bin/xcrun --sdk macosx --find clang)
-sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+# The compiler with the arguments that every call has. ery-build on Linux takes
+# the same one.
+if [ "$target" = x86_64-linux ]; then
+  cc() { /usr/bin/cc "$@"; }
+else
+  clang=$(/usr/bin/xcrun --sdk macosx --find clang)
+  sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+  cc() { "$clang" -isysroot "$sdk" "$@"; }
+fi
 work=$(mktemp -d "$out/.boot-XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' HUP INT TERM
@@ -46,7 +54,7 @@ compile() {
   from=$1
   to=$work/$(printf '%s' "$from" | tr / _).o
   shift
-  "$cc" -isysroot "$sdk" -std=c17 -O2 -Iinclude -Icompiler "$@" -c "$from" -o "$to"
+  cc -std=c17 -O2 -Iinclude -Icompiler "$@" -c "$from" -o "$to"
   objects="$objects $(printf '%s' "$from" | tr / _).o"
 }
 
@@ -71,7 +79,7 @@ for source in $(sources core) $(sources c_writers) tooling/stage.c; do
 done
 compile "$work/library.c"
 # The names have no blanks: they are those of sources.
-(cd -- "$work" && "$cc" -isysroot "$sdk" $objects -o stage)
+(cd -- "$work" && cc $objects -o stage)
 
 "$work/stage" --native "$target" "$work/plan_part.o" "$work/plan_part.h" \
   tooling/erydan/plan.ery
@@ -82,6 +90,6 @@ objects=
 for source in $(sources builder) driver/sha256.c; do
   compile "$source" "-I$work" -Itooling/erydan -DERYDAN_NATIVE_PARTS
 done
-(cd -- "$work" && "$cc" -isysroot "$sdk" $objects plan_part.o revision_part.o -o ery-build)
+(cd -- "$work" && cc $objects plan_part.o revision_part.o -o ery-build)
 
 "$work/ery-build" --root "$root" --out "$out"

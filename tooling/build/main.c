@@ -51,13 +51,19 @@ int main(int argc, char **argv) {
 #if defined(__APPLE__) && defined(__x86_64__)
   b.arch = "x86_64";
   b.target = "x86_64-macos";
+  b.macos = true;
 #elif defined(__APPLE__) && defined(__aarch64__)
   b.arch = "arm64";
   b.target = "aarch64-macos";
+  b.macos = true;
+#elif defined(__linux__) && defined(__x86_64__)
+  b.arch = "x86_64";
+  b.target = "x86_64-linux";
 #else
-  failed("builds on macOS only", "this host");
+  failed("builds on macOS and on Linux on x86-64 only", "this host");
   return 1;
 #endif
+  b.openssl = has_openssl();
   watch_signals();
   char full[PATH_MAX], made_by[PATH_MAX];
   if (!realpath(root, full) || strlen(full) >= sizeof b.root)

@@ -221,8 +221,8 @@ if(check STREQUAL "affected")
     if(file MATCHES "^(driver|runtime|interpreter)/")
       need(sanitizers-macos "${file}")
     endif()
-    # The build engine knows macOS only, so the job of a pull request has no
-    # suite of it.
+    # The build engine has code for each system, and the job of a pull request runs
+    # only that for Linux.
     if(file MATCHES "^tooling/(build/|bootstrap\\.sh|sources\\.txt|erydan/(plan|macho_object)\\.ery)")
       need(sanitizers-macos "${file}")
     endif()

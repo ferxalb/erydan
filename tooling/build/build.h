@@ -75,6 +75,8 @@ typedef struct {
   bool have_tools, confirmed, commands;
   char root[2048], out[2048], scratch[2304];
   const char *arch, *target, *maker; /* `maker` in place of the built one */
+  bool macos,
+      openssl; /* the system, and whether Linux can compile with OpenSSL */
   uint32_t ran, fresh, processes;
 } Build;
 
@@ -102,11 +104,15 @@ bool make_directories(const Build *, const char *product);
 bool run_tool(Build *, char *const *args, char *said, size_t room);
 bool interrupted(void);
 void watch_signals(void);
-/* The compiler, linker and SDK of this host. Without `confirm` no process is
-   started while those of the record are still there, which only says what the
-   rules are made of. Before anything runs they are asked of xcrun again, so
-   that no path read from the output directory is ever executed. */
+/* The compiler, linker and SDK of this host, or on Linux the C library in place
+   of an SDK. On macOS no process is started without `confirm` while those of
+   the record are still there, which only says what the rules are made of.
+   Before anything runs they are asked of xcrun again, so that no path read from
+   the output directory is ever executed. Linux has them in fixed places. */
 bool find_tools(Build *, bool confirm);
+/* Whether the files that a program with OpenSSL is compiled and linked with are
+   where Linux has them. */
+bool has_openssl(void);
 
 /* recipe.c */
 uint32_t path_of(Build *, const char *path);

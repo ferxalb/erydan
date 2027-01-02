@@ -4,7 +4,7 @@ Use CMake 4.5+ and a hosted C17 compiler with exact 16/64-bit unsigned types and
 
 ## Building without CMake
 
-On macOS a C compiler and the SDK are enough to build `erydan`, `libery_netx.a` and the build engine itself ([ADR 035](docs/adr/035-build-engine.md)):
+A C compiler, with the SDK on macOS or `ld` and the headers of the C library on Linux on x86-64, is enough to build `erydan`, `libery_netx.a` and the build engine itself ([ADR 035](docs/adr/035-build-engine.md)). On Linux the engine takes `/usr/bin/cc`, and OpenSSL where the system has its development files:
 
 ```sh
 sh tooling/bootstrap.sh build-native             # once
@@ -12,7 +12,7 @@ build-native/ery-build --out build-native        # afterwards
 build-native/ery-build --out build-native --plan # what would run, and runs nothing
 ```
 
-Run them from the root of the clone, or give `--root`. `--explain` names each action that runs and why: 1 it never ran, 2 its command changed, 3 an input, 4 a product. Goals are `erydan`, `libery_netx.a` and `ery-build`. The sources are listed in tooling/sources.txt, which CMake reads too, so a new file is added there once. The warnings, the macros of the driver, the macOS deployment target of the runtime and the frameworks are in that file too and are stated once; tooling/build/product.txt has only what CMake says in its own terms. The suite `equivalence` fails when the two would compile or link differently. The suites, the gates, installing and releasing still need CMake.
+Run them from the root of the clone, or give `--root`. `--explain` names each action that runs and why: 1 it never ran, 2 its command changed, 3 an input, 4 a product. Goals are `erydan`, `libery_netx.a`, `ery-build` and on Linux `libery_netx_linux.a`, which native programs with `std::netx` need beside the driver. The sources are listed in tooling/sources.txt, which CMake reads too, so a new file is added there once. The warnings, the macros of the driver, the settings of the runtimes and the libraries of each system are in that file too and are stated once; tooling/build/product.txt has only what CMake says in its own terms. The suite `equivalence` fails when the two would compile or link differently. The suites, the gates, installing and releasing still need CMake.
 
 The `local` profile has the engine's suites `plan`, `builder` and `equivalence`, which build nothing of the product. `bootstrap` builds all of it from nothing and is in the full set only. Run it after a change to tooling/bootstrap.sh: `ctest --test-dir build-release -R '^bootstrap$'`.
 

@@ -22,7 +22,7 @@ Erydan is moving into Erydan, one part after another, and C is what it moves awa
 | of the build of Erydan itself, what has to run, in which order and why (tooling/erydan/plan.ery) | Erydan. The files, processes and publication of tooling/build are C ([ADR 035](adr/035-build-engine.md)) |
 | the rest of the compiler and driver, and the interpreter | C17 |
 
-The build turns the library into bytes of the compiler, and a program compiles the modules that it imports like its own. So the library passes the same validator and witness as any program. A C17 compiler and CMake, or on macOS the compiler alone, is all that a fresh clone needs, and nothing depends on an Erydan that was built before: `stage` (tooling/stage.c), which is the compiler as a library, makes the parts of the driver while it is built: an object and a header, or C.
+The build turns the library into bytes of the compiler, and a program compiles the modules that it imports like its own. So the library passes the same validator and witness as any program. A C17 compiler and CMake, or on macOS and Linux on x86-64 the compiler alone, is all that a fresh clone needs, and nothing depends on an Erydan that was built before: `stage` (tooling/stage.c), which is the compiler as a library, makes the parts of the driver while it is built: an object and a header, or C.
 
 ## Subsystems
 

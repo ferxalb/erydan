@@ -37,7 +37,12 @@ foreach(line IN LISTS source_lines)
     foreach(framework IN LISTS framework_names)
       list(APPEND macos_frameworks "-framework ${framework}")
     endforeach()
-  elseif(NOT line MATCHES "^(#.*|part .*|source .*)?$")
+  elseif(line MATCHES "^(linux|openssl) (define|flags) ([a-z_,]+) (.+)$")
+    string(REPLACE "," ";" groups "${CMAKE_MATCH_3}")
+    foreach(group IN LISTS groups)
+      list(APPEND ${CMAKE_MATCH_1}_${CMAKE_MATCH_2}_${group} "${CMAKE_MATCH_4}")
+    endforeach()
+  elseif(NOT line MATCHES "^(#.*|part .*|source .*|openssl libraries .*)?$") # which CMake finds
     message(FATAL_ERROR "tooling/sources.txt: a line that CMake does not read: ${line}")
   endif()
 endforeach()
@@ -95,9 +100,8 @@ add_dependencies(erydan made)
 target_link_libraries(erydan PRIVATE ery_wasm ery_self ${revision_object} ${digest64_object}
   ${ed25519_object} ${inspect_object} ${command_object})
 include(cmake/identity.cmake)
-# The build of the product without CMake, tooling/build. Its planner is a part,
-# and the host it knows is macOS.
-if(APPLE AND parts_target)
+# The build of the product without CMake, tooling/build. Its planner is a part.
+if(parts_target)
   add_executable(ery_build ${sources_builder} driver/sha256.c)
   set_target_properties(ery_build PROPERTIES OUTPUT_NAME ery-build)
   target_include_directories(ery_build PRIVATE compiler)
@@ -117,10 +121,9 @@ if(UNIX)
     find_package(OpenSSL QUIET)
     if(OpenSSL_FOUND)
       target_link_libraries(ery_netx PUBLIC OpenSSL::SSL OpenSSL::Crypto)
-      target_compile_definitions(ery_netx PRIVATE ERY_USE_OPENSSL=1)
+      target_compile_definitions(ery_netx PRIVATE ${openssl_define_netx})
       target_link_libraries(erydan PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-      target_compile_definitions(erydan PRIVATE ERY_USE_OPENSSL=1)
-      target_compile_definitions(erydan PRIVATE HOST_TLS_OPENSSL=1)
+      target_compile_definitions(erydan PRIVATE ${openssl_define_cli})
     endif()
   endif()
   target_compile_definitions(erydan PRIVATE ${driver_defines})
@@ -149,16 +152,12 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
      CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" AND
      CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(direct ON)
-    target_compile_definitions(erydan PRIVATE HOST_LD="${CMAKE_LINKER}"
-      HOST_TARGET="x86_64-linux")
-    # The runtime of std::netx that such a program is linked with. It has no C
-    # library, so nothing in it may ask for one: neither what a distribution adds
-    # to every compile nor a sanitizer.
+    string(REPLACE "@target@" "x86_64-linux" linux_define_cli "${linux_define_cli}")
+    target_compile_definitions(erydan PRIVATE HOST_LD="${CMAKE_LINKER}" ${linux_define_cli})
+    # The runtime of std::netx that such a program is linked with.
     add_library(ery_netx_linux STATIC ${sources_netx_linux})
     target_include_directories(ery_netx_linux PRIVATE include runtime/netx)
-    target_compile_options(ery_netx_linux PRIVATE -ffreestanding -fno-pic
-      -fno-stack-protector -fcf-protection=none -fno-asynchronous-unwind-tables
-      -U_FORTIFY_SOURCE)
+    target_compile_options(ery_netx_linux PRIVATE ${linux_flags_netx_linux})
     if(SANITIZE)
       target_compile_options(ery_netx_linux PRIVATE -fno-sanitize=all)
     endif()
@@ -335,22 +334,7 @@ if(BUILD_TESTING)
     add_test(NAME macho_parts_driver COMMAND macho_parts_test $<TARGET_FILE:erydan> .
       ${PROJECT_SOURCE_DIR}/examples/library/parts.ery)
   endif()
-  if(TARGET ery_build)
-    add_executable(plan_test tests/conformance/plan.c)
-    target_include_directories(plan_test PRIVATE ${made})
-    target_link_libraries(plan_test PRIVATE ${plan_object})
-    add_dependencies(plan_test made)
-    add_test(NAME plan COMMAND plan_test)
-    add_test(NAME builder COMMAND ${CMAKE_COMMAND} -Dbuilder=$<TARGET_FILE:ery_build>
-      -Dstage=$<TARGET_FILE:stage> -P ${PROJECT_SOURCE_DIR}/tests/conformance/builder.cmake)
-    set_tests_properties(builder PROPERTIES TIMEOUT 120)
-    add_test(NAME bootstrap COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
-      -Dtarget=${parts_target} -P ${PROJECT_SOURCE_DIR}/tests/conformance/bootstrap.cmake)
-    set_tests_properties(bootstrap PROPERTIES TIMEOUT 600)
-    add_test(NAME equivalence COMMAND ${CMAKE_COMMAND} -Droot=${PROJECT_SOURCE_DIR}
-      -Dbuilder=$<TARGET_FILE:ery_build> -Dcc=${CMAKE_C_COMPILER}
-      -P ${PROJECT_SOURCE_DIR}/tests/conformance/equivalence.cmake)
-  endif()
+  include(tests/builder.cmake)
   add_executable(lasting_test tests/conformance/lasting.c)
   target_link_libraries(lasting_test PRIVATE ery)
   target_include_directories(lasting_test PRIVATE compiler)

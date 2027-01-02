@@ -198,7 +198,7 @@ set(need_direct FALSE)
 set(need_x64 FALSE)
 set(need_macos FALSE)
 set(need_builder FALSE)
-if(TARGET ery_build) # macOS with parts in machine code
+if(TARGET ery_build) # a host with parts in machine code
   set(need_builder TRUE)
 endif()
 set(need_engine FALSE)

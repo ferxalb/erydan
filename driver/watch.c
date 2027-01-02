@@ -1,7 +1,7 @@
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* P_tmpdir */
 #include "watch.h"
 #include "project.h"
 #include <dirent.h>

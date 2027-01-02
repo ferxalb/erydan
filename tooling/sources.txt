@@ -9,9 +9,10 @@
 # and ery_writers are the two forms of those: `stage` links the first and the
 # driver the second. wasm, cli, cli_unix, cli_posix and netx are what they say.
 # netx_linux is the runtime of std::netx for native programs of x86_64-linux, which
-# has no C library. Only CMake builds for Linux.
+# has no C library.
 # Settings that both builds use are here too. `cflags` warnings are those of
-# every C source. A line that begins with `macos` holds on macOS only.
+# every C source. A line that begins with `macos` or `linux` holds on that system
+# only, and one with `openssl` on Linux where the files to compile with OpenSSL are.
 cflags -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow
 define cli,cli_unix,cli_posix MODULE_HOST
 macos define cli,cli_unix,cli_posix HOST_MACOS_TOOLCHAIN=1
@@ -20,6 +21,18 @@ macos define cli,cli_unix,cli_posix HOST_TARGET="@target@"
 macos define cli,cli_unix,cli_posix HOST_NETX=1
 macos flags netx -mmacosx-version-min=13.0
 macos frameworks Security CoreFoundation
+linux define cli,cli_unix,cli_posix HOST_TARGET="@target@"
+# Nothing in netx_linux may ask for a C library: neither what a distribution adds
+# to every compile nor a sanitizer.
+linux flags netx_linux -ffreestanding
+linux flags netx_linux -fno-pic
+linux flags netx_linux -fno-stack-protector
+linux flags netx_linux -fcf-protection=none
+linux flags netx_linux -fno-asynchronous-unwind-tables
+linux flags netx_linux -U_FORTIFY_SOURCE
+openssl define netx,cli,cli_unix,cli_posix ERY_USE_OPENSSL=1
+openssl define cli,cli_unix,cli_posix HOST_TLS_OPENSSL=1
+openssl libraries ssl crypto
 std io args fs text net http json netx web core console model site serve encoding crypto client store random time config
 # The files of the projects that `ery new` makes: a name and its file.
 starter cli_readme templates/cli/README.md

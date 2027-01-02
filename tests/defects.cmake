@@ -58,9 +58,9 @@ set(targets ambient_test store_test context_test whole_test guard_test compose_t
   access_test forged_access_test access_generated network_test forged_network_test network_generated
   library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test lasting_test wide_test wide_two_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
   wasm_test wasm_generated command_test stage)
-list(PREPEND code macho darwin arm64 inline netx_engines) # they take a second or two
+list(PREPEND code plan builder macho darwin arm64 inline netx_engines) # they take a second or two
 list(PREPEND direct netx_engines)
-list(APPEND targets macho_test darwin_test arm64_test inline_test)
+list(APPEND targets plan_test ery_build macho_test darwin_test arm64_test inline_test)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   list(PREPEND netx netx_linux)
   list(APPEND targets access_faults starved elf_netx_test netx_linux_test ery_netx_unoptimized erydan_lib64)
@@ -69,8 +69,6 @@ else() # these need that system, and a defect that only they notice survives her
   list(REMOVE_ITEM targets oom_test mutant_test)
   list(PREPEND code macho_programs macho_netx)
   list(APPEND targets macho_netx_test)
-  list(PREPEND code plan builder)
-  list(APPEND targets plan_test ery_build)
 endif()
 prepare()
 

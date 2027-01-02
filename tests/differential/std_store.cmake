@@ -237,21 +237,33 @@ foreach(mode IN LISTS modes)
   # no such call (45 ENOTSUP, 25 ENOTTY, 22 EINVAL) does fsync take its place. An
   # error of the disk (5 EIO) is one of the commit, and fsync cannot hide it.
   if(sync_tool)
-    set(first "${work}/first-open-${mode}")
-    file(MAKE_DIRECTORY "${first}")
-    foreach(error 2 5)
-      if(error STREQUAL "2")
-        set(want 3)
-      else()
-        set(want 6)
+    # A creating open of the lock can say ENOENT (2) while another creates it,
+    # so it is asked for up to 8 times. An error that stays, as in a directory
+    # that is gone, fails the commit, and so does any other (5 EIO) at once.
+    foreach(case "2 1 0" "2 7 0" "2 8 6" "2 always 6" "5 1 6")
+      string(REPLACE " " ";" case "${case}")
+      list(GET case 0 error)
+      list(GET case 1 times)
+      list(GET case 2 want)
+      set(first "${work}/first-open-${mode}")
+      file(REMOVE_RECURSE "${first}" "${first}.log")
+      file(MAKE_DIRECTORY "${first}")
+      set(often "STORE_LOCK_OPEN_TIMES=${times}")
+      if(times STREQUAL "always")
+        set(often --unset=STORE_LOCK_OPEN_TIMES)
       endif()
-      execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${often}
         "DYLD_INSERT_LIBRARIES=${sync_tool}" "STORE_LOCK_OPEN_ERROR=${error}"
         "STORE_SYNC_LOG=${first}.log" "ERYDAN_STORE_DIR=${first}"
         ${run_cmd} init TIMEOUT 15 RESULT_VARIABLE rc)
-      if(NOT rc STREQUAL want OR EXISTS "${first}.log" OR
-         EXISTS "${first}/snapshot.ery" OR EXISTS "${first}/snapshot.tmp")
-        message(FATAL_ERROR "${mode}: lock open error ${error} expected ${want} before publication, got ${rc}")
+      set(published FALSE)
+      if(EXISTS "${first}/snapshot.ery")
+        set(published TRUE)
+      endif()
+      if(NOT rc STREQUAL want OR EXISTS "${first}/snapshot.tmp" OR
+         (want STREQUAL "0" AND NOT published) OR
+         (NOT want STREQUAL "0" AND (published OR EXISTS "${first}.log")))
+        message(FATAL_ERROR "${mode}: lock open error ${error}, ${times} times: expected ${want}, got ${rc}")
       endif()
     endforeach()
     foreach(case "none 0 FF" "45 0 FsFs" "25 0 FsFs" "22 0 FsFs" "5 6 F")

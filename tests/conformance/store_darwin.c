@@ -22,8 +22,9 @@ static uint64_t state[STATE / 8];
 static uint64_t *state_ptr = state;
 static uint64_t slots[4];
 static int err_val;
-static bool live_exists, lock_busy, lock_creation_race, fail_tmp_fsync,
-    fail_rename, fail_dir_fsync, fail_lock_close;
+static bool live_exists, lock_busy, fail_tmp_fsync, fail_rename,
+    fail_dir_fsync, fail_lock_close;
+static unsigned lock_lost, lock_opens; /* opens of the lock that find none */
 static bool did_rename, did_unlink_tmp;
 static int no_full;              /* the error of every F_FULLFSYNC, or 0 */
 static unsigned fulls, plains;   /* how often each was asked */
@@ -34,12 +35,13 @@ static int *fake_errno(void) { return &err_val; }
 static int fake_openat(int dir, const char *path, int flags, ...) {
   (void)flags;
   REQUIRE(dir == FAKE_DIR);
-  if (!strcmp(path, "snapshot.lock") && lock_creation_race) {
-    err_val = ENOENT;
-    return -1;
-  }
-  if (!strcmp(path, "snapshot.lock"))
+  if (!strcmp(path, "snapshot.lock")) {
+    if (lock_opens++ < lock_lost) {
+      err_val = ENOENT;
+      return -1;
+    }
     return FAKE_LOCK;
+  }
   if (!strcmp(path, "snapshot.ery")) {
     if (!live_exists) {
       err_val = ENOENT;
@@ -200,7 +202,8 @@ static void put_le(unsigned char *p, size_t at, uint64_t v) {
 static void reset(void) {
   live_exists = false;
   lock_busy = false;
-  lock_creation_race = false;
+  lock_lost = 0;
+  lock_opens = 0;
   fail_tmp_fsync = false;
   fail_rename = false;
   fail_dir_fsync = false;
@@ -256,11 +259,18 @@ int main(void) {
   REQUIRE(call_commit(commit_fn, 0, snap, sizeof snap) ==
               ((uint64_t)STORE_BUSY << 32) &&
           !did_rename);
+  /* A first creation that races is asked for again, up to 8 times in all. */
+  for (unsigned lost = 1; lost < 8; lost += 6) {
+    reset();
+    lock_lost = lost;
+    REQUIRE(call_commit(commit_fn, 0, snap, sizeof snap) == 56 && did_rename &&
+            lock_opens == lost + 1);
+  }
   reset();
-  lock_creation_race = true;
+  lock_lost = 100; /* a directory that is gone */
   REQUIRE(call_commit(commit_fn, 0, snap, sizeof snap) ==
-              ((uint64_t)STORE_BUSY << 32) &&
-          !did_rename && !did_unlink_tmp);
+              ((uint64_t)STORE_FAILED << 32) &&
+          !did_rename && !did_unlink_tmp && lock_opens == 8);
   /* 3. fsync(tmp_fd) failure before rename -> STORE_FAILED, unlinks tmp */
   reset();
   fail_tmp_fsync = true;

@@ -2,7 +2,8 @@
    disk, for std_store (ADR 038). STORE_SYNC_LOG names a file that gets `F` for
    each F_FULLFSYNC and `s` for each fsync. STORE_SYNC_ERROR is the error that
    every F_FULLFSYNC then has. STORE_LOCK_OPEN_ERROR fails the lock open by
-   that error. All other calls go on unchanged. */
+   that error, as often as STORE_LOCK_OPEN_TIMES says or else every time. All
+   other calls go on unchanged. */
 #define _DARWIN_C_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -37,7 +38,10 @@ static int own_fsync(int fd) {
 }
 static int own_openat(int fd, const char *name, int flags, ...) {
   const char *error = getenv("STORE_LOCK_OPEN_ERROR");
-  if (error && !strcmp(name, "snapshot.lock")) {
+  const char *times = getenv("STORE_LOCK_OPEN_TIMES");
+  static int failed;
+  if (error && !strcmp(name, "snapshot.lock") &&
+      (!times || failed++ < atoi(times))) {
     errno = atoi(error);
     return -1;
   }

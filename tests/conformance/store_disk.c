@@ -40,6 +40,10 @@ long disk_open(Disk *d, int directory, const char *name, DiskOpen how) {
   if (no)
     return no;
   DiskFile *f = &d->file[k];
+  if (k == LOCK_FILE && d->lost) {
+    d->lost--;
+    return -NO_FILE;
+  }
   if (f->closed)
     return -(long)f->closed;
   if (!f->there && !how.creates)

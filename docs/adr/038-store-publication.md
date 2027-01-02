@@ -28,9 +28,12 @@ the header subset necessary for publication and treats the payload as bytes.
 Compare the live generation under the writer lock. A mismatch returns
 `Conflict`, contention returns `Busy`, and invalid current metadata aborts
 publication. Readers can retain an old snapshot while a writer publishes.
-On macOS the first concurrent opens of the writer lock can return `ENOENT`
-even with `O_CREAT`. The lock open treats that result as `Busy` before
-touching the live or temporary snapshot.
+On macOS a creating open of the writer lock that races another first one can
+return `ENOENT` even with `O_CREAT`, and the next attempt finds the file. The
+lock open is made up to 8 times in all. A directory that was removed after it
+was opened keeps returning `ENOENT`, and its link count does not show the
+removal, so the commit is then `Failed`, before it touches the live or
+temporary snapshot.
 
 The snapshot example implements the header check and generation comparison
 in Erydan. The check takes the current generation as an input. The native

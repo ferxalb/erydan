@@ -41,6 +41,7 @@ typedef struct {
   size_t piece;   /* the most that one call moves, or 0 for all */
   unsigned fails; /* the call that fails, from 1, or 0 */
   DiskError how;
+  unsigned lost;  /* the opens of the lock that still find no file */
   /* What has happened. */
   char calls[CALLS_KEPT];
   unsigned count;

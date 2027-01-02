@@ -537,8 +537,22 @@ static const uint32_t store[] = {
     /* A concurrent first open of snapshot.lock can report ENOENT on macOS. */
     0xb1000a9f, /* 808: cmn x20, #ENOENT */
     0x54ffdf81, /* 80c: b.ne 0x3fc */
-    0xd2c00060, /* 810: mov x0, #0x300000000 (STORE_BUSY) */
-    0x17ffff7b, /* 814: b 0x600 */
+    /* It is asked for up to 8 times in all, and w26 counts what is left. */
+    0x528000fa, /* 810: mov w26, #0x7 */
+    0xd28d85c1, /* 814: mov x1, #0x6c2e */
+    0xf2ac6de1, /* 818: movk x1, #0x636f, lsl #16 */
+    0xf2c00d61, /* 81c: movk x1, #0x6b, lsl #32 */
+    0x52804028, /* 820: mov w8, #0x201 */
+    0x2a080322, /* 824: orr w2, w25, w8 */
+    0xaa1503e0, /* 828: mov x0, x21 */
+    0x97fffea1, /* 82c: bl 0x2b0 */
+    0xaa0003f4, /* 830: mov x20, x0 */
+    0xb6ffdcc0, /* 834: tbz x0, #0x3f, 0x3cc */
+    0xb1000a9f, /* 838: cmn x20, #ENOENT */
+    0x54ffde01, /* 83c: b.ne 0x3fc */
+    0x7100075a, /* 840: subs w26, w26, #0x1 */
+    0x54fffe81, /* 844: b.ne 0x814 */
+    0x17fffeed, /* 848: b 0x3fc */
 };
 static const ArmJoint store_joint[] = {
     {0x4c, EXTERNAL_SIGACTION},

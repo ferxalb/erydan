@@ -559,11 +559,17 @@ static const char *followed(On *on, const char *system, bool drive) {
       why = holds(on, system, &d, &ask);                                       \
   } while (0)
   TRY(none, "a read of nothing", false, SPACE, MISSING, "o");
+  /* macOS asks for the lock up to 8 times in all, Linux once. */
   Disk opening = none;
-  opening.fails = 1;
-  opening.how = NO_FILE;
+  opening.lost = 1;
   TRY(opening, "a racing first open of the writer lock", true, 0,
-      drive ? BUSY : FAILED, "l");
+      drive ? FINE : FAILED, drive ? "lltkounwFcmFc" : "l");
+  opening.lost = 7;
+  TRY(opening, "the last attempt to open the writer lock", true, 0,
+      drive ? FINE : FAILED, drive ? "lllllllltkounwFcmFc" : "l");
+  opening.lost = 8;
+  TRY(opening, "a writer lock that is never there", true, 0, FAILED,
+      drive ? "llllllll" : "l");
   TRY(none, "a commit after none", true, 1, CONFLICT, "ltkoc");
   TRY(one, "a second first commit", true, 0, CONFLICT, "ltkotrcc");
   Disk other = one;

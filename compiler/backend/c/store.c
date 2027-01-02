@@ -89,6 +89,9 @@ void store_functions(FILE *out, Reach r) {
             "struct stat st;\n"
             "uint8_t hdr[32];\n"
             "ssize_t r;\n"
+            "#ifdef __APPLE__\n"
+            "int tries=0;\n"
+            "#endif\n"
             "if(exp==UINT64_MAX||!ery_store_hdr(p,n,&prop)||prop!=exp+1)"
             "return UINT64_C(%" PRIu64 ");\n"
             "if(ery_store_fd<0)return UINT64_C(%" PRIu64 ");\n"
@@ -97,7 +100,7 @@ void store_functions(FILE *out, Reach r) {
             "O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC,0600);\n"
             "if(lock_fd<0&&errno==EINTR)goto lock_open;\n"
             "#ifdef __APPLE__\n"
-            "if(lock_fd<0&&errno==ENOENT)return UINT64_C(%" PRIu64 ");\n"
+            "if(lock_fd<0&&errno==ENOENT&&++tries<8)goto lock_open;\n"
             "#endif\n"
             "if(lock_fd<0)return (uint64_t)(errno==ELOOP||errno==ENXIO?%d:%d)"
             "<<%d;\n"
@@ -165,8 +168,7 @@ void store_functions(FILE *out, Reach r) {
             "return why<<%d|(why==%d?n:0);\n"
             "}\n",
             STORE_FAILED, (uint64_t)STORE_INVALID << OUTCOME_SHIFT,
-            (uint64_t)STORE_FAILED << OUTCOME_SHIFT,
-            (uint64_t)STORE_BUSY << OUTCOME_SHIFT, STORE_INVALID,
+            (uint64_t)STORE_FAILED << OUTCOME_SHIFT, STORE_INVALID,
             STORE_FAILED, OUTCOME_SHIFT, STORE_FAILED, STORE_INVALID,
             STORE_BUSY, STORE_FAILED, STORE_INVALID, STORE_FAILED, STORE_FAILED,
             STORE_INVALID, STORE_FAILED, STORE_INVALID, STORE_FAILED,

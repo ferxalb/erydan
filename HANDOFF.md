@@ -186,17 +186,24 @@ and 20 for the request ID. The declaration limit is 80 with the same type
 encoding, as recorded in ADR 039 and the grammar. `modules`, `backend_core`,
 `macho_netx`, `types` and `direct` passed in Release on `macOS 26 x86_64`.
 The declared type boundary has a planted validator defect for `types`.
-Review of the C test files above 700 lines found that `modules.c`,
+Review of the files above 700 lines that this change touches: `modules.c`,
 `resource.c` and `types.c` still cover their existing responsibilities.
+`compiler/backend/check/runtimes.c` (732 lines) has one, to know every runtime
+by its bytes. Most of it is the tables of digests.
+`tests/conformance/store_followed.c` (705 lines) has one, to follow the store
+runtimes of two processors against the same model. The two drivers are the part
+to move out if it grows.
 
 Before the store correction, `project` returned 500 for a concurrent first
 creation on `macOS 26 x86_64`. The opening of `snapshot.lock` could report
-`ENOENT` with `O_CREAT`. The macOS host adapters and both native runtimes report
-`Busy` in that case so the existing caller can retry. The rule belongs to the
-host operation since Erydan cannot observe the failed lock open. `project`,
-`store`, `store_darwin` and `std_store` pass on `macOS 26 x86_64`, Release. `std_store`
-compares the interpreter, generated C and native results against the expected
-status for `ENOENT` and `EIO` and checks that neither touches a snapshot.
+`ENOENT` with `O_CREAT`. The macOS host adapters and both native runtimes make
+that open up to 8 times in all and then report `Failed`, so a directory that was
+removed is a permanent fault and not `Busy`. A probe on that host hit `ENOENT`
+in most contended creations and never needed more than a second attempt. The
+rule belongs to the host operation since Erydan cannot observe the failed lock
+open. `std_store` compares the interpreter, generated C and native results for
+an `ENOENT` that passes, one that stays and `EIO`. `store` and `store_darwin`
+hold the bound in the runtimes.
 Execution on macOS arm64 and Linux x86_64 is pending. The next step of ADR 040
 is still a declared memory budget with startup admission checks.
 The final Release `local` profile passed all 111 suites on `macOS 26 x86_64`.

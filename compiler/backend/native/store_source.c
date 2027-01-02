@@ -366,10 +366,11 @@ BODY u64 store_commit_body(u64 expected, const u8 *from, u64 n,
   const int at = state->directory;
   if (at < 0)
     return SAY(FAILED);
-  const long lock = opened(at, LOCK, TO_LOCK);
+  long lock = opened(at, LOCK, TO_LOCK);
 #ifdef __APPLE__
-  if (lock == -ENOENT)
-    return SAY(BUSY);
+  /* A racing first creation passes at once. A directory that is gone does not. */
+  for (u32 tries = 1; lock == -ENOENT && tries < 8; tries++)
+    lock = opened(at, LOCK, TO_LOCK);
 #endif
   if (lock < 0)
     return SAY(unopened(lock));

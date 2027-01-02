@@ -86,6 +86,17 @@ static StoreMoved store_read(void *ctx, unsigned char *to, size_t n) {
     said = (StoreMoved){STORE_FAILED, 0};
   return said;
 }
+/* macOS can answer ENOENT to a creating open that races another first one, and
+   the next attempt finds the file. A directory that is gone keeps that answer,
+   so the attempts are few and the commit then fails. */
+static int open_lock(int dirfd) {
+  int fd = open_rel(dirfd, "snapshot.lock", O_WRONLY | O_CREAT, 0600);
+#ifdef __APPLE__
+  for (int tries = 1; fd < 0 && errno == ENOENT && tries < 8; tries++)
+    fd = open_rel(dirfd, "snapshot.lock", O_WRONLY | O_CREAT, 0600);
+#endif
+  return fd;
+}
 static StoreMoved store_commit(void *ctx, uint64_t expected,
                                const unsigned char *from, size_t n) {
   uint64_t prop = 0;
@@ -95,13 +106,7 @@ static StoreMoved store_commit(void *ctx, uint64_t expected,
   const int dirfd = *(const int *)ctx;
   if (dirfd < 0)
     return (StoreMoved){STORE_FAILED, 0};
-  const int lock_fd =
-      open_rel(dirfd, "snapshot.lock", O_WRONLY | O_CREAT, 0600);
-#ifdef __APPLE__
-  /* Concurrent first opens can report ENOENT even with O_CREAT. */
-  if (lock_fd < 0 && errno == ENOENT)
-    return (StoreMoved){STORE_BUSY, 0};
-#endif
+  const int lock_fd = open_lock(dirfd);
   if (lock_fd < 0)
     return (StoreMoved){errno == ELOOP || errno == ENXIO ? STORE_INVALID
                                                          : STORE_FAILED,

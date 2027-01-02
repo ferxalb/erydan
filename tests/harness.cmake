@@ -27,7 +27,7 @@ set(NOT_RUN "\\*\\*\\*Not Run|Could not find executable|Unable to find executabl
 
 # The suites of the server of the edition and their programs, with those of TLS
 # where its clients are.
-set(web serve_burst serve_watch serve stream_web)
+set(web edition_2027 serve_burst serve_watch serve stream_web) # handler blocks are in the first
 set(web_targets serve_test serve_burst_test serve_watch_test stream_web_test)
 if(EXISTS /usr/bin/openssl AND EXISTS /usr/bin/curl)
   list(APPEND web serve_tls)

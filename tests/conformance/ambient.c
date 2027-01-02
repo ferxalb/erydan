@@ -120,6 +120,8 @@ static void test_validator(void) {
       BREAKS(copy.ins[i.arg[0]].elem = U16);
       BREAKS(copy.ins[at].arg[0] = i.arg[1]);
       BREAKS(copy.ins[at].arg[1] = i.arg[0]);
+      /* Each fits the other place but for this: the name is only lent to read. */
+      BREAKS((copy.ins[at].arg[0] = i.arg[1], copy.ins[at].arg[1] = i.arg[0]));
     }
     release(p);
   }
@@ -355,12 +357,14 @@ typedef struct {
   const Program *p;
   unsigned op, seen;
 } Forged;
+static const char *why; /* of the last refusal */
 static bool takes(const IR *ir, unsigned function, const Claim *c) {
   Layout layout;
   layout_all(ir, &layout);
   Witness *w = witness_open(ir, &layout);
   REQUIRE(w);
   const bool yes = witness_function(w, function, c);
+  why = yes ? NULL : witness_reason(w);
   witness_close(w);
   return yes;
 }
@@ -402,6 +406,8 @@ static void forge(void *context, unsigned function, Claim *made) {
     const unsigned name = ir.ins[at].arg[0];
     ir.ins[at].arg[0] = ir.ins[at].arg[1];
     REQUIRE(!takes(&ir, function, &claim));
+    /* By the rule itself: the other operands are not what the code asks for. */
+    REQUIRE(!strcmp(why, "a setting is read over its name"));
     ir.ins[at].arg[0] = name;
   }
   REQUIRE(takes(&ir, function, &claim));

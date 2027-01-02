@@ -141,28 +141,47 @@ static void test_validator_rules(void) {
       sc = j;
   }
   REQUIRE(sr != UINT32_MAX && sc != UINT32_MAX);
-  IR *copy = malloc(sizeof *copy);
+  IR *copy = calloc(1, sizeof *copy);
   REQUIRE(copy);
   /* Mutate STORE_READ: wrong arity, wrong result type, read-only param. */
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sr].n = 2;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sr].type = BOOL;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[copy->ins[sr].arg[0]].type = VIEW;
   REQUIRE(!validate(copy));
   /* Mutate STORE_COMMIT: wrong arity, wrong element type, wrong gen type. */
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sc].n = 1;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[copy->ins[sc].arg[1]].elem = U64;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sc].arg[0] = copy->ins[sc].arg[1];
   REQUIRE(!validate(copy));
+  /* A generation of another type, which its callers hand over as such, so that
+     no other rule refuses it. */
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  copy->ins[copy->ins[sc].arg[0]].type = BOOL;
+  unsigned in = 0;
+  while (sc < copy->f[in].first || sc >= copy->f[in].end)
+    in++;
+  for (unsigned j = 0; j < copy->count; j++)
+    if (copy->ins[j].op == CALL && copy->ins[j].target == in)
+      copy->ins[copy->ins[j].arg[0]].type = BOOL;
+  REQUIRE(!validate(copy));
+  ir_discard(copy);
   free(copy);
   release(base);
 }

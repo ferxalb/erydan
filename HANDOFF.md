@@ -406,9 +406,14 @@ Run on `Ubuntu 24 x86_64`:
 - The `local` profile passed all 113 suites on the files of this change.
 
 **Not finished:** the planted defects that `tooling/affected.cmake` names for
-the changes since 5850316, which include all those of 2027 with 3 and 5. The
-first 86 of about 365 were all noticed. Campaigns and the longer mutation have
-not run.
+the changes since 5850316, which include all those of 2027. Of the first 335 of
+about 365, 327 were noticed and 8 were not, for three reasons, none of them in
+the compiler. `tests/harness.cmake` and `tests/defects.cmake` did not ask
+`edition_2027` about `serve.c` and the modules of std, where five of them are.
+`store` changed a copy that shared its instructions with the original, so every
+check after the first refused for the first reason. `ambient` had two cases that
+another rule refused. All three are corrected, and planting the 8 again is
+pending, as are campaigns and the longer mutation.
 
 Not changed by this: names of hosts and TLS in native code need the C backend on
 Linux, dynamic libraries are made for macOS alone, and `aarch64-linux` stays

@@ -359,11 +359,16 @@ static bool emit(const Program *program, const Target *target, Mode mode,
                     (Needs){.memory = w.stateful,
                             .streams = uses_streams(program),
                             .mode = mode,
-                            .arguments = uses_effect(program, EFFECT_ARGUMENTS),
+                            .arguments = uses_effect(program, EFFECT_ARGUMENTS) ||
+                                         uses_effect(program, EFFECT_SETTING),
                             .files = uses_effect(program, EFFECT_READ_FILE) ||
                                      uses_effect(program, EFFECT_CREATE_FILE),
                             .network = legacy_net,
-                            .store = uses_store(program)},
+                            .store = uses_store(program),
+                            .entropy = uses_effect(program, EFFECT_ENTROPY),
+                            .wall_clock =
+                                uses_effect(program, EFFECT_WALL_CLOCK),
+                            .setting = uses_effect(program, EFFECT_SETTING)},
                     target, &x, out, image, o, e);
   begin(o, STAGES);
   if (!ok) {

@@ -702,6 +702,8 @@ bool arm64_run(const Object *o, ArmRun *run) {
     }
   }
   Region *lent = NULL;
+  if (run->lends && !run->entry)
+    ok &= region(&p, ARM64_LENT_AT, ARM64_LENT, true) != NULL;
   if (run->entry) {
     memcpy(p.x, run->given, sizeof run->given);
     if (ok)

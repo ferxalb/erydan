@@ -277,6 +277,34 @@ static bool stored_op(Witness *w, const Inst *i, unsigned at) {
   set_value(w, v, w->reg[R_AX] = t_name(&w->terms, NAME_RESULT, v));
   return true;
 }
+/* Random bytes, the time of day and a setting (ADR 039): the one routine of the
+   operation, with the parameters that it names. The value of a setting is not
+   written over its name. */
+static bool ambient_op(Witness *w, const Inst *i, unsigned at) {
+  static const unsigned char into[] = {R_DI, R_SI, R_DX, R_CX};
+  Term asked[4] = {0};
+  const unsigned operands = i->op == ENTROPY ? 1 : i->op == SETTING ? 2 : 0;
+  if (i->type != U64 || i->n != operands)
+    return refuse(w, "a fact of the host has other operands");
+  if (operands == 2 && i->arg[0] == i->arg[1])
+    return refuse(w, "a setting is read over its name");
+  for (unsigned k = 0; k < operands; k++)
+    if (!offered(w, i->arg[k], at, k + 1 == operands, asked + 2 * k))
+      return false;
+  if (!runtime(w, i->op == ENTROPY      ? ROUTINE_ENTROPY
+                  : i->op == WALL_CLOCK ? ROUTINE_WALL_CLOCK
+                                        : ROUTINE_SETTING))
+    return false;
+  for (unsigned k = 0; k < 2 * operands; k++)
+    if (w->reg[into[k]] != asked[k])
+      return refuse(w, "a fact of the host is asked for something else");
+  returned(w, 0);
+  if (operands)
+    changed(w, i->arg[operands - 1], 0);
+  const uint32_t v = value_at(w, at);
+  set_value(w, v, w->reg[R_AX] = t_name(&w->terms, NAME_RESULT, v));
+  return true;
+}
 /* A socket or the clock: the same for a cell, which is a slice of bytes, before
    or after a number or other bytes. What is lent to an operation counts as
    written, whether its bytes change or the system's idea of it. */
@@ -541,6 +569,10 @@ bool follow_storage(Witness *w, unsigned at) {
   case STORE_READ:
   case STORE_COMMIT:
     return stored_op(w, i, at);
+  case ENTROPY:
+  case WALL_CLOCK:
+  case SETTING:
+    return ambient_op(w, i, at);
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:

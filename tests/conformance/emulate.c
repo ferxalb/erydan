@@ -47,7 +47,7 @@ static int constant_bytes(unsigned op, unsigned extension, unsigned word,
   if ((op >= 0x50 && op < 0x60) || op == 0x63 || (op >= 0x84 && op <= 0x8b) ||
       op == 0x8d || (op >= 0x90 && op <= 0x99) || op == 0xa4 || op == 0xaa ||
       op == 0xab ||
-      op == 0xc3 || (op >= 0xd0 && op <= 0xd3))
+      op == 0xc3 || op == 0xc9 || (op >= 0xd0 && op <= 0xd3))
     return 0;
   if ((op >= 0x70 && op < 0x80) || op == 0x80 || op == 0x83 || op == 0xa8 ||
       (op >= 0xb0 && op < 0xb8) || op == 0xc0 || op == 0xc1 || op == 0xc6 ||
@@ -162,7 +162,8 @@ static void plain_form(Instruction *i) {
   unsigned op = i->op;
   bool jump = i->form.conditional || op == 0xe8 || op == 0xe9 || op == 0xeb,
        stack =
-           op == 0xc3 || (op >= 0x50 && op < 0x60) || op == 0x68 || op == 0x6a,
+           op == 0xc3 || op == 0xc9 || (op >= 0x50 && op < 0x60) ||
+           op == 0x68 || op == 0x6a,
        bare = jump || op == 0xc3 || op == 0x105 || op == 0x10b,
        number_only = op == 0x80 || op == 0x81 || op == 0x83 ||
                      (op >= 0xc0 && op < 0xc8 && op != 0xc3) ||
@@ -666,6 +667,12 @@ static Ran follow(Emulated *m, const Instruction *i) {
     if (!pop(m, &a))
       return BAD_MEMORY;
     m->rip = a;
+    return RAN;
+  case 0xc9: /* leave */
+    m->reg[SP] = m->reg[BP];
+    if (!pop(m, &a))
+      return BAD_MEMORY;
+    m->reg[BP] = a;
     return RAN;
   case 0xc6:
   case 0xc7:

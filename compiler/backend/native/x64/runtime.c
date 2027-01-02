@@ -127,5 +127,6 @@ bool x64_runtime(Code *c, Needs needs, System system, uint32_t main_id,
   for (unsigned k = 0; k < ROUTINES; k++)
     routine[k] = r->routine[k] ? c->size + r->routine[k] : 0;
   c->size += r->size;
-  return system != OS_MACOS || x64_darwin(c, *entry);
+  return (system != OS_MACOS || x64_darwin(c, *entry)) &&
+         x64_ambient(c, needs, system, routine);
 }

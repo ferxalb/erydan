@@ -48,6 +48,15 @@ static const struct {
     {29, "Snapshot store publication is used only with permission.",
      "Set `store = true` under [permissions] in ery.toml, or pass "
      "--allow-store and set ERYDAN_STORE_DIR to a private directory."},
+    {30, "Random bytes are used only with permission.",
+     "Set `random = true` under [permissions] in ery.toml, or pass "
+     "--allow-random."},
+    {31, "The time of day is used only with permission.",
+     "Set `time = true` under [permissions] in ery.toml, or pass "
+     "--allow-time."},
+    {32, "A program reads only the settings that are named for it.",
+     "Name each one in `names` under [settings] in ery.toml, or pass "
+     "--allow-setting NAME."},
     {102, "This cannot stand here.",
      "Check that every block has its `end` and every bracket its partner."},
     {103, "A name is needed here.", ""},

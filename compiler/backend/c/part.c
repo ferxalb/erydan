@@ -14,7 +14,8 @@ bool part_allowed(const Program *program) {
   if (uses_streams(program) || uses_network(program) ||
       uses_effect(program, EFFECT_ARGUMENTS) ||
       uses_effect(program, EFFECT_READ_FILE) ||
-      uses_effect(program, EFFECT_CREATE_FILE) || uses_store(program))
+      uses_effect(program, EFFECT_CREATE_FILE) || uses_store(program) ||
+      uses_ambient(program))
     return false;
   unsigned count = 0;
   for (unsigned k = 0; k < p->nf; k++) {

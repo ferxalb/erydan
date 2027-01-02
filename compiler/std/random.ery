@@ -1,0 +1,64 @@
+pub struct Number { value: u64, ok: bool }
+
+pub fn fill(buffer: mut u8[]) {
+    host_entropy(buffer) >> 32 == 0
+}
+
+pub fn number() {
+    let mut bytes = array(u8, 8)
+    let ok = fill(bytes)
+    let mut value = 0
+    let mut i = 0
+    while i < 8 {
+        value = (value << 8) | cast(u64, bytes[i])
+        i = i + 1
+    }
+    Number { value: value, ok: ok }
+}
+
+pub fn below(limit: u64) {
+    if limit == 0 { return Number { value: 0, ok: false } }
+    let spare = (0xffffffffffffffff % limit + 1) % limit
+    let last = 0xffffffffffffffff - spare
+    let mut tries = 0
+    while tries < 128 {
+        let drawn = number()
+        if !drawn.ok { return drawn }
+        if drawn.value <= last { return Number { value: drawn.value % limit, ok: true } }
+        tries = tries + 1
+    }
+    Number { value: 0, ok: false }
+}
+
+pub fn token(buffer: mut u8[]) {
+    if !fill(buffer) { return false }
+    let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    let mut i = 0
+    while i < len(buffer) {
+        buffer[i] = letters[cast(u64, buffer[i] & 63u8)]
+        i = i + 1
+    }
+    true
+}
+
+pub fn uuid(buffer: mut u8[]) {
+    if len(buffer) < 36 { return false }
+    let mut bytes = array(u8, 16)
+    if !fill(bytes) { return false }
+    bytes[6] = (bytes[6] & 15u8) | 64u8
+    bytes[8] = (bytes[8] & 63u8) | 128u8
+    let digits = b"0123456789abcdef"
+    let mut at = 0
+    let mut i = 0
+    while i < 16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            buffer[at] = '-'
+            at = at + 1
+        }
+        buffer[at] = digits[cast(u64, bytes[i] >> 4)]
+        buffer[at + 1] = digits[cast(u64, bytes[i] & 15u8)]
+        at = at + 2
+        i = i + 1
+    }
+    true
+}

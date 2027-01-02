@@ -150,7 +150,7 @@ static void compare(const Setting *s, unsigned k, uint32_t at,
       nets[m] = wire_net(&wired[m]);
       grants[m] =
           (Grants){&streams[m], &files[m], words, round % 5, &nets[m], NULL,
-                   NULL};
+                   NULL, NULL};
     }
     run_host = &streams[0];
     run_grants = &grants[0];

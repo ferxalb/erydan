@@ -124,6 +124,10 @@ static const char *function_name(uint32_t external, bool arm64) {
     return "_unlinkat";
   case EXTERNAL_RENAMEAT:
     return "_renameat";
+  case EXTERNAL_GETENTROPY:
+    return "_getentropy";
+  case EXTERNAL_ENVIRON:
+    return "__NSGetEnviron";
   default:
     return NULL;
   }
@@ -283,7 +287,8 @@ static bool locals(const Relocatable *o, const Text *t,
       "_ery_create_file", "_ery_clock",    "_ery_listen",   "_ery_connect",
       "_ery_wait",        "_ery_readable", "_ery_writable", "_ery_accept",
       "_ery_receive",     "_ery_send",     "_ery_close",    "_ery_return",
-      "_ery_store_read",  "_ery_store_commit"};
+      "_ery_store_read",  "_ery_store_commit", "_ery_entropy",
+      "_ery_wall_clock",  "_ery_setting"};
   uint32_t n = 0;
   for (; n < t->nf; n++) {
     unsigned char number[10];

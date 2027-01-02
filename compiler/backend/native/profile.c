@@ -70,6 +70,9 @@ static bool operation(const Inst *i, bool with_netx) {
   case CREATE_FILE:
   case STORE_READ:
   case STORE_COMMIT:
+  case ENTROPY:
+  case WALL_CLOCK:
+  case SETTING:
   case CLOCK:
   case NET_LISTEN:
   case NET_CONNECT:
@@ -160,6 +163,7 @@ bool allocates(const IR *p) {
     case CREATE_FILE:
     case STORE_READ:
     case STORE_COMMIT:
+    case SETTING: /* the other two of std::random and std::time need none */
     case CLOCK:
     case NET_LISTEN:
     case NET_CONNECT:

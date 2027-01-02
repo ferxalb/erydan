@@ -186,6 +186,7 @@ Every module is [written in Erydan](compiler/std/).
 | [`std::io`](docs/language/streams.md), [`std::args`, `std::fs`](docs/language/files.md) | standard streams, arguments and whole files |
 | [`std::text`](docs/language/text.md), [`std::json`](docs/language/json.md) | searching bytes, numbers and JSON |
 | [`std::net`, `std::http`](docs/language/network.md) | TCP sockets, a clock and HTTP/1.1 |
+| [`std::random`, `std::time`, `std::config`](docs/language/ambient.md) | random bytes, the time of day and named variables of the environment |
 | [`std::netx`](docs/language/network.md#many-connections), [`std::web`](docs/language/network.md#web) | many connections, IPv6, names of hosts and TLS, routes for a server |
 
 ## Platforms

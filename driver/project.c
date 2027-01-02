@@ -31,7 +31,11 @@ enum {
   MODULE_COUNT = 17,
   MODULE = 18,
   STORE = MODULE + 2 * CLASSIC_MODULES,
-  CELLS = STORE + 1
+  RANDOM,
+  TIME,
+  SETTING_COUNT = TIME + 2,
+  SETTING,
+  CELLS = SETTING + 2 * SETTING_NAMES
 };
 static void text_of(const unsigned char *text, const uint32_t *cell, char *out,
                     size_t room) {
@@ -93,6 +97,19 @@ bool open_project(Project *p, unsigned char **text, size_t *bytes, Error *e) {
   p->net = cell[NETWORK] == 2;
   p->files = cell[FILES] == 2;
   p->store = cell[STORE] == 2;
+  p->random = cell[RANDOM] == 2;
+  p->time = cell[TIME] == 2;
+  /* A name that is none, or is there twice, is wrong where it stands. */
+  Allowed named = {0};
+  for (; p->settings < cell[SETTING_COUNT]; p->settings++) {
+    const uint32_t *at = cell + SETTING + 2 * p->settings;
+    char *name = p->setting[p->settings];
+    text_of(all, at, name, sizeof p->setting[0]);
+    if (at[1] - at[0] > SETTING_NAME_BYTES || !allow_setting(&named, name)) {
+      *e = (Error){18, {at[0], at[1]}, "ery.toml does not allow this", 0};
+      return false;
+    }
+  }
   p->nclassic = cell[MODULE_COUNT];
   for (unsigned k = 0; k < p->nclassic; k++)
     text_of(all, cell + MODULE + 2 * k, p->classic[k], sizeof p->classic[k]);

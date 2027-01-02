@@ -51,7 +51,7 @@ static void diagnostics(void) {
          "\"start\":1},\"version\":2}\n");
   for (unsigned code = 1; code < 600; code++) {
     const bool two = code == 10 || code == 12 || code == 13 || code == 15 ||
-                     code == 16 || code == 17 || code == 29;
+                     code == 16 || code == 17 || (code >= 29 && code <= 32);
     REQUIRE(report((Error){code, {0, 0}, "m", 0}, NULL) == (two ? 2 : 1));
     snprintf(want, sizeof want,
              "{\"code\":\"E%03u\",\"kind\":\"diagnostic\",\"message\":\"m\","
@@ -180,6 +180,15 @@ static void effects(void) {
   REQUIRE(least_version(p, s) == 8);
   refused(p, s, 7, "program", 8, (Span){36, 40});
   release(p);
+  static const char *const ambient[] = {"import std::random fn main(){0}",
+                                        "import std::config fn main(){0}"};
+  for (unsigned k = 0; k < 2; k++) {
+    s[0].text = TEXT(ambient[k]);
+    p = made(s, 1);
+    REQUIRE(least_version(p, s) == 10);
+    refused(p, s, 9, "program", 10, (Span){22, 26});
+    release(p);
+  }
 }
 /* A record that is as long as the sources allow: a name of a function and those
    of eight types take a file each. */

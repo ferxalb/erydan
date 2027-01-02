@@ -31,6 +31,9 @@ enum {
   OBJECT,
   DYNAMIC,
   STORE,
+  RANDOM,
+  TIME,
+  SETTINGS, /* a bit for each word that is the name of one */
   ANSWERS
 };
 /* The target of the system that this driver was built for, whether there is a
@@ -64,11 +67,16 @@ bool read_command(int argc, char **argv, Request *r) {
                  .version = f[VERSION]};
   if (!fine)
     return false;
+  Allowed allowed = {.random = f[RANDOM], .time = f[TIME]};
+  for (unsigned k = 0; k < WORDS; k++)
+    if (f[SETTINGS] >> k & 1 && !allow_setting(&allowed, argv[k]))
+      return false;
   if (!f[BACKEND]) {
     r->application = f[APPLICATION];
     r->files = f[FILES];
     r->net = f[NETWORK];
     r->store = f[STORE];
+    r->allowed = allowed;
     if (f[ARGUMENTS] && f[ARGUMENTS] <= (uint32_t)argc) {
       r->arguments = argv + f[ARGUMENTS];
       r->count = argc - (int)f[ARGUMENTS];
@@ -88,6 +96,7 @@ bool read_command(int argc, char **argv, Request *r) {
   b->files = f[FILES];
   b->net = f[NETWORK];
   b->store = f[STORE];
+  b->allowed = allowed;
   b->record = f[RECORD];
   b->alone = f[ALONE];
   b->object = f[OBJECT];

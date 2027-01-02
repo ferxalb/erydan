@@ -19,6 +19,9 @@ static const unsigned char encoding[] = {@encoding_BYTES@};
 static const unsigned char crypto[] = {@crypto_BYTES@};
 static const unsigned char client[] = {@client_BYTES@};
 static const unsigned char store[] = {@store_BYTES@};
+static const unsigned char random_source[] = {@random_BYTES@};
+static const unsigned char time_source[] = {@time_BYTES@};
+static const unsigned char config[] = {@config_BYTES@};
 const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::args", args, sizeof args},
                                  {"std::fs", fs, sizeof fs},
@@ -36,4 +39,9 @@ const Source library[LIBRARY] = {{"std::io", io, sizeof io},
                                  {"std::encoding", encoding, sizeof encoding},
                                  {"std::crypto", crypto, sizeof crypto},
                                  {"std::client", client, sizeof client},
-                                 {"std::store", store, sizeof store}};
+                                 {"std::store", store, sizeof store},
+                                 {"std::random", random_source,
+                                  sizeof random_source},
+                                 {"std::time", time_source,
+                                  sizeof time_source},
+                                 {"std::config", config, sizeof config}};

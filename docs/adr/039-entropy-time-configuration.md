@@ -1,6 +1,6 @@
-# ADR 039 · Recommended for a later version
+# ADR 039 · Random bytes, the time of day and settings
 
-Gives programs random bytes, the time of day and the settings that their operator chose. Nothing of this is implemented. Extends [ADR 024](024-arguments-and-files.md) and [ADR 025](025-sockets.md).
+Gives programs random bytes, the time of day and the settings that their operator chose. Implemented as EryIR 16, with the state of its checks in HANDOFF.md. Extends [ADR 024](024-arguments-and-files.md) and [ADR 025](025-sockets.md).
 
 ## Context
 
@@ -18,8 +18,8 @@ All three are facts of the host that a program reads and cannot change. None nee
   | `WALL_CLOCK` | nothing | nanoseconds since 1970-01-01 in UTC without leap seconds, or 0 if the host has none |
   | `SETTING` | the bytes of a name, a `LOAN` of `u8` for the value | an outcome and a count, as `ARG_GET` |
 
-* **Entropy is whole or an error.** `random::fill(buffer)` is `Ok` or `Failed`. After `Failed` every byte of the buffer is 0, and nothing stands in for the source: no time, no number of a process and no generator of our own. An empty buffer is `Ok`. The source is `getrandom` without flags on Linux, which waits until the kernel is ready, and `getentropy` on macOS. Both are asked for at most 256 bytes at a time.
-* **Numbers and identifiers are Erydan.** `std::random` has `below(limit)` without bias, by rejection, and a version 4 UUID, over the one operation.
+* **Entropy is whole or an error.** `random::fill(buffer)` is true or false. After false every byte of the buffer is 0, and nothing stands in for the source: no time, no number of a process and no generator of our own. An empty buffer is true. The source is `getrandom` without flags on Linux, which waits until the kernel is ready, and `getentropy` on macOS. Both are asked for at most 256 bytes at a time.
+* **Numbers and identifiers are Erydan.** `std::random` has `below(limit)` without bias, by rejection, and a version 4 UUID and a token of letters, over the one operation.
 * **The time of day is not for measuring.** It can go back. Deadlines stay with the monotonic clock. `std::time` has `now()` and, in Erydan alone, the calendar: RFC 3339 and the date of HTTP, both ways, in UTC. Zones are not provided, as they are files of the host.
 * **A setting is a variable of the environment that the project names.** A name has 1 to 64 bytes of `A` to `Z`, `0` to `9` and `_`, does not begin with a digit or with `ERYDAN_`. Each engine checks that before it asks the host. A value has at most 65,536 bytes, as an argument, and is bytes, not text. `Missing` and an empty value are different. `Small` says how many bytes it takes. If a name stands twice, the first counts.
 * **Permission.** Names are the grant, so there is no second switch for them:
@@ -46,7 +46,7 @@ The rule of the repository is that new work does not add to what depends on C. S
 * The C backend refuses the three with E504. This has a price: `aarch64-linux`, and TLS on Linux, have only that backend, so programs there do not get them until they are native. A server on Linux can have TLS ended by a proxy before it.
 * The interpreter is C and needs an adapter in the driver for the three. It is the one addition in C, and the reference that native code is compared with.
 
-The runtimes exist in forms for what a program uses, and one more choice doubles them. Before this is built, the parts behind the store should become parts that the entry finds by a table, so that a form is a sum and not a product.
+The runtimes exist in forms for what a program uses, and one more choice would double them. So each of the three is a part behind a complete runtime, which needs no change in its entry, and a form is a sum and not a product.
 
 ## Checks
 
@@ -59,12 +59,10 @@ The runtimes exist in forms for what a program uses, and one more choice doubles
 
 ## Order
 
-| Step | Gives | Needs |
+| Step | Gives | State |
 | --- | --- | --- |
-| 1 | `WALL_CLOCK`, `std::time` | the parts of the runtimes as a sum |
-| 2 | `ENTROPY`, `std::random` | 1, for its place in the runtimes |
-| 3 | `SETTING`, `[settings]` in the manifest | 2 |
-| 4 | sessions and signed tokens in the `api` template | 1 to 3 |
+| 1 | the three operations and modules, `[settings]` in the manifest | written |
+| 2 | sessions and signed tokens in the `api` template | not begun |
 
 ## Not chosen
 
@@ -73,7 +71,8 @@ The runtimes exist in forms for what a program uses, and one more choice doubles
 * **A file of settings.** It is one more format and one more file with secrets. A program that wants one has `std::fs`.
 * **A time with the zone of the host.** The same program would write other records on another machine.
 
-## Recommended, to be settled when it is built
+## Settled
 
 1. The C backend refuses these operations, with the price above.
-2. Random bytes need a grant. They give a program no access, but its runs no longer repeat, and `inspect` should say so.
+2. A built program is not held to the names. Its operator chooses its environment, and a list inside of the program would be a second copy of the manifest.
+3. Random bytes need a grant. They give a program no access, but its runs no longer repeat, and `inspect` should say so.

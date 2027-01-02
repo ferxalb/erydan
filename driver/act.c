@@ -20,23 +20,34 @@
 #endif
 /* Version 3 of the record only says that the program is an application, and
    version 4 also that one was permitted files. Version 5 has every
-   permission. */
+   permission that there was then. Version 15 is for random bytes, the time of day
+   and settings, beside any of the others. */
 static const char *application(const Build *b) {
   return b->mode == MODE_APPLICATION ? "\"mode\":\"application\"," : "";
 }
+static bool has_facts(const Build *b) {
+  return b->allowed.random || b->allowed.time || b->allowed.settings;
+}
+/* In the order of their names. The names of settings are not in a record. */
 static const char *permissions(const Build *b) {
-  if (b->files && b->net && b->store)
-    return "\"permissions\":[\"files\",\"network\",\"store\"],";
-  if (b->files && b->store)
-    return "\"permissions\":[\"files\",\"store\"],";
-  if (b->net && b->store)
-    return "\"permissions\":[\"network\",\"store\"],";
-  if (b->store)
-    return "\"permissions\":[\"store\"],";
-  return b->files && b->net ? "\"permissions\":[\"files\",\"network\"],"
-         : b->net           ? "\"permissions\":[\"network\"],"
-         : b->files         ? "\"permissions\":[\"files\"],"
-                            : "";
+  static char all[96];
+  const struct {
+    bool given;
+    const char *name;
+  } each[] = {{b->files, "files"},
+              {b->net, "network"},
+              {b->allowed.random, "random"},
+              {b->allowed.settings > 0, "settings"},
+              {b->store, "store"},
+              {b->allowed.time, "time"}};
+  size_t n = 0;
+  for (size_t k = 0; k < sizeof each / sizeof *each; k++)
+    if (each[k].given)
+      n += (size_t)snprintf(all + n, sizeof all - n, "%s\"%s\"",
+                            n ? "," : "\"permissions\":[", each[k].name);
+  if (n)
+    snprintf(all + n, sizeof all - n, "],");
+  return n ? all : "";
 }
 #ifdef HOST_CC
 /* Version 8 is for every build for macOS on x86-64 but a dynamic library, which
@@ -57,14 +68,16 @@ static void record_macos(const Build *b, const Object *o, const char *made,
   printf("\"kind\":\"build\",%s\"object\":{\"bytes\":%zu,\"sha256\":\"%s\"},"
          "\"ok\":true,\"output\":\"%s\",%s\"target\":\"%s\",\"version\":%d}\n",
          application(b), o->size, digest, made, permissions(b), t->name,
-         b->store               ? 14
+         has_facts(b)           ? 15
+         : b->store             ? 14
          : t->isa == ISA_AARCH64 ? (b->header || b->files || b->net ? 12 : 9)
          : b->dynamic          ? 10
                                : 8);
 }
 #endif
 static unsigned record_version(const Build *b, unsigned otherwise) {
-  return b->store                      ? 14
+  return has_facts(b)                  ? 15
+         : b->store                    ? 14
          : b->net                      ? 5
          : b->files                    ? 4
          : b->mode == MODE_APPLICATION ? 3
@@ -87,9 +100,9 @@ static int build_alone(const Program *p, const Build *b,
     printf(
         "{\"backend\":\"native\",\"image\":{\"bytes\":%zu,\"sha256\":"
         "\"%s\"},\"kind\":\"build\",%s\"object\":{\"bytes\":%zu,"
-        "\"sha256\":\"%s\"},\"ok\":true,%s\"target\":\"%s\",\"version\":7}\n",
+        "\"sha256\":\"%s\"},\"ok\":true,%s\"target\":\"%s\",\"version\":%d}\n",
         image.size, whole, application(b), o.size, object, permissions(b),
-        t->name);
+        t->name, has_facts(b) ? 15 : 7);
   }
   free_object(&o);
   free_object(&image);
@@ -263,6 +276,17 @@ int execute(const Program *p, const char *cmd, const Request *r,
     return report(
         (Error){29, {0, 0}, "program needs permission for the store", 0},
         sources);
+#ifdef MODULE_HOST
+  if (b->out) {
+    const Ambient facts = host_facts(&b->allowed);
+    Error e;
+    if (!ambient_permitted(p, &facts, &e))
+      return report(e, sources);
+  }
+#endif
+  if (b->out && !b->direct && uses_ambient(p))
+    return report((Error){504, {0, 0}, "program needs the native backend", 0},
+                  sources);
   if (b->out && b->direct)
     return b->alone ? build_alone(p, b, sources) : build_direct(p, b, sources);
   if (b->out) {
@@ -287,12 +311,13 @@ int execute(const Program *p, const char *cmd, const Request *r,
 #ifdef MODULE_HOST
     Store store;
     int dirfd = -1;
+    const Ambient facts = host_facts(&r->allowed);
     if (r->store)
       open_store_env(&store, &dirfd);
     const int rc = run_application(
         p, r->files ? &working_directory : NULL,
         r->net ? &host_network_access : NULL,
-        r->net ? &host_netx_access : NULL, r->store ? &store : NULL,
+        r->net ? &host_netx_access : NULL, r->store ? &store : NULL, &facts,
         r->arguments, (unsigned)r->count, sources);
     close_store_env(&dirfd);
     return rc;

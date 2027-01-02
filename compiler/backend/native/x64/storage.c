@@ -279,6 +279,16 @@ static void store_op(Selection *s, const Inst *i, unsigned at) {
   if (located(w, value_of(w, at)))
     move(s, target(s, value_of(w, at)), reg(RAX));
 }
+/* Random bytes, the time of day and a setting (ADR 039). */
+static void ambient_op(Selection *s, const Inst *i, unsigned at) {
+  const Work *w = s->w;
+  hand_over(s, i);
+  x64_routine(s, i->op == ENTROPY      ? ROUTINE_ENTROPY
+                 : i->op == WALL_CLOCK ? ROUTINE_WALL_CLOCK
+                                       : ROUTINE_SETTING);
+  if (located(w, value_of(w, at)))
+    move(s, target(s, value_of(w, at)), reg(RAX));
+}
 /* EryIR 13 scalable networking: calls the precompiled runtime entry points
    directly through System V AMD64 registers (at most 5 words: rdi..r8). */
 static void netx_op(Selection *s, const Inst *i, unsigned at) {
@@ -397,6 +407,11 @@ bool x64_storage(Selection *s, const Inst *i, unsigned at) {
   case STORE_READ:
   case STORE_COMMIT:
     store_op(s, i, at);
+    return true;
+  case ENTROPY:
+  case WALL_CLOCK:
+  case SETTING:
+    ambient_op(s, i, at);
     return true;
   case PUT_BYTES:
     copy_bytes(s, i, at);

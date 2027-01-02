@@ -3,7 +3,8 @@ import std::text
 enum Field: u64 {
     Command = 0, Version = 1, Application = 2, Files = 3, Network = 4, Arguments = 5,
     Backend = 6, Target = 7, Out = 8, Header = 9, Plain = 10, Record = 11,
-    Alone = 12, Object = 13, Dynamic = 14, Store = 15
+    Alone = 12, Object = 13, Dynamic = 14, Store = 15, Random = 16, Time = 17,
+    Settings = 18
 }
 
 fn width() { 32 }
@@ -25,17 +26,38 @@ fn once(to: mut u32[], field: Field) {
     true
 }
 
-fn permission(words: u8[], k: u64, to: mut u32[]) {
-    if is(words, k, b"--allow-files") { return once(to, Field::Files) }
-    if is(words, k, b"--allow-store") { return once(to, Field::Store) }
-    is(words, k, b"--allow-net") && once(to, Field::Network)
+fn taken(fresh: bool) {
+    if fresh { return 1 }
+    0
 }
 
-fn option(words: u8[], k: u64, to: mut u32[], native: bool) {
-    if is(words, k, b"--json") { return once(to, Field::Record) }
-    if is(words, k, b"--app") { return once(to, Field::Application) }
-    if is(words, k, b"--no-linker") { return native && once(to, Field::Alone) }
-    permission(words, k, to)
+fn permission(words: u8[], count: u64, k: u64, to: mut u32[]) {
+    if is(words, k, b"--allow-files") { return taken(once(to, Field::Files)) }
+    if is(words, k, b"--allow-store") { return taken(once(to, Field::Store)) }
+    if is(words, k, b"--allow-net") { return taken(once(to, Field::Network)) }
+    if is(words, k, b"--allow-random") { return taken(once(to, Field::Random)) }
+    if is(words, k, b"--allow-time") { return taken(once(to, Field::Time)) }
+    if !is(words, k, b"--allow-setting") || k + 1 >= count || k + 1 >= 32 { return 0 }
+    let named = cast(u64, to[18])
+    put(to, Field::Settings, named | (1 << (k + 1)))
+    2
+}
+
+fn option(words: u8[], count: u64, k: u64, to: mut u32[], native: bool) {
+    if is(words, k, b"--json") { return taken(once(to, Field::Record)) }
+    if is(words, k, b"--app") { return taken(once(to, Field::Application)) }
+    if is(words, k, b"--no-linker") { return taken(native && once(to, Field::Alone)) }
+    permission(words, count, k, to)
+}
+
+fn permissions(words: u8[], count: u64, first: u64, to: mut u32[]) {
+    let mut k = first
+    let mut used = permission(words, count, k, to)
+    while used > 0 {
+        k = k + used
+        used = permission(words, count, k, to)
+    }
+    k
 }
 
 fn options(words: u8[], count: u64, first: u64, to: mut u32[], native: bool) {
@@ -50,11 +72,13 @@ fn options(words: u8[], count: u64, first: u64, to: mut u32[], native: bool) {
                 if !is(words, k, b"2") { return false }
             }
         } else {
-            if !option(words, k, to, native) { return false }
+            let used = option(words, count, k, to, native)
+            if used == 0 { return false }
+            k = k + used - 1
         }
         k = k + 1
     }
-    to[2] == 1 || (to[3] == 0 && to[4] == 0 && to[15] == 0)
+    to[2] == 1 || (to[3] == 0 && to[4] == 0 && to[15] == 0 && to[16] == 0 && to[17] == 0 && to[18] == 0)
 }
 
 fn library(words: u8[], count: u64, k: u64, to: mut u32[]) {
@@ -80,8 +104,7 @@ fn program(words: u8[], count: u64, first: u64, to: mut u32[], native: bool) {
     let mut k = first
     if k < count && is(words, k, b"--app") {
         put(to, Field::Application, 1)
-        k = k + 1
-        while k < count && permission(words, k, to) { k = k + 1 }
+        k = permissions(words, count, k + 1, to)
     }
     if count < k + 2 || !is(words, k, b"--out") { return false }
     put(to, Field::Out, k + 1)
@@ -112,8 +135,7 @@ fn build(words: u8[], count: u64, to: mut u32[]) {
 
 fn application(words: u8[], count: u64, to: mut u32[]) {
     put(to, Field::Application, 1)
-    let mut k = 4
-    while k < count && permission(words, k, to) { k = k + 1 }
+    let k = permissions(words, count, 4, to)
     put(to, Field::Arguments, k + 1)
     k == count || is(words, k, b"--")
 }
@@ -121,8 +143,10 @@ fn application(words: u8[], count: u64, to: mut u32[]) {
 fn version(words: u8[], to: mut u32[]) {
     let at = 5 * width()
     let digit = words[at]
-    if digit < '2' || digit > '9' || words[at + 1] != 0 { return false }
-    put(to, Field::Version, cast(u64, digit - '0'))
+    if is(words, 5, b"10") { put(to, Field::Version, 10) } else {
+        if digit < '2' || digit > '9' || words[at + 1] != 0 { return false }
+        put(to, Field::Version, cast(u64, digit - '0'))
+    }
     is(words, 4, b"--schema")
 }
 

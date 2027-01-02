@@ -2,12 +2,14 @@
 #define ERYDAN_DRIVER_PROJECT_H
 /* What ery.toml says of a project. Its grammar is tooling/erydan/manifest.ery.
    Reading it runs nothing and opens no other file. */
-#include "erydan/ery.h"
+#include "ambient.h"
 enum { PATH_ROOM = 4096, CLASSIC_MODULES = 16 };
 typedef struct {
   char name[65], version[40], entry[201];
   bool wasm;              /* the target is the module, not a program */
-  bool files, net, store; /* what its programs may use */
+  bool files, net, store, random, time; /* what its programs may use */
+  char setting[SETTING_NAMES][SETTING_NAME_BYTES + 1]; /* and may ask for */
+  unsigned settings;
   Edition edition;
   char classic[CLASSIC_MODULES][64];
   unsigned nclassic;

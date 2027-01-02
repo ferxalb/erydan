@@ -121,6 +121,10 @@ static const char *ext_name(uint32_t external, bool arm64) {
     return "_unlinkat";
   case EXTERNAL_RENAMEAT:
     return "_renameat";
+  case EXTERNAL_GETENTROPY:
+    return "_getentropy";
+  case EXTERNAL_ENVIRON:
+    return "__NSGetEnviron";
   default:
     return NULL;
   }

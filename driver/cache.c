@@ -204,6 +204,15 @@ bool make_program(const Program *p, const Plan *plan, const Source *sources,
     *e = (Error){29, {0, 0}, "program needs permission for the store", 0};
     return false;
   }
+  if (actual != BACKEND_WASM) {
+    const Ambient facts = host_facts(&plan->allowed);
+    if (!ambient_permitted(p, &facts, e))
+      return false;
+  }
+  if (actual == BACKEND_C && uses_ambient(p)) {
+    *e = (Error){504, {0, 0}, "program needs the native backend", 0};
+    return false;
+  }
   if (fallback)
     fprintf(stderr,
             "note: auto backend selected c (%s) because native does not "

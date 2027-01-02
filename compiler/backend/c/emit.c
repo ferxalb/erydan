@@ -670,7 +670,8 @@ static bool emit(const Program *program, Mode mode, const Source *part,
   return !ferror(out);
 }
 bool emit_c_mode(const Program *program, Mode mode, FILE *out) {
-  return emit(program, mode, NULL, out);
+  /* Random bytes, the time of day and settings are native alone (ADR 039). */
+  return !uses_ambient(program) && emit(program, mode, NULL, out);
 }
 bool emit_c_part(const Program *program, const Source *root, FILE *out) {
   return part_allowed(program) && emit(program, MODE_APPLICATION, root, out);

@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:erydan:inspect:10",
+  "type": "object",
+  "$defs": {
+    "span": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "value": {
+      "$comment": "a built-in type or a module-qualified declared struct or enum",
+      "type": "string",
+      "pattern": "^((std::)?[A-Za-z_][A-Za-z0-9_]*::)?[A-Za-z_][A-Za-z0-9_]*$",
+      "maxLength": 65793
+    },
+    "nothing": {
+      "$comment": "the result of a function that returns nothing",
+      "const": "()"
+    },
+    "slice": {
+      "$comment": "elements: borrowed when access is shared or exclusive, otherwise an owned buffer",
+      "enum": [
+        "u8[]",
+        "u16[]",
+        "u32[]",
+        "u64[]",
+        "i8[]",
+        "i16[]",
+        "i32[]",
+        "i64[]",
+        "bool[]"
+      ]
+    },
+    "module": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "name": {
+          "$comment": "std:: precedes the name of a module of the library",
+          "type": "string",
+          "pattern": "^(std::)?[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 250
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 126
+          },
+          "maxItems": 127
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "imports",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "parameter": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 65536
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "$ref": "#/$defs/slice"
+            }
+          ]
+        },
+        "access": {
+          "enum": [
+            "copy",
+            "shared",
+            "exclusive",
+            "move"
+          ]
+        },
+        "inferred": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "span",
+        "type",
+        "access",
+        "inferred"
+      ],
+      "additionalProperties": false
+    },
+    "function": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 65536
+        },
+        "public": {
+          "type": "boolean"
+        },
+        "specialized": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "pattern": "^(std::)?[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 65792
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameter"
+          },
+          "maxItems": 8
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/value"
+                },
+                {
+                  "$ref": "#/$defs/slice"
+                },
+                {
+                  "$ref": "#/$defs/nothing"
+                }
+              ]
+            },
+            "inferred": {
+              "type": "boolean"
+            },
+            "owned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "inferred",
+            "owned"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/slice"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "owned": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/nothing"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "owned": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "module",
+        "name",
+        "public",
+        "specialized",
+        "symbol",
+        "span",
+        "parameters",
+        "returns"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "version": {
+      "const": 10
+    },
+    "kind": {
+      "const": "inspect"
+    },
+    "ok": {
+      "const": true
+    },
+    "entry": {
+      "const": "root::main"
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/module"
+      },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/function"
+      },
+      "minItems": 1,
+      "maxItems": 8192
+    },
+    "terms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8388608
+    },
+    "effects": {
+      "$comment": "what the entry can reach outside of the program, in this order",
+      "type": "array",
+      "items": {
+        "enum": ["arguments", "clock", "connect", "create_file", "entropy", "listen", "read_file", "setting", "stderr", "stdin", "stdout", "store_commit", "store_read", "wall_clock"]
+      },
+      "uniqueItems": true,
+      "maxItems": 14
+    }
+  },
+  "required": [
+    "version",
+    "kind",
+    "ok",
+    "entry",
+    "modules",
+    "functions",
+    "terms",
+    "effects"
+  ],
+  "additionalProperties": false
+}

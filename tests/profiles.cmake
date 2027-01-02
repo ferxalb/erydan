@@ -160,8 +160,10 @@ set(suites
   std_crypto:fast:5:posix
   std_client:fast:3:posix
   store:fast:2:all
+  ambient:fast:4:all
   store_darwin:fast:1:macosx64
   std_store:fast:5:native
+  std_ambient:fast:5:posix
   network_generated:full:17:all
   network_programs:full:30:posix
   ready:fast:8:native
@@ -240,7 +242,7 @@ set(local_suites
   netx_linux netx_engines netx_servers serve_c serve_conc_c serve_burst_c
   guard infer context whole types modules flow driver native modules_native built_parts self_made
   direct streams_programs access_programs ewc network_programs ready
-  library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges std_encoding std_crypto std_client store store_darwin std_store macho_parts macho_parts_driver plan builder equivalence)
+  library_programs tools x64_selection x64_native streams_probe turned lasting wide wide_two bulk_read form elf_parts straight std_edges std_encoding std_crypto std_client store store_darwin std_store ambient std_ambient macho_parts macho_parts_driver plan builder equivalence)
 
 get_property(registered DIRECTORY PROPERTY TESTS)
 set(expected "")

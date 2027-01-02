@@ -91,14 +91,21 @@ target = "native"
 network = false
 files = false
 store = false
+random = false
+time = false
+
+[settings]
+names = ["PORT"]
 
 [editions]
 classic = ["old_module"]
 ```
 
-`name`, `edition` and `entry` are needed. `edition` is `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and one list of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
+`name`, `edition` and `entry` are needed. `edition` is `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and lists of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
 
 Permissions hold for the program and its tests, and `--allow-net`, `--allow-files` and `--allow-store` add one for a single command. When `store` is granted and the program uses `std::store`, `ery run` and `ery test` forward only `ERYDAN_STORE_DIR` from the host environment. Every native target has the snapshot store.
+
+`[settings]` names up to 32 variables of the environment that the program may read with [`std::config`](language/ambient.md#settings). That is the permission for them, and `ery run` and `ery test` hand over these and no others. `--allow-random`, `--allow-time` and `--allow-setting NAME` add one for a single command. A value never stands in `ery.toml`.
 
 ## Building again
 

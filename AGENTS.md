@@ -52,6 +52,15 @@ A fresh Git clone is complete. Work may run in a temporary virtual machine that 
 * A new or modified file must not exceed 1,000 lines without a decomposition by responsibility or a maintainer's approval that HANDOFF.md records.
 * Split where a part has its own data, its own rules or its own callers, and give it a header or a comment that states its responsibility. Never split by line count, compress formatting to pass a limit, add a layer that only forwards, or refactor what the change does not need.
 
+## Incremental self-hosting
+
+Follow the order and evidence in [ADR 035](docs/adr/035-build-engine.md#the-way-to-stage-2) and the [bootstrap contract](docs/adr/031-erydan-in-erydan.md).
+
+* **Move one responsibility at a time.** When changing a subsystem, look for a responsibility within the scope of the change that Erydan can already express. Move it with its existing contract, and wire it into the normal product build on the supported native targets. If a required primitive, host capability or bootstrap step is missing, record the specific blocker and the next bounded step in HANDOFF.md.
+* **Keep the bootstrap buildable.** Use the existing acyclic build stages. Keep a C implementation where the bootstrap, an unsupported target or an independent test still needs it. Name those callers when reporting the migration. Once a supported product uses the Erydan implementation, remove its dependency on the old C implementation. A refusal by validation or the witness fails the native build.
+* **Verify the replacement.** Compile the Erydan part to native machine code through `validate` and the independent witness. Exercise it through the normal entry point and compare its observable behavior with an independent expectation and the existing reference where available. Keep the frontend, validator and witness independent. Report separately where the result was executed, where it was only emitted and which checks remain pending.
+* **Track the dependency actually removed.** For a build migration, record which sources, tools or actions the normal product no longer needs and which the bootstrap still needs. Keep source inputs in the shared manifest where both builds use them. For changes to the build graph, check a no-change rebuild and an incremental rebuild after changing an input. Keep unaffected actions out of both runs.
+
 ## Invariants
 
 * Source is authoritative. Derived observations belong to one revision.

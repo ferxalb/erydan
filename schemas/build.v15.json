@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:erydan:build:15",
+  "$comment": "a build record for an application granted random bytes, the time of day or settings (ADR 039), perhaps beside other permissions",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 15
+    },
+    "kind": {
+      "const": "build"
+    },
+    "ok": {
+      "const": true
+    },
+    "mode": {
+      "const": "application"
+    },
+    "permissions": {
+      "$comment": "in this order. settings says that some were named, and not which",
+      "type": "array",
+      "items": {
+        "enum": ["files", "network", "random", "settings", "store", "time"]
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "contains": {
+        "enum": ["random", "settings", "time"]
+      }
+    },
+    "backend": {
+      "enum": ["native", "c"]
+    },
+    "output": {
+      "const": "program"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "image": {
+      "$ref": "#/$defs/made"
+    },
+    "object": {
+      "$ref": "#/$defs/made"
+    }
+  },
+  "$defs": {
+    "made": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": ["bytes", "sha256"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["version", "kind", "ok", "mode", "permissions", "backend"],
+  "additionalProperties": false
+}

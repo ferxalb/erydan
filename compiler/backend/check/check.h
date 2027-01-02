@@ -55,6 +55,9 @@ enum {
   ROUTINE_RETURN,      /* of a library: the end of a call from outside */
   ROUTINE_STORE_READ,  /* live snapshot into a loan (ADR 038) */
   ROUTINE_STORE_COMMIT,/* compare-and-publish snapshot (ADR 038) */
+  ROUTINE_ENTROPY,     /* random bytes into a loan, or zeros (ADR 039) */
+  ROUTINE_WALL_CLOCK,  /* the time of day */
+  ROUTINE_SETTING,     /* the value of a setting into a loan */
   ROUTINES
 };
 /* What the runtime calls of the system where that is a library, as macOS has
@@ -97,6 +100,8 @@ enum {
   EXTERNAL_FSYNC,
   EXTERNAL_UNLINKAT,
   EXTERNAL_RENAMEAT,
+  EXTERNAL_GETENTROPY,
+  EXTERNAL_ENVIRON,
   EXTERNALS
 };
 static inline bool is_external_netx(uint32_t external) {

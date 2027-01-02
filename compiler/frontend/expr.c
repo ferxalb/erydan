@@ -124,21 +124,23 @@ static bool host_operation(Parser *p, unsigned op, Span at, Value *out,
   i.arg[0] = bytes.reg;
   return emit(p, i, out);
 }
-/* The operations on arguments, files, sockets and the clock: nothing, one slice
-   of bytes, or a number or bytes and then bytes that are read or written. */
+/* The operations on arguments, files, sockets, clocks, random bytes and
+   settings: nothing, one slice of bytes, or a number or bytes and then bytes
+   that are read or written. */
 static bool access_operation(Parser *p, unsigned op, Span at, Value *out,
                              unsigned depth) {
   const bool number = op == ARG_GET || (op >= NET_LISTEN && op <= NET_WRITABLE),
              writes = op != CREATE_FILE && op != NET_READABLE &&
-                      op != NET_WRITABLE && op != NET_SEND;
+                      op != NET_WRITABLE && op != NET_SEND,
+             alone = op == NET_CLOSE || op == ENTROPY;
   Inst i = {.op = (unsigned char)op, .type = U64, .at = at};
-  if (op == ARG_COUNT || op == CLOCK)
+  if (op == ARG_COUNT || op == CLOCK || op == WALL_CLOCK)
     return need(p, ')') && emit(p, i, out);
   Value first, bytes;
   if (!expression(p, &first, depth + 1) ||
       !require(p, &first, number ? U64 : VIEW, first.at))
     return false;
-  if (op == NET_CLOSE)
+  if (alone)
     bytes = first;
   else if (!need(p, ',') || !expression(p, &bytes, depth + 1) ||
            !require(p, &bytes, VIEW, bytes.at))
@@ -150,9 +152,9 @@ static bool access_operation(Parser *p, unsigned op, Span at, Value *out,
     return fail(p, 208, bytes.at, "type mismatch");
   if (writes)
     written(p, bytes.root);
-  i.n = op == NET_CLOSE ? 1 : 2;
+  i.n = alone ? 1 : 2;
   i.arg[0] = first.reg;
-  i.arg[1] = op == NET_CLOSE ? 0 : bytes.reg;
+  i.arg[1] = alone ? 0 : bytes.reg;
   return emit(p, i, out);
 }
 /* Bounded snapshot store publication primitives (std::store, EryIR 15). */
@@ -364,13 +366,16 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
          : spelled(p, id, "netx_resolve")     ? NETX_RESOLVE
          : spelled(p, id, "host_store_read")  ? STORE_READ
          : spelled(p, id, "host_store_commit") ? STORE_COMMIT
+         : spelled(p, id, "host_entropy")     ? ENTROPY
+         : spelled(p, id, "host_wall_clock")  ? WALL_CLOCK
+         : spelled(p, id, "host_setting")     ? SETTING
                                               : 0;
   *known = op != 0;
   if (!op)
     return false;
   if (is_host(op))
     return host_operation(p, op, at, out, depth);
-  if (is_access(op) || is_net(op))
+  if (is_access(op) || is_net(op) || is_ambient(op))
     return access_operation(p, op, at, out, depth);
   if (is_netx(op))
     return netx_operation(p, op, at, out, depth);

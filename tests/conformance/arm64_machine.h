@@ -40,6 +40,7 @@ typedef struct {
   /* Asked before the system that is here. False leaves the call to that. */
   bool (*outside)(void *context, ArmCall *);
   void *context;
+  bool lends; /* a place for what `outside` says, at ARM64_LENT_AT */
   /* The one file there is, or NULL, and one that the program makes. */
   const char *file, *content;
   char made[2][64]; /* its name and what is in it */

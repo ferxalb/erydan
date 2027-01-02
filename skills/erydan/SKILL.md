@@ -88,16 +88,21 @@ end
 ## The library
 
 `io`, `args`, `fs`, `text`, `json`, `net`, `http`, `netx`, `web` (and
-`std.store` for bounded compare-and-publish snapshots under `ERYDAN_STORE_DIR`).
+`std.store` for bounded compare-and-publish snapshots under `ERYDAN_STORE_DIR`,
+`std.random`, `std.time` and `std.config` for random bytes, the time of day and
+named variables of the environment).
 There is no other package source. `fs` reads a whole file and creates one that
 is not there (`fs.read_file`, `fs.create_file`). It cannot replace, append to,
 list or remove a file.
 
 ## Permissions
 
-A program reaches files, the network and the snapshot store only with
-permission: `[permissions]` (`files`, `network`, `store`) in `ery.toml`, or
-`--allow-files`, `--allow-net` and `--allow-store` for one command. Ask before
+A program reaches files, the network, the snapshot store, random bytes and the
+time of day only with permission: `[permissions]` (`files`, `network`, `store`,
+`random`, `time`) in `ery.toml`, or `--allow-files`, `--allow-net`,
+`--allow-store`, `--allow-random` and `--allow-time` for one command. Variables
+of the environment are named in `[settings] names = ["PORT"]` or with
+`--allow-setting PORT`. Never write a secret into a file or print it. Ask before
 you give a program a permission that it did not have.
 
 ## When something is refused

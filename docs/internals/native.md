@@ -13,7 +13,7 @@ erydan build FILE --native (--library | --object) --out OUT --header HEADER [--j
 
 ## Coverage
 
-The native backend accepts the following EryIR 15 operations on the types allowed by validation. See [targets](targets.md#native-backend) for platform restrictions.
+The native backend accepts the following EryIR 16 operations on the types allowed by validation. See [targets](targets.md#native-backend) for platform restrictions.
 
 | Group | Operations |
 | --- | --- |
@@ -27,6 +27,7 @@ The native backend accepts the following EryIR 15 operations on the types allowe
 | sockets, clock | CLOCK, NET_LISTEN, NET_CONNECT, NET_WAIT, NET_READABLE, NET_WRITABLE, NET_ACCEPT, NET_RECEIVE, NET_SEND, NET_CLOSE |
 | scalable networking and TLS ([on Linux](#stdnetx-on-linux) without TLS and names) | NETX_BIND, NETX_CONNECT, NETX_ACCEPT, NETX_RECV, NETX_SEND, NETX_WAIT, NETX_CTL, NETX_TLS_CONFIG, NETX_RESOLVE |
 | snapshot store (not in a library: `E504`) | STORE_READ, STORE_COMMIT |
+| random bytes, time of day and settings (not in a library) | ENTROPY, WALL_CLOCK, SETTING |
 | bulk bytes | PUT_BYTES, FIND_BYTE, COUNT_BYTE, EQUAL_BYTES, PREFIX_BYTES, COUNT_WORDS, FIND_PAIR |
 
 Terminators are JUMP, BRANCH and RETURN. Types are all integer widths, `bool`, enums, structs, owning structs, views, loans, region buffers, owned buffers and fixed arrays, as parameters and results wherever EryIR allows them, in one module or across modules, and in instances of generic functions.
@@ -118,6 +119,16 @@ A program carries one of eight runtimes, each the same bytes in every program bu
 Version 9 is that of a [library](#libraries).
 
 Versions 5 to 8 also exist with the [snapshot store](../language/files.md#snapshot-store) behind them, 1,625 bytes longer. One more call before `main` opens the directory that `ERYDAN_STORE_DIR` names and keeps its descriptor in the word at 36 of the state, which nothing else uses. The two routines ask the kernel for `openat`, `fstat`, `read`, `write`, `close`, `flock`, `fsync`, `unlinkat` and `renameat`. Their source for the reader is native/store_source.c, in C, which no build compiles, and the same source is that of the store on ARM64. The suite `store` follows both against a directory in memory in which every call fails in turn.
+
+Random bytes, the time of day and settings are parts behind any of these but that of a library, one for each that the program uses, in this order. So a form is a sum and not a product. A program with settings has the arguments too, as the environment lies behind them.
+
+| Part | `x86_64-linux` | macOS |
+| --- | --- | --- |
+| entropy | `getrandom` without flags, again after a signal, until the buffer is full | `getentropy`, at most 256 bytes at a time |
+| wall clock | `clock_gettime` of the real-time clock | the same of libSystem |
+| setting | the environment behind the arguments of the process | `environ` of libSystem |
+
+They are written as instructions, in ambient.c of x64 and of arm64, where the listing stands beside the bytes, and have no source in C. The witness knows each by its digest, requires exactly the parts that the operations of the program need, and compares each call of the system with its name. The suite `ambient` follows all of them in the emulators with sources that give parts, are interrupted and fail.
 
 A program without allocations does no work for memory: no state, no mapping and no reserved register. Fixed arrays need no runtime. Versions 5 to 8 always have the state, as `r15` leads to the arguments through it.
 
@@ -235,6 +246,10 @@ After the call only the registers that a call keeps hold anything, and no elemen
 For ARG_COUNT, ARG_GET, READ_FILE and CREATE_FILE it requires the same, with the registers of [each routine](#contracts): the value of the index, and of each slice the address and the whole length, of parameters of the right kind that are not the same one where a file is read. After ARG_GET and READ_FILE no window made before from what they write may be used. That the name and the buffer lie apart rests on the checks of every call, which the witness makes for all exclusive slices.
 
 A program's object must have the runtime with exactly the routines that its operations need. One without files that could open some is refused, and so is one without arguments that could read them, though its code calls neither.
+
+### Random bytes, time and settings
+
+For ENTROPY, WALL_CLOCK and SETTING it requires the call of the very routine, and of each slice the address and the whole length. What is written has to be an exclusive slice, and the name of a setting another value than the place for it. After ENTROPY and SETTING no window made before from what they write may be used.
 
 ### Sockets and the clock
 

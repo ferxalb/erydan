@@ -290,9 +290,15 @@ typedef struct {
   Mode mode;
   /* Any of these comes with the first two, and the others with the first. */
   bool arguments, files, network, store;
+  /* The parts behind all of these, each by itself (ADR 039). The last needs the
+     arguments, as it finds the environment by them. */
+  bool entropy, wall_clock, setting;
 } Needs;
 bool x64_runtime(Code *, Needs, System, uint32_t main_id, uint32_t *entry,
                  uint32_t routine[ROUTINES]);
+/* x64/ambient.c. The routines of std::random, std::time and std::config that are
+   needed, behind a runtime that is complete. */
+bool x64_ambient(Code *, Needs, System, uint32_t routine[ROUTINES]);
 /* arm64. The same for ARM64 on macOS, from the operations that x64 selects. */
 extern const Registers arm64_registers, arm64_fewer_registers;
 bool arm64_encode(const Selection *, Work *, Code *);

@@ -23,7 +23,7 @@ worker of `api` with E407, a lookup that always failed ended it with E401, and
 `std::encoding` module instead of probing via `web.request(...).is_text()`.
 
 Three pure-Erydan modules were added first (`encoding`, `crypto`, `client`), and
-`store` (`compiler/std/store.ery`) brings `STANDARD_MODULES` to 18. The 2026
+`store` (`compiler/std/store.ery`) brought `STANDARD_MODULES` to 18, and ADR 039 to 21. The 2026
 edition reaches them as `use std.encoding`, `use std.crypto`, `use std.client`
 and `use std.store`. They are not among the bare names of
 `compiler/frontend/head.c`, which would take the files of those names away from
@@ -93,7 +93,7 @@ vector.
   `tests/defects_store.cmake`.
 
 Still left for backend completeness and reduced C dependence: qualifying store
-durability per host and filesystem, environment variables, wall clock, CSPRNG, byte-based
+durability per host and filesystem, byte-based
 `HEAP_BYTES` beyond 1 MiB, shared handler context, non-blocking streaming,
 IPv6/peer IP/`AF_UNIX`/UDP in `std::netx`, pure-Erydan DNS/TLS and
 `aarch64-linux` native code.
@@ -162,10 +162,23 @@ server with many places and few busy ones paid for all. Word 23 of the state now
 says whether a streaming handler ended since. The `digest` program is still about
 twice as large as before `std::crypto`, as it carries the whole module.
 
+[ADR 040](docs/adr/040-declared-limits-and-records.md) (limits that the program
+states, a log of records) is recommended for a later version. Nothing of it is
+built. Its first step is the budget of memory.
+
 [ADR 039](docs/adr/039-entropy-time-configuration.md) (random bytes, time of day,
-settings) and [ADR 040](docs/adr/040-declared-limits-and-records.md) (limits that
-the program states, a log of records) are recommended for a later version. Nothing
-of them is built. The first step is the budget of memory in ADR 040.
+settings, EryIR 16) is **written and has never been compiled or run**. No suite,
+gate or planted defect has seen it, on any host. What is known: the bytes of the
+nine routines are those of their listings, their digests were computed from them,
+and every planted defect of `tests/defects*.cmake` finds its text once. Before it
+counts as done: a build without warnings, `ambient`, `std_ambient`, `command`,
+`inspect`, `modules`, `witness`, `runtime`, `sockets`, `macho`, `darwin` and
+`project`, then the `local` gates, a run on macOS arm64 and the checks that
+`tooling/affected.cmake` names. The routines are `ambient.c` in
+`compiler/backend/native/x64` and `arm64`, the host of the interpreter is
+`driver/ambient.c`, and the planted defects are in `tests/defects_ambient.cmake`.
+Not done: sessions and signed tokens in `templates/api`, and `aarch64-linux`,
+which the maintainer left out.
 
 Corrected with them:
 

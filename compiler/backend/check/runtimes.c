@@ -162,6 +162,7 @@ static bool permitted(const IR *p, const Known *runtime) {
     network |= is_net(p->ins[j].op);
     files |= p->ins[j].op == READ_FILE || p->ins[j].op == CREATE_FILE;
     store |= is_store(p->ins[j].op);
+    arguments |= p->ins[j].op == SETTING; /* which lie below the environment */
   }
   return !runtime->routine[ROUTINE_COUNT] == !arguments &&
          !runtime->routine[ROUTINE_READ_FILE] == !files &&
@@ -591,7 +592,77 @@ static bool recognized_darwin(const Text *t, Known *found) {
     }
   return false;
 }
-bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
+/* The parts of std::random, std::time and std::config (ADR 039), which stand
+   behind a runtime in this order. Each is known by itself, with its one call of
+   the system on macOS, so a part that is missing, twice or not asked for leaves
+   a runtime that nobody reviewed. */
+enum { AMBIENT = SETTING - ENTROPY + 1 };
+static const struct {
+  uint32_t size, digest[8];
+} known_ambient[3][AMBIENT] = {
+    /* x86-64 for Linux */
+    {{83,
+      {0xc51ad9d0, 0x11dfaf88, 0xb0b149e8, 0x634558ae, 0x49f83006, 0x290fb38a,
+       0x3f9efab0, 0x3bdcf7e4}},
+     {61,
+      {0xde87d913, 0x85f08fd4, 0x72fa90da, 0x4338f638, 0x5f133abd, 0xc393939d,
+       0x3d6f0894, 0x53e77a81}},
+     {234,
+      {0x14ceb2dd, 0x2a5d7518, 0xd59101cc, 0xc08e3550, 0x8f2e3e60, 0x9f51d533,
+       0x6d91b78e, 0xefbe379f}}},
+    /* x86-64 for macOS */
+    {{100,
+      {0xa3f66d49, 0x05ecede6, 0x540b0d25, 0x8a7b75e3, 0xda46da6b, 0x42127999,
+       0x6e1328f6, 0xe46c81db}},
+     {63,
+      {0x62760f3f, 0xf41c06df, 0x9e6de386, 0x8ab4c9e5, 0xe3b6ea99, 0x7d6bedab,
+       0xad18e80e, 0xf2a4fa6f}},
+     {261,
+      {0xe80a454e, 0xe43ca7e1, 0xb52b4f17, 0xb6db8af1, 0x9626af70, 0x287358dd,
+       0x4f44b5d4, 0x98221c02}}},
+    /* ARM64 for macOS */
+    {{108,
+      {0x50dd0a09, 0x724344f6, 0xd981fa37, 0x3c140692, 0xe6dabde1, 0xe5d60460,
+       0x02e942cb, 0x83a93e20}},
+     {80,
+      {0x73059e9d, 0x8cc1fff9, 0x43acbbcd, 0xb4ed2c11, 0x7c477cc3, 0x40ceda02,
+       0x666905c3, 0xb6eabbef}},
+     {308,
+      {0xee0130b1, 0x620ff861, 0x854789e2, 0x55929637, 0x73a88ea7, 0xb2d172c1,
+       0xe3b40d7f, 0xc36aa3e6}}}};
+/* Takes from the end of a text the parts that the operations of its program
+   need, and says where they are. */
+static bool cut_ambient(Text *t, uint32_t at[AMBIENT]) {
+  const unsigned machine = t->isa == ISA_AARCH64 ? 2 : t->system == OS_MACOS;
+  bool used[AMBIENT] = {false};
+  for (unsigned j = 0; t->p && j < t->p->count; j++)
+    if (is_ambient(t->p->ins[j].op))
+      used[t->p->ins[j].op - ENTROPY] = true;
+  for (unsigned k = AMBIENT; k-- > 0;) {
+    const uint32_t size = known_ambient[machine][k].size;
+    at[k] = 0;
+    if (!used[k])
+      continue;
+    if (t->size - t->entry < size)
+      return false;
+    Text part = *t;
+    part.entry = t->size - size;
+    while (t->nlinks && t->links[t->nlinks - 1].at >= part.entry)
+      t->nlinks--;
+    part.links = t->nlinks < part.nlinks ? t->links + t->nlinks : NULL;
+    part.nlinks -= t->nlinks;
+    uint32_t is[8];
+    if (!with_calls(&part, is) ||
+        memcmp(is, known_ambient[machine][k].digest, sizeof is))
+      return false;
+    at[k] = t->size = part.entry;
+  }
+  return true;
+}
+bool witness_runtime(const Text *whole, uint32_t routine[ROUTINES]) {
+  Text base = *whole;
+  const Text *t = &base;
+  uint32_t ambient[AMBIENT];
   const bool library = t->nexported, arm64 = t->isa == ISA_AARCH64;
   if (t->entry > t->size)
     return false;
@@ -610,6 +681,8 @@ bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
     if (k < pieces)
       past = t->end[k];
   }
+  if (!cut_ambient(&base, ambient))
+    return false;
   Known here;
   const Known *runtime = &here;
   if (t->system == OS_LINUX ? arm64 || !recognized(t, &here)
@@ -624,8 +697,8 @@ bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
   /* The runtime calls main and nothing else of the program, and that of a
      library nothing. Only a runtime calls the system. */
   uint32_t mains = 0;
-  for (uint32_t k = 0; k < t->nlinks; k++) {
-    const Link *l = &t->links[k];
+  for (uint32_t k = 0; k < whole->nlinks; k++) {
+    const Link *l = &whole->links[k];
     if (LINK_EXTERNAL(0) - l->target < EXTERNALS) {
       const uint32_t ext = LINK_EXTERNAL(0) - l->target;
       /* Only functions call the runtime of std::netx. On Linux nothing else is
@@ -642,6 +715,8 @@ bool witness_runtime(const Text *t, uint32_t routine[ROUTINES]) {
   }
   for (unsigned k = 0; k < ROUTINES; k++)
     routine[k] = runtime->routine[k] ? t->entry + runtime->routine[k] : 0;
+  for (unsigned k = 0; k < AMBIENT; k++)
+    routine[ROUTINE_ENTROPY + k] = ambient[k];
   return mains == !library;
 }
 bool witness_target(const Text *t, const uint32_t routine[ROUTINES],

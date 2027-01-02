@@ -55,7 +55,9 @@ static const char *const system_name[EXTERNALS] = {
     [EXTERNAL_FLOCK] = "_flock",
     [EXTERNAL_FSYNC] = "_fsync",
     [EXTERNAL_UNLINKAT] = "_unlinkat",
-    [EXTERNAL_RENAMEAT] = "_renameat"};
+    [EXTERNAL_RENAMEAT] = "_renameat",
+    [EXTERNAL_GETENTROPY] = "_getentropy",
+    [EXTERNAL_ENVIRON] = "__NSGetEnviron"};
 static const char process[] = "_main", stem[] = "_ery_", local[] = "_ery_f";
 /* One function has two forms on x86-64, and the older one is not wanted. */
 static const char *name_of(uint32_t external, bool arm64) {

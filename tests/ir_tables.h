@@ -51,9 +51,13 @@ static inline void ir_blank(IR *r, unsigned ins, unsigned f, unsigned blocks,
 }
 /* The refusals before a run that a changed opcode can bring into a program
    without streams: reading how many arguments there are and the clock take no
-   operand, and closing a socket takes one loan. */
+   operand, and closing a socket takes one loan. So do the time of day, and random
+   bytes and a setting. */
 static inline bool lacks_arguments(const Program *p, const Error *e) {
   return (e->code == 16 && uses_effect(p, EFFECT_ARGUMENTS)) ||
-         (e->code == 17 && uses_network(p));
+         (e->code == 17 && uses_network(p)) ||
+         (e->code == 30 && uses_effect(p, EFFECT_ENTROPY)) ||
+         (e->code == 31 && uses_effect(p, EFFECT_WALL_CLOCK)) ||
+         (e->code == 32 && uses_effect(p, EFFECT_SETTING));
 }
 #endif

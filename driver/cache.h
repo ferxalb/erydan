@@ -3,7 +3,7 @@
 /* What a project is built to, in its directory build. Only that directory is
    written, and only what is made here is removed from it. No build is kept for
    a later one: nothing in that directory is believed. */
-#include "erydan/ery.h"
+#include "ambient.h"
 #include "modules.h"
 typedef enum { BACKEND_AUTO, BACKEND_NATIVE, BACKEND_C, BACKEND_WASM } Backend;
 typedef enum { PROFILE_DEBUG, PROFILE_RELEASE } Profile;
@@ -11,6 +11,7 @@ typedef struct {
   Backend backend; /* explicit selection, or BACKEND_AUTO */
   Profile profile; /* optimization profile, independent of backend */
   bool files, net, store; /* what the program may use */
+  Allowed allowed;        /* and these facts of the host */
   unsigned test;   /* of the entry, or 0 */
 } Plan;
 typedef struct {

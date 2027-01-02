@@ -653,7 +653,7 @@ bool arm64_runtime(Code *c, Needs needs, uint32_t main_id, uint32_t *entry,
   if (needs.store)
     lead(&w, at + f->slot, add(&w, &arm64_store, with_store), true);
   finish(&w);
-  return true;
+  return arm64_ambient(c, needs, routine);
 }
 bool arm64_library_runtime(Code *c, uint32_t *entry,
                            uint32_t routine[ROUTINES]) {

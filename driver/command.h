@@ -1,7 +1,7 @@
 #ifndef ERYDAN_DRIVER_COMMAND_H
 #define ERYDAN_DRIVER_COMMAND_H
 /* What a command line asks for. Its rules are in tooling/erydan/command.ery. */
-#include "erydan/ery.h"
+#include "ambient.h"
 typedef struct {
   const char *out;    /* NULL unless building */
   char *level;        /* the optimization flag given to the C compiler */
@@ -13,6 +13,7 @@ typedef struct {
   bool files; /* the application may use files */
   bool net;   /* and the network */
   bool store; /* and snapshot store publication (ADR 038) */
+  Allowed allowed; /* and random bytes, the time of day and settings */
   /* For a library, where its declarations go. Then `out` is an archive, or
      only the object in it. */
   const char *header;
@@ -28,6 +29,7 @@ typedef struct {
   bool files;       /* and with the files of its working directory */
   bool net;         /* and with the network of this host */
   bool store;       /* and with the snapshot store directory */
+  Allowed allowed;  /* and with these facts of the host */
   char **arguments; /* those of the application */
   int count;
 } Request;

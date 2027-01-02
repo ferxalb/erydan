@@ -7,9 +7,10 @@ The project commands are described under [Projects](projects.md). This page docu
 ```text
 erydan --version
 erydan check FILE --json
-erydan inspect FILE --json [--schema 2..8]
+erydan inspect FILE --json [--schema 2..10]
 erydan run FILE --json
-erydan run FILE --app [--allow-files] [--allow-net] [--allow-store] [-- ARGUMENTS]
+erydan run FILE --app [--allow-files] [--allow-net] [--allow-store]
+           [--allow-random] [--allow-time] [--allow-setting NAME]... [-- ARGUMENTS]
 erydan build FILE BACKEND [--app] --out PROGRAM [OPTIONS]
 erydan build FILE BACKEND (--library | --object | --dynamic) --out OUT --header HEADER [--json]
 erydan build FILE --backend wasm --target wasm32-core --out OUT [--json]
@@ -43,6 +44,8 @@ The native backend uses no C compiler or assembler. It refuses what it does not 
 | `--out PATH` | where the result goes. An existing file is never replaced (E501) |
 | `--app` | the program is an [application](language/streams.md#applications): the streams are its own and its result is the exit status |
 | `--allow-files`, `--allow-net`, `--allow-store` | permission for [files](language/files.md#permission), the [network](language/network.md#permission) and [snapshot store publication](language/files.md#snapshot-store). Only with `--app` (or on `ery` project commands, where `ery.toml` can also set them under `[permissions]`) |
+| `--allow-random`, `--allow-time` | permission for [random bytes and the time of day](language/ambient.md). As above |
+| `--allow-setting NAME` | permission for [settings](language/ambient.md#settings), and the name of one that `run` hands over. Once for each, at most 32 |
 | `--opt 0`, `--opt 2` | the level for the C compiler, 2 unless stated. Only for `--backend c` |
 | `--no-linker` | writes the executable for Linux [without a linker](internals/native.md#without-a-linker). Only for the native backend |
 | `--json` | prints the [build record](#json) |
@@ -90,6 +93,7 @@ The version of a build record follows from what was built. The first row that fi
 | Build | Schema |
 | --- | --- |
 | `--backend wasm` | [build.v11](../schemas/build.v11.json) |
+| with `--allow-random`, `--allow-time` or `--allow-setting` | [build.v15](../schemas/build.v15.json) |
 | with `--allow-store` | [build.v14](../schemas/build.v14.json) |
 | `--dynamic`, on macOS x86_64 | [build.v10](../schemas/build.v10.json) |
 | native, for macOS on arm64, a library or with `--allow-files` or `--allow-net` | [build.v12](../schemas/build.v12.json) |

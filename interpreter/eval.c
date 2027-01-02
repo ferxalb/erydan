@@ -478,6 +478,10 @@ static OUTLINE bool rare(Machine *m, const Inst *i, unsigned j) {
   case STORE_READ:
   case STORE_COMMIT:
     return host_store(m, i, j);
+  case ENTROPY:
+  case WALL_CLOCK:
+  case SETTING:
+    return host_ambient(m, i, j);
   default:
     return storage(m, i, j);
   }
@@ -712,6 +716,8 @@ bool evaluate_run(const Program *program, Run *run, uint64_t *result,
     *e = (Error){29, {0, 0}, "program needs permission for the store", 0};
     return false;
   }
+  if (!ambient_permitted(program, grants ? grants->ambient : NULL, e))
+    return false;
   Layout layout;
   if (p->nt)
     layout_all(p, &layout);

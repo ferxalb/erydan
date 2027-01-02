@@ -35,6 +35,7 @@ A streaming parser resolves, infers and checks types, checks initialization and 
 | E026 / E027 | a release that no key of this compiler signed or that is not what was signed, one that has nothing for this host or is older without `--allow-downgrade` |
 | E028 | a release that does not run on this host or could not be installed |
 | E029 | the program has snapshot store operations and is run or built without `--allow-store` |
+| E030 / E031 / E032 | the program has random bytes, the time of day or settings and is run or built without `--allow-random`, `--allow-time` or any `--allow-setting` |
 | E241 | a value of the 2026 edition that nothing uses |
 | E242 / E243 | bytes where `Text` is wanted or a store into one, a value that has no text in an interpolation |
 | E244 | `try` on a result without `ok` or `status`, in a function that cannot return it, or inside of an expression |

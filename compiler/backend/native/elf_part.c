@@ -42,7 +42,8 @@ const char *const routine_name[] = {
     "ery_create_file", "ery_clock",    "ery_listen",   "ery_connect",
     "ery_wait",        "ery_readable", "ery_writable", "ery_accept",
     "ery_receive",     "ery_send",     "ery_close",    "ery_return",
-    "ery_store_read",  "ery_store_commit"};
+    "ery_store_read",  "ery_store_commit", "ery_entropy",
+    "ery_wall_clock",  "ery_setting"};
 _Static_assert(sizeof routine_name / sizeof *routine_name == ROUTINES,
                "a name for each routine");
 /* What an object can ask of the runtime of std::netx, by its external. */

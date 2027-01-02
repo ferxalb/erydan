@@ -137,6 +137,12 @@ enum {
   STORE_READ,   /* live snapshot into u8 LOAN PARAM arg[0] */
   STORE_COMMIT, /* compare-and-publish u8 VIEW PARAM arg[1] for expected u64
                    arg[0] */
+  /* EryIR 16. What the host knows and no program can change (ADR 039). The first
+     and the last give an AccessOutcome above OUTCOME_SHIFT and a count below. */
+  ENTROPY,    /* random bytes into all of the u8 LOAN PARAM arg[0], or none */
+  WALL_CLOCK, /* nanoseconds since 1970 in UTC, or 0 if the host has no time */
+  SETTING,    /* the value of the name in the u8 PARAM arg[0] into the u8 LOAN
+                 PARAM arg[1] */
   OPCODES
 };
 /* The host operations. Each asks the host once for a transfer of at most the
@@ -165,6 +171,10 @@ static inline bool is_bulk_read(unsigned op) {
 /* Snapshot store publication operations (ADR 038). */
 static inline bool is_store(unsigned op) {
   return op >= STORE_READ && op <= STORE_COMMIT;
+}
+/* Random bytes, the time of day and the settings (ADR 039). */
+static inline bool is_ambient(unsigned op) {
+  return op >= ENTROPY && op <= SETTING;
 }
 enum { JUMP = 1, BRANCH, RETURN };
 /* The most names and numbers a bound may be a sum of, for two ranges to be

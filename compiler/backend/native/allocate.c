@@ -30,6 +30,9 @@ static void wishes(Work *w, const Registers *r) {
     case CREATE_FILE:
     case STORE_READ:
     case STORE_COMMIT:
+    case ENTROPY:
+    case WALL_CLOCK:
+    case SETTING:
     case CLOCK:
     case NET_LISTEN:
     case NET_CONNECT:

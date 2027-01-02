@@ -20,7 +20,7 @@ macos define cli,cli_unix,cli_posix HOST_TARGET="@target@"
 macos define cli,cli_unix,cli_posix HOST_NETX=1
 macos flags netx -mmacosx-version-min=13.0
 macos frameworks Security CoreFoundation
-std io args fs text net http json netx web core console model site serve encoding crypto client store
+std io args fs text net http json netx web core console model site serve encoding crypto client store random time config
 # The files of the projects that `ery new` makes: a name and its file.
 starter cli_readme templates/cli/README.md
 starter cli_main templates/cli/src/main.ery
@@ -81,6 +81,7 @@ source core interpreter/owning.c
 source core interpreter/host.c
 source core interpreter/access.c
 source core interpreter/store.c
+source core interpreter/ambient.c
 source core interpreter/network.c
 source core interpreter/netx.c
 source core compiler/backend/c/emit.c
@@ -142,12 +143,14 @@ source core compiler/backend/native/arm64/kept.c
 source core compiler/backend/native/arm64/access.c
 source core compiler/backend/native/arm64/network.c
 source core compiler/backend/native/arm64/store.c
+source core compiler/backend/native/arm64/ambient.c
 source core compiler/backend/native/arm64/export.c
 source core compiler/backend/native/arm64/bulk.c
 source core compiler/backend/native/x64/runtime.c
 source core compiler/backend/native/x64/host.c
 source core compiler/backend/native/x64/access.c
 source core compiler/backend/native/x64/store.c
+source core compiler/backend/native/x64/ambient.c
 source core compiler/backend/native/x64/store_linux.c
 source core compiler/backend/native/x64/network.c
 source core compiler/backend/native/x64/queue.c
@@ -186,6 +189,7 @@ source cli_unix driver/modules.c
 source cli_unix driver/streams.c
 source cli_unix driver/files.c
 source cli_unix driver/store.c
+source cli_unix driver/ambient.c
 source cli_unix driver/network.c
 source cli_unix driver/netx.c
 source cli_posix driver/posix.c

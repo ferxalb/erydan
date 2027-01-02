@@ -5,6 +5,11 @@ add_executable(store_test tests/conformance/store.c tests/conformance/store_disk
 target_include_directories(store_test PRIVATE include compiler)
 target_link_libraries(store_test PRIVATE once ery)
 add_test(NAME store COMMAND store_test)
+add_executable(ambient_test tests/conformance/ambient.c
+  tests/conformance/ambient_followed.c tests/conformance/emulate.c)
+target_include_directories(ambient_test PRIVATE include compiler)
+target_link_libraries(ambient_test PRIVATE once ery)
+add_test(NAME ambient COMMAND ambient_test)
 if(UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_executable(store_race tests/conformance/store_race.c)
   if(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
@@ -18,7 +23,7 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     add_library(store_sync SHARED tests/conformance/store_sync.c)
     set(store_sync $<TARGET_FILE:store_sync>)
   endif()
-  foreach(suite std_encoding std_crypto std_client)
+  foreach(suite std_encoding std_crypto std_client std_ambient)
     add_test(NAME ${suite} COMMAND ${CMAKE_COMMAND}
       -Dcli=$<TARGET_FILE:erydan> -Droot=${PROJECT_SOURCE_DIR}
       -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target}

@@ -40,6 +40,8 @@ enum {
   /* What a program may be given from outside. */
   ARGUMENT_BYTES = 65536, /* one argument, without its end */
   FILE_NAME_BYTES = 255,  /* one component of a path */
+  SETTING_NAME_BYTES = 64, /* the name of a setting. A value has at most
+                              ARGUMENT_BYTES */
   SOCKETS = 64,           /* connections and listeners at once (std::net) */
   NETX_SOCKETS = 4096,    /* scalable socket table (std::netx) */
   /* A handle of std::netx is the generation of a place in that table above its
@@ -50,7 +52,7 @@ enum {
   NETX_INDEX_BITS = 12,
   NETX_LAST_GENERATION = 0xffffe,
   SOCKET_BYTES = 1024,    /* the most of a buffer that can hold sockets */
-  STANDARD_MODULES = 18,  /* of the standard library */
+  STANDARD_MODULES = 21,  /* of the standard library */
   ROUTES = 48,            /* that one server registers (2026 edition) */
   ASSERTIONS = 100        /* of one test */
 };
@@ -311,6 +313,26 @@ typedef struct {
   StoreMoved (*commit)(void *context, uint64_t expected,
                        const unsigned char *, size_t n);
 } Store;
+/* What the host knows and no program can change (ADR 039): random bytes, the
+   time of day and the settings that its operator chose. A function that is NULL
+   is not permitted.
+     - fill: n random bytes, n being at least 1. False if the host did not give
+       all of them, and then the program finds 0 in every one.
+     - now: nanoseconds since 1970-01-01 in UTC without leap seconds, or 0. It
+       can go back.
+     - setting: the value of a name for which `is_setting` holds, whole, or
+       OUTCOME_SMALL with its length and nothing written, OUTCOME_LARGE for more
+       than ARGUMENT_BYTES, or OUTCOME_MISSING.
+   An answer that contradicts the request is taken as OUTCOME_FAILED with 0. */
+typedef struct {
+  void *context;
+  bool (*fill)(void *context, unsigned char *, size_t n);
+  uint64_t (*now)(void *context);
+  Moved (*setting)(void *context, const char *name, unsigned char *, size_t n);
+} Ambient;
+/* Whether these bytes name a setting: 1 to SETTING_NAME_BYTES of A to Z, 0 to 9
+   and _, neither with a digit first nor with ERYDAN_. */
+bool is_setting(const unsigned char *, size_t n);
 /* All that a run may use. What is NULL is not permitted. The arguments go
    without the name of the program, and there may be none. */
 typedef struct {
@@ -321,6 +343,7 @@ typedef struct {
   const Net *net;
   const Netx *netx;
   const Store *store;
+  const Ambient *ambient;
 } Grants;
 typedef enum {
   EFFECT_ARGUMENTS,
@@ -330,7 +353,10 @@ typedef enum {
   EFFECT_LISTEN, /* a listener, and the connections that it accepts */
   EFFECT_CONNECT, /* a connection to an address that the program chooses */
   EFFECT_STORE_READ,
-  EFFECT_STORE_COMMIT
+  EFFECT_STORE_COMMIT,
+  EFFECT_ENTROPY,
+  EFFECT_WALL_CLOCK,
+  EFFECT_SETTING
 } Effect;
 /* Whether any function of the program has such an operation, which is so
    whenever a module imports std::args, std::fs or std::net, and whether main
@@ -343,6 +369,12 @@ bool uses_network(const Program *);
 bool uses_netx(const Program *);
 /* Whether it uses std::store (bounded snapshot publication). */
 bool uses_store(const Program *);
+/* Whether it uses any of std::random, std::time and std::config. Only native code
+   and the interpreter have their operations. */
+bool uses_ambient(const Program *);
+/* Whether these give all that the program has operations for. Otherwise E030 for
+   random bytes, E031 for the time of day or E032 for the settings. */
+bool ambient_permitted(const Program *, const Ambient *, Error *);
 /* Whether main can reach what std::netx has only with the names of hosts and
    the TLS of a system: a connection, a resolution, a TLS setting, or a listener
    whose host is not a literal address. A connection counts whatever its host
@@ -363,6 +395,7 @@ typedef enum {
                       error with STATUS_TRAP */
 } Mode;
 enum { STATUS_LAST = 119, STATUS_RANGE = 120, STATUS_TRAP = 121 };
+/* False also for a program that uses_ambient, before anything is written. */
 bool emit_c(const Program *, FILE *); /* MODE_RESULT */
 bool emit_c_mode(const Program *, Mode, FILE *);
 /* C without a main, to be compiled into another program: every public function

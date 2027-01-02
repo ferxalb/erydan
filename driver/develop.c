@@ -27,6 +27,7 @@ typedef struct {
   const char *kind; /* of a new project, or NULL */
   bool release, debug, wasm, check, json, out_json, files, net, store;
   Backend backend;
+  Allowed allowed;
   unsigned edition; /* 0 none, 1 Classic, 2 the 2026 edition */
   unsigned seconds; /* for one test */
   char **arguments; /* of the program */
@@ -64,7 +65,9 @@ static const char help[] =
     "  ery clean                remove what was built\n"
     "\n"
     "Files\n"
-    "  ery run FILE [-- WORDS]  with --allow-files, --allow-net or --allow-store\n"
+    "  ery run FILE [-- WORDS]  with --allow-files, --allow-net, --allow-store,\n"
+    "                           --allow-random, --allow-time and\n"
+    "                           --allow-setting NAME, once for each name\n"
     "  ery check FILE\n"
     "\n"
     "About\n"
@@ -133,6 +136,12 @@ static bool options(int argc, char **argv, Options *o) {
       o->net = true;
     else if (!strcmp(w, "--allow-store"))
       o->store = true;
+    else if (!strcmp(w, "--allow-random"))
+      o->allowed.random = true;
+    else if (!strcmp(w, "--allow-time"))
+      o->allowed.time = true;
+    else if (!strcmp(w, "--allow-setting") && allow_setting(&o->allowed, next))
+      k++;
     else if (!strcmp(w, "--diagnostics") && !strcmp(next, "json"))
       o->json = true, k++;
     else if (!strcmp(w, "--edition") && !strcmp(next, "classic"))
@@ -170,7 +179,8 @@ static int wrong(const Work *w, Error e) {
   }
   /* These say something of the whole program. */
   const bool placed = e.code != 16 && e.code != 17 && e.code != 20 &&
-                      e.code != 29 && e.code < 500 && l->source[k].text;
+                      !(e.code >= 29 && e.code <= 32) && e.code < 500 &&
+                      l->source[k].text;
   explain(e, path, placed ? l->source[k].text : NULL,
           placed ? l->source[k].bytes : 0, w->how.json);
   return exit_status(e.code);
@@ -226,11 +236,26 @@ static Plan plan_of(const Work *w) {
     b = BACKEND_WASM;
   else if (b == BACKEND_AUTO && w->project && w->about.wasm)
     b = BACKEND_WASM;
+  Allowed allowed = w->how.allowed;
+  if (w->project) {
+    allowed.random |= w->about.random;
+    allowed.time |= w->about.time;
+    /* One that is in both is there once. */
+    for (unsigned k = 0; k < w->about.settings; k++)
+      (void)allow_setting(&allowed, w->about.setting[k]);
+  }
   return (Plan){.backend = b,
                 .profile = w->how.release ? PROFILE_RELEASE : PROFILE_DEBUG,
                 .files = w->how.files || (w->project && w->about.files),
                 .net = w->how.net || (w->project && w->about.net),
-                .store = w->how.store || (w->project && w->about.store)};
+                .store = w->how.store || (w->project && w->about.store),
+                .allowed = allowed};
+}
+/* What the process of a program has in its environment, for what it uses. */
+static Given given_to(const Program *p, const Plan *plan) {
+  return (Given){.store = plan->store && uses_store(p),
+                 .allowed = uses_effect(p, EFFECT_SETTING) ? &plan->allowed
+                                                           : NULL};
 }
 static int check(Work *w) {
   Error e;
@@ -266,8 +291,9 @@ static int run_private(Work *w, const Program *p, const Plan *plan) {
     rmdir(directory);
     return wrong(w, e);
   }
+  const Given given = given_to(p, plan);
   return run_program(program, w->how.arguments, w->how.count, directory,
-                     plan->store && uses_store(p));
+                     &given);
 }
 static int run(Work *w) {
   Error e;
@@ -406,7 +432,7 @@ static int test_one(Work *w, unsigned k, Span name, unsigned *failed) {
         (Error){501, {0, 0}, "native build failed or destination exists", 0});
   }
   snprintf(program, sizeof program, "%s/program", directory);
-  const bool with_store = plan.store && uses_store(p);
+  const Given given = given_to(p, &plan);
   const bool made =
       make_program(p, &plan, w->sources->source, program, NULL, &e);
   release(p);
@@ -418,7 +444,7 @@ static int test_one(Work *w, unsigned k, Span name, unsigned *failed) {
   size_t n;
   int status = 0;
   const Ran ran = run_limited(program, w->how.seconds * 1000, output,
-                              sizeof output - 1, &n, &status, with_store);
+                              sizeof output - 1, &n, &status, &given);
   unlink(program);
   rmdir(directory);
   const char *title = (const char *)s->text + name.start;

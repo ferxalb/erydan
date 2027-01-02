@@ -1,0 +1,25 @@
+import std::text
+
+pub enum Status: u8 { Ok = 0, Missing = 1, Small = 2, Large = 3, Invalid = 4, Failed = 7 }
+
+pub struct Result { count: u64, status: Status }
+
+pub struct Number { value: u64, status: Status }
+
+pub fn get(name: u8[], buffer: mut u8[]) {
+    let got = host_setting(name, buffer)
+    Result { count: got & 0xffffffff, status: cast(Status, cast(u8, got >> 32)) }
+}
+
+pub fn number(name: u8[], otherwise: u64) {
+    let mut digits = array(u8, 20)
+    let got = get(name, digits)
+    if got.status == Status::Missing { return Number { value: otherwise, status: Status::Ok } }
+    if got.status == Status::Small || got.status == Status::Large {
+        return Number { value: 0, status: Status::Invalid }
+    }
+    if got.status != Status::Ok { return Number { value: 0, status: got.status } }
+    let read = text::parse_u64(digits[..got.count])
+    if read.status != text::Status::Ok { return Number { value: 0, status: Status::Invalid } }
+    Number { value: read.value, status: Status::Ok }
+}

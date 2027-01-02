@@ -1,3 +1,12 @@
+# EryIR 16
+
+EryIR 16 extends EryIR 15 with three facts of the host that no program can change (`ENTROPY`, `WALL_CLOCK`, `SETTING`), behind `std::random`, `std::time` and `std::config` ([ADR 039](../adr/039-entropy-time-configuration.md)), preserving all EryIR 15 instruction numbers and meanings. Each gives a `u64`.
+
+* `ENTROPY` takes one `LOAN` `u8[]` PARAM, an origin write, and fills all of it or sets all of it to 0. The result packs `OUTCOME_OK` or `OUTCOME_FAILED` above `OUTCOME_SHIFT`, with 0 below.
+* `WALL_CLOCK` takes nothing and gives nanoseconds since 1970-01-01 in UTC without leap seconds, or 0 if the host has none.
+* `SETTING` takes the bytes of a name, a `VIEW` or `LOAN` `u8[]` PARAM, and a `LOAN` `u8[]` PARAM for the value that is another value of the program. The result packs an outcome above `OUTCOME_SHIFT` and the count of bytes below it, as `ARG_GET`. Each engine refuses a name that is none with `OUTCOME_INVALID` before it asks the host.
+* `uses_ambient` says whether a program has any of them, and `inspect --schema 10` covers them. `x86_64-linux`, `x86_64-macos` and `aarch64-macos` have them as native code. The C backend refuses them with `E504` and WebAssembly and libraries refuse every operation on a host.
+
 # EryIR 15
 
 EryIR 15 extends EryIR 14 with two snapshot store publication operations (`STORE_READ`, `STORE_COMMIT`) behind `std::store` ([ADR 038](../adr/038-store-publication.md)), preserving all EryIR 14 instruction numbers and meanings.

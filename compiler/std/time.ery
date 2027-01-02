@@ -1,0 +1,186 @@
+import std::text
+
+pub struct Date { year: u64, month: u64, day: u64, hour: u64, minute: u64, second: u64, weekday: u64 }
+
+pub struct Seconds { value: u64, ok: bool }
+
+pub struct Result { count: u64, ok: bool }
+
+pub fn now() {
+    host_wall_clock()
+}
+
+pub fn seconds() {
+    now() / 1000000000
+}
+
+pub fn date(at: u64) {
+    let days = at / 86400
+    let rest = at % 86400
+    let shifted = days + 719468
+    let in_era = shifted % 146097
+    let of_era = (in_era - in_era / 1460 + in_era / 36524 - in_era / 146096) / 365
+    let in_year = in_era - (365 * of_era + of_era / 4 - of_era / 100)
+    let from_march = (5 * in_year + 2) / 153
+    let mut year = shifted / 146097 * 400 + of_era
+    let mut month = from_march + 3
+    if month > 12 {
+        month = month - 12
+        year = year + 1
+    }
+    Date {
+        year: year, month: month, day: in_year - (153 * from_march + 2) / 5 + 1,
+        hour: rest / 3600, minute: rest / 60 % 60, second: rest % 60, weekday: (days + 4) % 7
+    }
+}
+
+fn is_leap(year: u64) {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+pub fn days_in(year: u64, month: u64) {
+    if month == 2 {
+        if is_leap(year) { return 29 }
+        return 28
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 { return 30 }
+    if month == 0 || month > 12 { return 0 }
+    31
+}
+
+pub fn seconds_of(year: u64, month: u64, day: u64, hour: u64, minute: u64, second: u64) {
+    if year < 1970 || year > 9999 || day == 0 || day > days_in(year, month) || hour > 23 || minute > 59 || second > 59 {
+        return Seconds { value: 0, ok: false }
+    }
+    let mut y = year
+    let mut from_march = month + 9
+    if month > 2 { from_march = month - 3 } else { y = year - 1 }
+    let of_era = y % 400
+    let in_year = (153 * from_march + 2) / 5 + day - 1
+    let in_era = of_era * 365 + of_era / 4 - of_era / 100 + in_year
+    let days = y / 400 * 146097 + in_era - 719468
+    Seconds { value: days * 86400 + hour * 3600 + minute * 60 + second, ok: true }
+}
+
+fn put_digits(buffer: mut u8[], at: u64, count: u64, value: u64) {
+    let mut rest = value
+    let mut i = at + count
+    while i > at {
+        i = i - 1
+        buffer[i] = cast(u8, rest % 10) + '0'
+        rest = rest / 10
+    }
+}
+
+fn put_text(buffer: mut u8[], at: u64, bytes: u8[]) {
+    let mut i = 0
+    while i < len(bytes) {
+        buffer[at + i] = bytes[i]
+        i = i + 1
+    }
+}
+
+fn put_clock(buffer: mut u8[], at: u64, d: Date) {
+    put_digits(buffer, at, 2, d.hour)
+    buffer[at + 2] = ':'
+    put_digits(buffer, at + 3, 2, d.minute)
+    buffer[at + 5] = ':'
+    put_digits(buffer, at + 6, 2, d.second)
+}
+
+pub fn format_rfc3339(at: u64, buffer: mut u8[]) {
+    if at > 253402300799 { return Result { count: 0, ok: false } }
+    if len(buffer) < 20 { return Result { count: 20, ok: false } }
+    let d = date(at)
+    put_digits(buffer, 0, 4, d.year)
+    buffer[4] = '-'
+    put_digits(buffer, 5, 2, d.month)
+    buffer[7] = '-'
+    put_digits(buffer, 8, 2, d.day)
+    buffer[10] = 'T'
+    put_clock(buffer, 11, d)
+    buffer[19] = 'Z'
+    Result { count: 20, ok: true }
+}
+
+pub fn format_http(at: u64, buffer: mut u8[]) {
+    if at > 253402300799 { return Result { count: 0, ok: false } }
+    if len(buffer) < 29 { return Result { count: 29, ok: false } }
+    let d = date(at)
+    let days = b"SunMonTueWedThuFriSat"
+    let months = b"JanFebMarAprMayJunJulAugSepOctNovDec"
+    let m = 3 * (d.month - 1)
+    put_text(buffer, 0, days[3 * d.weekday..3 * d.weekday + 3])
+    put_text(buffer, 3, b", ")
+    put_digits(buffer, 5, 2, d.day)
+    buffer[7] = ' '
+    put_text(buffer, 8, months[m..m + 3])
+    buffer[11] = ' '
+    put_digits(buffer, 12, 4, d.year)
+    buffer[16] = ' '
+    put_clock(buffer, 17, d)
+    put_text(buffer, 25, b" GMT")
+    Result { count: 29, ok: true }
+}
+
+fn digits(bytes: u8[], at: u64, count: u64) {
+    let mut value = 0
+    let mut i = at
+    while i < at + count {
+        if i >= len(bytes) || bytes[i] < '0' || bytes[i] > '9' { return 10000 }
+        value = value * 10 + cast(u64, bytes[i] - '0')
+        i = i + 1
+    }
+    value
+}
+
+fn is_at(bytes: u8[], at: u64, c: u8) {
+    at < len(bytes) && bytes[at] == c
+}
+
+fn offset_start(bytes: u8[]) {
+    if !is_at(bytes, 19, '.') { return 19 }
+    let mut i = 20
+    while i < len(bytes) && bytes[i] >= '0' && bytes[i] <= '9' { i = i + 1 }
+    if i == 20 { return len(bytes) }
+    i
+}
+
+pub fn parse_rfc3339(bytes: u8[]) {
+    let none = Seconds { value: 0, ok: false }
+    if !is_at(bytes, 4, '-') || !is_at(bytes, 7, '-') || !is_at(bytes, 13, ':') || !is_at(bytes, 16, ':') { return none }
+    if !is_at(bytes, 10, 'T') && !is_at(bytes, 10, 't') { return none }
+    let local = seconds_of(
+        digits(bytes, 0, 4), digits(bytes, 5, 2), digits(bytes, 8, 2),
+        digits(bytes, 11, 2), digits(bytes, 14, 2), digits(bytes, 17, 2))
+    if !local.ok { return none }
+    let zone = offset_start(bytes)
+    if is_at(bytes, zone, 'Z') || is_at(bytes, zone, 'z') {
+        if len(bytes) != zone + 1 { return none }
+        return local
+    }
+    let hours = digits(bytes, zone + 1, 2)
+    let minutes = digits(bytes, zone + 4, 2)
+    if len(bytes) != zone + 6 || !is_at(bytes, zone + 3, ':') || hours > 23 || minutes > 59 { return none }
+    let shift = hours * 3600 + minutes * 60
+    if bytes[zone] == '-' { return Seconds { value: local.value + shift, ok: true } }
+    if bytes[zone] != '+' || shift > local.value { return none }
+    Seconds { value: local.value - shift, ok: true }
+}
+
+pub fn parse_http(bytes: u8[]) {
+    let none = Seconds { value: 0, ok: false }
+    if len(bytes) != 29 { return none }
+    let months = b"JanFebMarAprMayJunJulAugSepOctNovDec"
+    let mut month = 1
+    while month < 13 && !text::equals(bytes[8..11], months[3 * month - 3..3 * month]) { month = month + 1 }
+    if month > 12 { return none }
+    let found = seconds_of(
+        digits(bytes, 12, 4), month, digits(bytes, 5, 2),
+        digits(bytes, 17, 2), digits(bytes, 20, 2), digits(bytes, 23, 2))
+    if !found.ok { return none }
+    let mut again = array(u8, 29)
+    let made = format_http(found.value, again)
+    if !made.ok || !text::equals(bytes, again) { return none }
+    found
+}

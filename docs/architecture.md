@@ -101,13 +101,13 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | frontend/owner.c, apart.c | moves, replacement and release, which slices of a call are separate |
 | ir/validate.c, rules.c | tables, order and limits, each instruction by itself |
 | ir/graph.c, arena.c, streams.c | imports and identities, where the tables live, which streams, arguments, files and sockets a program can reach |
-| driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, store.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, its snapshot store, the archive of a library |
+| driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, store.c, ambient.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, its snapshot store, random bytes, time and settings, the archive of a library |
 | driver/develop.c, act.c, human.c | the commands for [projects](projects.md), building and running for both kinds of commands, errors for people |
 | driver/project.c, cache.c, start.c, format.c | the manifest and new projects, what a project is built to and what `clean` may remove, programs with a deadline, the comparison before a file is replaced |
 | driver/update.c, release.c, minisign.c, ed25519.c, digest64.c | the steps of `ery update`, the index of a release, the format of a signature, the call into Ed25519 verification in Erydan, the calls of SHA-512 and BLAKE2b in Erydan |
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |
 | ir/flow.c, separate.c | what depends on paths, what one call may reach twice |
-| interpreter/eval.c, owning.c, host.c, access.c, network.c, store.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock, on the snapshot store |
+| interpreter/eval.c, owning.c, host.c, access.c, network.c, store.c, ambient.c | the frame and dispatch loop, instructions on structs that own buffers, operations on streams, on arguments and files, on sockets and the clock, on the snapshot store, on random bytes, time and settings |
 | backend/native/native.c, target.c, profile.c, elf.c, elf_part.c, image.c, image_part.c, macho.c, macho_part.c | the order of the stages and their workspace, targets, what is refused, the object and static image writers of each system |
 | backend/native/parts.c | what values registers and slots are, and what each instruction reads, writes and copies |
 | backend/native/live.c, allocate.c | what needs a place and for how long, what it would like, the frame |
@@ -119,11 +119,11 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | backend/native/reciprocal.c, reciprocal_part.c | the multiplier that divides by a constant |
 | backend/native/x64/select.c, encode.c | scalar operations and control flow, and the bytes of all instructions |
 | backend/native/x64/call.c, storage.c | how functions begin, end and call, storage with structs and owners |
-| backend/native/x64/runtime.c, memory.c, host.c, access.c, network.c, store.c, store_linux.c | the runtime of programs without and with buffers, the same with streams or as applications, and those with arguments, files, sockets or the snapshot store |
+| backend/native/x64/runtime.c, memory.c, host.c, access.c, network.c, store.c, store_linux.c, ambient.c | the runtime of programs without and with buffers, the same with streams or as applications, and those with arguments, files, sockets or the snapshot store. ambient.c has the parts for random bytes, time and settings behind any of them |
 | backend/native/x64/buffers.h | the routines for buffers, the one copy that memory.c and host.c have in them |
 | backend/native/x64/darwin.c, queue.c | what a runtime asks libSystem for instead of the kernel of Linux, and its wait with a kqueue |
 | backend/native/arm64/encode.c, bulk.c, export.c | the selected operations as instructions of ARM64, the operations on bytes, the entries of a library |
-| backend/native/arm64/runtime.c, kept.c, access.c, network.c, store.c | the runtime for macOS there: buffers and streams, mappings that are kept, arguments and files, sockets, the snapshot store. host_source.c is their source in C, for the reader |
+| backend/native/arm64/runtime.c, kept.c, access.c, network.c, store.c, ambient.c | the runtime for macOS there: buffers and streams, mappings that are kept, arguments and files, sockets, the snapshot store, random bytes, time and settings. host_source.c is their source in C, for the reader |
 | backend/native/store_source.c | the source in C, for the reader, of arm64/store.c and x64/store_linux.c. No build compiles it |
 | backend/native/library.c, x64/library.c | what a library exports and its header, and the entries for C with their runtime |
 | backend/check/witness.c, decode.c, machine.c | blocks and edges, bytes to instructions, what each instruction does |

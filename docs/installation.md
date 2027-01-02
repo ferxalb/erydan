@@ -132,6 +132,9 @@ sh install.sh --uninstall --prefix "/opt/Erydan Preview"
 
 ## Build from source
 
+On macOS, see [building without CMake](../DEVELOPMENT.md#building-without-cmake)
+for the C17 bootstrap and subsequent incremental builds with `ery-build`.
+
 With CMake 4.5+ and a C17 compiler:
 
 ```sh
@@ -143,6 +146,10 @@ cmake --install build-release --prefix /path/to/prefix
 The runtimes go to `lib/erydan`, or with `-DCMAKE_INSTALL_LIBDIR=lib64` at the first command to `lib64/erydan`. The compiler looks for them there from its own place, so the tree can be moved whole. Release archives always have `lib`.
 
 The default source build produces the compiler and its runtime. See [development](../DEVELOPMENT.md#profiles) for test and benchmark builds. The precompiled archive contains the compiler and runtime, so installing it skips the C17 and CMake bootstrap. The destination tools below still apply.
+
+If you only need to rebuild the compiler in an existing Release tree, use
+`cmake --build build-release --target erydan --parallel 1`. This builds the
+compiler and its dependencies with one job, even in a tree configured for tests.
 
 A compiler that was built and not installed by `install.sh` does not update itself. Package a relocatable release archive from a built tree, whose version is that of its compiler:
 

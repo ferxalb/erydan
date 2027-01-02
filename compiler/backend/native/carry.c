@@ -221,7 +221,7 @@ static void ends(Inference *s, unsigned at) {
   if (!moves && !closes && i->op != SET && i->op != ARRAY && i->op != COPY &&
       i->op != PUT_BYTES && i->op != ALLOC && i->op != NEW && i->op != SLICE &&
       i->op != READ_IN && i->op != ARG_GET && i->op != READ_FILE &&
-      i->op != STORE_READ &&
+      i->op != STORE_READ && i->op != ENTROPY && i->op != SETTING &&
       (!is_net(i->op) || i->op == CLOCK || i->op == NET_READABLE ||
        i->op == NET_WRITABLE || i->op == NET_SEND) &&
       (!is_netx(i->op) || i->op == NETX_BIND || i->op == NETX_CONNECT ||

@@ -22,29 +22,49 @@
 #else
 #define HOST_NAME "other-" HOST_SYSTEM
 #endif
-/* --allow-files, --allow-net or --allow-store, each at most once. */
-static bool permission(const char *word, bool *files, bool *net, bool *store) {
-  bool *which = !strcmp(word, "--allow-files")   ? files
-                : !strcmp(word, "--allow-net")   ? net
-                : !strcmp(word, "--allow-store") ? store
-                                                 : NULL;
+/* How many words permit something at k, or 0: each permission at most once, and
+   the name of a setting behind its own word. */
+static int permission(int argc, char **argv, int k, bool *files, bool *net,
+                      bool *store, Allowed *a) {
+  const char *const word = argv[k];
+  if (!strcmp(word, "--allow-setting")) {
+    const char *const name = k + 1 < argc ? argv[k + 1] : "";
+    const size_t n = strlen(name);
+    if (!n || n > 64 || (*name >= '0' && *name <= '9') ||
+        strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != n ||
+        !strncmp(name, "ERYDAN_", 7))
+      return 0;
+    for (unsigned j = 0; j < a->settings; j++)
+      if (!strcmp(a->setting[j], name))
+        return 0;
+    a->setting[a->settings++] = name;
+    return 2;
+  }
+  bool *which = !strcmp(word, "--allow-files")    ? files
+                : !strcmp(word, "--allow-net")    ? net
+                : !strcmp(word, "--allow-store")  ? store
+                : !strcmp(word, "--allow-random") ? &a->random
+                : !strcmp(word, "--allow-time")   ? &a->time
+                                                  : NULL;
   if (!which || *which)
-    return false;
-  return *which = true;
+    return 0;
+  *which = true;
+  return 1;
 }
 /* Options after the output of a build, each at most once. Only the C compiler
    has levels. */
 static bool options(int argc, char **argv, int k, Build *b) {
   bool chosen = false;
-  for (; k < argc; k++) {
+  for (int used; k < argc; k++) {
     if (!strcmp(argv[k], "--json") && !b->record)
       b->record = true;
     else if (!strcmp(argv[k], "--no-linker") && b->direct && !b->alone)
       b->alone = true;
     else if (!strcmp(argv[k], "--app") && b->mode == MODE_RESULT)
       b->mode = MODE_APPLICATION;
-    else if (permission(argv[k], &b->files, &b->net, &b->store))
-      continue;
+    else if ((used = permission(argc, argv, k, &b->files, &b->net, &b->store,
+                                &b->allowed)) > 0)
+      k += used - 1;
     else if (!strcmp(argv[k], "--opt") && !b->direct && !chosen &&
              k + 1 < argc) {
       chosen = true;
@@ -56,7 +76,9 @@ static bool options(int argc, char **argv, int k, Build *b) {
     } else
       return false;
   }
-  return (!b->files && !b->net && !b->store) || b->mode == MODE_APPLICATION;
+  return (!b->files && !b->net && !b->store && !b->allowed.random &&
+          !b->allowed.time && !b->allowed.settings) ||
+         b->mode == MODE_APPLICATION;
 }
 /* --library, --object or --dynamic, --out and a path, --header and a path, and
    maybe --json. */
@@ -107,8 +129,9 @@ static bool build(int argc, char **argv, Build *b) {
   if (argc > k && !strcmp(argv[k], "--app")) {
     b->mode = MODE_APPLICATION;
     k++;
-    while (argc > k && permission(argv[k], &b->files, &b->net, &b->store))
-      k++;
+    for (int used = 1; argc > k && used; k += used)
+      used = permission(argc, argv, k, &b->files, &b->net, &b->store,
+                        &b->allowed);
   }
   if (argc < k + 2 || strcmp(argv[k], "--out"))
     return false;
@@ -120,8 +143,9 @@ static bool build(int argc, char **argv, Build *b) {
 static bool application_run(int argc, char **argv, Request *r) {
   int k = 4;
   r->application = true;
-  while (k < argc && permission(argv[k], &r->files, &r->net, &r->store))
-    k++;
+  for (int used = 1; k < argc && used; k += used)
+    used = permission(argc, argv, k, &r->files, &r->net, &r->store,
+                      &r->allowed);
   if (k == argc)
     return true;
   r->arguments = argv + k + 1;
@@ -142,14 +166,26 @@ static bool expected(int argc, char **argv, Request *r) {
   if (argc == 4)
     return inspects || runs || !strcmp(argv[1], "check");
   /* Inspection stays at version 1 unless a caller asks for a later one. */
-  if (argc != 6 || !inspects || strcmp(argv[4], "--schema") ||
-      strlen(argv[5]) != 1 || !strchr("23456789", argv[5][0]))
+  if (argc != 6 || !inspects || strcmp(argv[4], "--schema"))
+    return false;
+  if (!strcmp(argv[5], "10")) {
+    r->version = 10;
+    return true;
+  }
+  if (strlen(argv[5]) != 1 || !strchr("23456789", argv[5][0]))
     return false;
   r->version = (unsigned)(argv[5][0] - '0');
   return true;
 }
 static bool same_text(const char *a, const char *b) {
   return a == b || (a && b && !strcmp(a, b));
+}
+static bool same_facts(const Allowed *a, const Allowed *b) {
+  bool same = a->random == b->random && a->time == b->time &&
+              a->settings == b->settings;
+  for (unsigned k = 0; same && k < a->settings; k++)
+    same = a->setting[k] == b->setting[k];
+  return same;
 }
 static unsigned long tried, taken;
 static void compare(int argc, char **argv) {
@@ -167,7 +203,9 @@ static void compare(int argc, char **argv) {
            x->record == y->record && x->direct == y->direct &&
            x->alone == y->alone && x->mode == y->mode && x->files == y->files &&
            x->net == y->net && x->store == y->store && x->object == y->object &&
-           x->dynamic == y->dynamic && x->wasm == y->wasm;
+           x->dynamic == y->dynamic && x->wasm == y->wasm &&
+           same_facts(&a.allowed, &b.allowed) &&
+           same_facts(&x->allowed, &y->allowed);
   }
   tried++;
   taken += want;
@@ -180,14 +218,15 @@ static void compare(int argc, char **argv) {
   exit(1);
 }
 static char *vocabulary[] = {
-    "--json", "--app", "--allow-files", "--allow-net", "--allow-store", "--out",
+    "--json", "--app", "--allow-files", "--allow-net", "--allow-store",
+    "--allow-random", "--allow-time", "--allow-setting", "PORT", "--out",
     "--opt", "--no-linker", "--library", "--object", "--dynamic", "--header",
     "--target", "--schema", "--", "wasm", "0", "2", "8", "9", "10", "", "--jso",
-    "--json ",
+    "--json ", "_A9", "9A", "ERYDAN_X",
     /* 31, 32 and 33 bytes, of which the last begins like an option */
     "abcdefghijklmnopqrstuvwxyz01234", "abcdefghijklmnopqrstuvwxyz012345",
     "--out-abcdefghijklmnopqrstuvwxyz0"};
-enum { SHORT = 15, ALL = sizeof vocabulary / sizeof *vocabulary, MOST = 40 };
+enum { SHORT = 19, ALL = sizeof vocabulary / sizeof *vocabulary, MOST = 40 };
 static char *line[MOST + 1] = {"erydan"};
 static void behind(int at, int more) {
   compare(at, line);

@@ -30,6 +30,13 @@ bool uses_store(const Program *program) {
       return true;
   return false;
 }
+bool uses_ambient(const Program *program) {
+  const IR *p = &program->ir;
+  for (unsigned j = 0; j < p->count; j++)
+    if (is_ambient(p->ins[j].op))
+      return true;
+  return false;
+}
 /* The first and last operation of each effect. */
 static const unsigned char range[][2] = {
     [EFFECT_ARGUMENTS] = {ARG_COUNT, ARG_GET},
@@ -39,7 +46,10 @@ static const unsigned char range[][2] = {
     [EFFECT_LISTEN] = {NET_LISTEN, NET_LISTEN},
     [EFFECT_CONNECT] = {NET_CONNECT, NET_CONNECT},
     [EFFECT_STORE_READ] = {STORE_READ, STORE_READ},
-    [EFFECT_STORE_COMMIT] = {STORE_COMMIT, STORE_COMMIT}};
+    [EFFECT_STORE_COMMIT] = {STORE_COMMIT, STORE_COMMIT},
+    [EFFECT_ENTROPY] = {ENTROPY, ENTROPY},
+    [EFFECT_WALL_CLOCK] = {WALL_CLOCK, WALL_CLOCK},
+    [EFFECT_SETTING] = {SETTING, SETTING}};
 bool uses_effect(const Program *program, Effect effect) {
   const IR *p = &program->ir;
   for (unsigned j = 0; j < p->count; j++) {

@@ -147,6 +147,8 @@ bool host_network(Machine *, const Inst *, unsigned at);
 bool host_netx(Machine *, const Inst *, unsigned at);
 /* store.c */
 bool host_store(Machine *, const Inst *, unsigned at);
+/* ambient.c */
+bool host_ambient(Machine *, const Inst *, unsigned at);
 /* owning.c */
 bool owning(Machine *, const Inst *, unsigned at);
 bool carry(Machine *, unsigned to, unsigned from, unsigned type, Span);

@@ -209,6 +209,19 @@ static bool store_rule(const IR *p, const Function *f, unsigned at,
   return i->op == STORE_COMMIT && i->n == 2 && reg(p, f, i->arg[0], U64) &&
          bytes(p, f, at, i->arg[1], false);
 }
+/* Random bytes, the time of day and the settings (EryIR 16, ADR 039). A value
+   is never read over its own name. */
+static bool ambient(const IR *p, const Function *f, unsigned at,
+                    const Inst *i) {
+  if (i->type != U64 || i->elem || i->target)
+    return false;
+  if (i->op == WALL_CLOCK)
+    return !i->n;
+  if (i->op == ENTROPY && i->n == 1)
+    return bytes(p, f, at, i->arg[0], true);
+  return i->op == SETTING && i->n == 2 && i->arg[0] != i->arg[1] &&
+         bytes(p, f, at, i->arg[0], false) && bytes(p, f, at, i->arg[1], true);
+}
 static bool memory(const IR *p, const Layout *l, const Function *f, unsigned at,
                    const Inst *i) {
   switch (i->op) {
@@ -301,6 +314,10 @@ static bool memory(const IR *p, const Layout *l, const Function *f, unsigned at,
   case STORE_READ:
   case STORE_COMMIT:
     return store_rule(p, f, at, i);
+  case ENTROPY:
+  case WALL_CLOCK:
+  case SETTING:
+    return ambient(p, f, at, i);
   default:
     return false;
   }

@@ -106,4 +106,4 @@ In the interpreter a call costs one unit for each 8 bytes, or part of them, of t
 
 ## Not provided
 
-Open files, positions, appending, replacing, renaming and removing. Directories and their entries, other directories than the current one, links, rights and times. The name of the program, the environment and other processes. For networks and the clock see [sockets](network.md).
+Open files, positions, appending, replacing, renaming and removing. Directories and their entries, other directories than the current one, links, rights and times. The name of the program and other processes. For the environment see [settings](ambient.md#settings). For networks and the clock see [sockets](network.md).

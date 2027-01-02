@@ -133,7 +133,7 @@ Edition detect_edition(const unsigned char *s, size_t bytes) {
                    s[a] == '\r' || s[a] == '\f'))
     a++;
   if (a < n && s[a] == '#')
-    return EDITION_2026;
+    return EDITION_2027;
   bool line;
   Span w = word_at(s, n, a);
   if (same(s, w, "pub"))
@@ -144,14 +144,14 @@ Edition detect_edition(const unsigned char *s, size_t bytes) {
     return EDITION_CLASSIC;
   const bool enum_ = same(s, w, "enum");
   if (!enum_ && !same(s, w, "struct"))
-    return EDITION_2026;
+    return EDITION_2027;
   w = word_at(s, n, gap(s, n, w.end, &line));
   a = gap(s, n, w.end, &line);
   if (enum_ && a < n && s[a] == ':') {
     w = word_at(s, n, gap(s, n, a + 1, &line));
     a = gap(s, n, w.end, &line);
   }
-  return a < n && s[a] == '{' ? EDITION_CLASSIC : EDITION_2026;
+  return a < n && s[a] == '{' ? EDITION_CLASSIC : EDITION_2027;
 }
 bool find_test(const unsigned char *s, size_t bytes, unsigned k, Span *name_) {
   const unsigned n = bytes < BYTES ? (unsigned)bytes : BYTES;

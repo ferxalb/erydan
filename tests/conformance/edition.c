@@ -398,14 +398,14 @@ static void editions(void) {
               {"struct P { x: u64 }", EDITION_CLASSIC},
               {"enum E: u8 { A }", EDITION_CLASSIC},
               {"", EDITION_CLASSIC},
-              {"use a\n", EDITION_2026},
-              {"# note\n", EDITION_2026},
-              {"def f()\nend\n", EDITION_2026},
-              {"pub def f()\nend\n", EDITION_2026},
-              {"struct P\n    x: Int\nend\n", EDITION_2026},
-              {"enum E: u8\n    A\nend\n", EDITION_2026},
-              {"print(\"a\")\n", EDITION_2026},
-              {"x = 1\n", EDITION_2026}};
+              {"use a\n", EDITION_2027},
+              {"# note\n", EDITION_2027},
+              {"def f()\nend\n", EDITION_2027},
+              {"pub def f()\nend\n", EDITION_2027},
+              {"struct P\n    x: Int\nend\n", EDITION_2027},
+              {"enum E: u8\n    A\nend\n", EDITION_2027},
+              {"print(\"a\")\n", EDITION_2027},
+              {"x = 1\n", EDITION_2027}};
   for (size_t k = 0; k < sizeof seen / sizeof *seen; k++)
     REQUIRE(detect_edition((const unsigned char *)seen[k].s,
                            strlen(seen[k].s)) == seen[k].e);

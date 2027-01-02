@@ -49,7 +49,7 @@ bool open_project(Project *p, unsigned char **text, size_t *bytes, Error *e) {
   *e = (Error){18, {0, 0}, "no ery.toml here or above", 0};
   *text = NULL;
   *bytes = 0;
-  *p = (Project){.edition = EDITION_2026};
+  *p = (Project){.edition = EDITION_2027};
   int fd;
   while ((fd = open("ery.toml", O_RDONLY | O_NOFOLLOW | O_NONBLOCK |
                                     O_CLOEXEC)) < 0) {
@@ -91,7 +91,9 @@ bool open_project(Project *p, unsigned char **text, size_t *bytes, Error *e) {
   text_of(all, cell + VERSION, p->version, sizeof p->version);
   text_of(all, cell + ENTRY, p->entry, sizeof p->entry);
   text_of(all, cell + EDITION, word, sizeof word);
-  p->edition = strcmp(word, "classic") ? EDITION_2026 : EDITION_CLASSIC;
+  p->edition = !strcmp(word, "classic") ? EDITION_CLASSIC
+               : !strcmp(word, "2026")  ? EDITION_2026
+                                        : EDITION_2027;
   text_of(all, cell + TARGET, word, sizeof word);
   p->wasm = !strcmp(word, "wasm");
   p->net = (unsigned char)cell[NETWORK];
@@ -265,7 +267,7 @@ bool write_project(const char *name, const Starter *s) {
       name,
       "\"\n"
       "version = \"0.1.0\"\n"
-      "edition = \"2026\"\n"
+      "edition = \"2027\"\n"
       "entry = \"src/main.ery\"\n"
       "target = ",
       s->wasm ? "\"wasm\"\n" : "\"native\"\n",

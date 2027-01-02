@@ -390,6 +390,11 @@ static bool builtin(Parser *p, unsigned id, Span at, Value *out, unsigned depth,
   if (op == NEW) {
     uint32_t elem;
     Value n;
+    const unsigned row = p->later && p->kind == TK_ID ? type_here(p) : 0;
+    if (row && is_struct(p->ir, row)) {
+      advance(p);
+      return need(p, ',') && table_new(p, row, at, true, out, depth);
+    }
     if (!element_type(p, &elem) || !expression(p, &n, depth + 1) ||
         !require(p, &n, U64, n.at))
       return false;
@@ -448,6 +453,10 @@ static bool imported_value(Parser *p, const Item *import, Value *out,
   return p->kind == TK_PATH ? variant(p, t, at, out)
                             : fail(p, 208, at, "type mismatch");
 }
+static bool is_name(const Parser *p, Span at, const char *s) {
+  const size_t n = strlen(s);
+  return at.end - at.start == n && !memcmp(p->src + at.start, s, n);
+}
 bool named(Parser *p, unsigned id, Span at, Value *out, unsigned depth) {
   if (p->modern && !p->bind[id].type) {
     const Constant *c = constant_of(p, id);
@@ -464,6 +473,18 @@ bool named(Parser *p, unsigned id, Span at, Value *out, unsigned depth) {
       if (known)
         return ok;
     }
+  }
+  /* `list(Row, n)` and `map(Row, n)`, unless a function has that name. */
+  const bool listed = p->later && p->kind == '(' && !p->bind[id].type &&
+                      (is_name(p, at, "list") || is_name(p, at, "map")) &&
+                      !here(p, id, 1u << ITEM_FUNCTION | 1u << ITEM_GENERIC);
+  if (listed) {
+    advance(p);
+    const unsigned row = p->kind == TK_ID ? type_here(p) : 0;
+    if (!row || !is_struct(p->ir, row))
+      return fail(p, 221, p->tok, "unsupported element type");
+    advance(p);
+    return need(p, ',') && table_new(p, row, at, false, out, depth);
   }
   if (take(p, '(')) {
     const Item *f = here(p, id, 1u << ITEM_FUNCTION | 1u << ITEM_GENERIC);
@@ -489,6 +510,9 @@ bool named(Parser *p, unsigned id, Span at, Value *out, unsigned depth) {
     if (p->kind == TK_PATH)
       return variant(p, b.nominal, at, out);
   }
+  if (b.type && (p->kind == '[' || (p->kind == '.' && !method_follows(p))) &&
+      table_of(p, b.type))
+    return table_read(p, id, at, out, depth);
   if (p->kind == '[') {
     Access a;
     return subscript(p, id, at, NULL, &a, depth) && element(p, &a, at, out);

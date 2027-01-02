@@ -43,7 +43,7 @@ typedef struct {
   uint8_t field_kind[FIELDS]; /* 0 plain, 1 Text, 2 Bytes, 3 Opt, 4 List */
   uint16_t field_inner[FIELDS]; /* inner type for Opt or List */
   uint16_t field_bound[FIELDS]; /* max elements for List */
-  uint8_t type_meta[TYPES];   /* 0 user, 1 Opt<T>, 2 List<T> */
+  uint8_t type_meta[TYPES];   /* 0 user, 1 Opt<T>, 2 List<T>, 3 table */
   uint16_t type_inner[TYPES]; /* inner type for Opt/List */
   uint16_t type_bound[TYPES]; /* max elements for List<T> */
   unsigned given; /* sources of the caller, which the library follows */
@@ -102,6 +102,6 @@ bool edition_imports(const unsigned char *, size_t, Span names[MODULES],
 /* Whether the source has something that needs this implied module. */
 bool edition_implies(const unsigned char *, size_t, unsigned use);
 static inline bool modern_source(const Frontend *f, unsigned source) {
-  return source < f->given && f->edition && f->edition[source] == EDITION_2026;
+  return source < f->given && f->edition && f->edition[source] != EDITION_CLASSIC;
 }
 #endif

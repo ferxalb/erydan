@@ -291,3 +291,59 @@ A program may hold at most 1,048,576 live buffer elements and 4,096 live allocat
 ## Not provided
 
 Named mutable slices, loans that outlast a call, returning arrays, slices or region buffers, moving part of a buffer or of a struct, exchanging two fields, lending a struct as a whole, owners in buffers, slices or arrays in structs, code that runs when a buffer is released, region names or handles, lifetime parameters, arrays of structs or enums, packed layouts, reinterpreting memory, raw pointers, and growing a buffer.
+
+## Arrays of structs, lists and maps
+
+In the [2027 edition](edition.md#2027) a **table** holds rows of one struct, with room for a number of them that is fixed when it is made.
+
+| | Rows at the start |
+| --- | --- |
+| `own(Row, n)` | `n`, all zero |
+| `list(Row, n)` | none |
+| `map(Row, n)` | none. It is `list`, named for a table that is read by its key |
+
+Its type is written `own Row[]` for a parameter or result.
+
+```erydan
+struct User
+    id: UInt
+    age: UInt
+    name: Text
+end
+
+def main()
+    users = map(User, 10)
+    _ = users.add(User(id: 7, age: 30, name: "ana"))
+    _ = users.put(User(id: 9, age: 41, name: "bo"))
+    users[users.find(7)].age += 1
+    ages: UInt = 0
+    for age in users.age
+        ages += age
+    end
+    print("{users.len} {ages} {users[0].name} {users.has(8)}")
+end
+```
+
+The program prints `2 72 ana false`.
+
+| | |
+| --- | --- |
+| `t.len` | how many rows there are |
+| `t[i]`, `t[i] = row` | a copy of a row, and storing one |
+| `t[i].field` | one field. `=` writes it, and `+=` and the other signs a number or `bool` |
+| `t.field` | the [column](#owned-buffers) of a field that is not Text, the rows that there are: it can be summed, sliced and lent |
+| `t.add(row)` | adds a row at the end. False if there is no room or a Text is too long |
+| `t.remove(i)` | removes a row. The last one takes its place, so the order is not kept |
+| `t.clear()` | removes all |
+| `t.find(key)` | the row whose first field is `key`, or `t.len` |
+| `t.has(key)` | whether there is one |
+| `t.put(row)` | stores over the row with its key, or adds it. False as `add` |
+| `t.delete(key)` | removes the row with the key. False if there is none |
+
+* **The key of a row is its first field**, a `UInt`, an `Int` or `Text` (E208). `add` does not look for it, so keys that are added twice are found at the first one.
+* **A key is found in an index** that is brought up to date by the next search. After a removal or a change of a key it is made again, which takes as long as the table has rows.
+* **A table owns its columns** and is handed on with `move`, as every [struct that owns buffers](#structs-that-own-buffers).
+* **Rows** have fields that are integers, `bool`, `Text` or an enum with a variant of the value 0, and none named `len` (E221). A struct with more than 14 of them, a Text counting as two, is refused.
+* **A Text of a row has at most 128 bytes.** `add` and `put` give false for a longer one, and `t[i] = row` and `t[i].field = text` trap with E401. `t[i].field` is a view of the table, which cannot change while the view is in scope (E216).
+* **A column cannot be replaced**, and nor can `len` (E251).
+* **An index past the last row traps** with E403, before anything is stored.

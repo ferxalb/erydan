@@ -208,3 +208,125 @@ pub fn put_json(buffer: mut u8[], at: u64, text: u8[]) {
     }
     out
 }
+
+pub fn fits_row(text: u8[], so_far: bool) { so_far && len(text) <= 128 }
+
+pub fn has_room(used: u64[], row: u64) { row < used[0] || used[0] < used[1] }
+
+pub fn grow(used: mut u64[], row: u64) {
+    if row == used[0] { used[0] = row + 1 }
+}
+
+pub fn set_text(bytes: mut u8[], lens: mut u64[], row: u64, text: u8[]) {
+    let n = len(text)
+    let spare = 128 - n
+    let start = row * 128
+    let mut i = 0
+    while i < n {
+        bytes[start + i] = text[i]
+        i = i + 1
+    }
+    lens[row] = n
+}
+
+pub fn move_row(bytes: mut u8[], lens: mut u64[], from: u64, to: u64) {
+    let n = lens[from]
+    let mut i = 0
+    while i < n {
+        let byte = bytes[from * 128 + i]
+        bytes[to * 128 + i] = byte
+        i = i + 1
+    }
+    lens[to] = n
+}
+
+fn mixed(key: u64) { wrapping_mul(key ^ (key >> 29), 11400714819323198485) >> 17 }
+
+fn clean(slots: mut u64[], used: mut u64[]) {
+    if used[3] != 0 {
+        let mut i = 0
+        while i < len(slots) {
+            slots[i] = 0
+            i = i + 1
+        }
+        used[2] = 0
+        used[3] = 0
+    }
+}
+
+pub fn find_uint(slots: mut u64[], used: mut u64[], keys: u64[], key: u64) {
+    clean(slots, used)
+    let n = len(slots)
+    while used[2] < used[0] {
+        let row = used[2]
+        let mut at = mixed(keys[row]) % n
+        while slots[at] != 0 && keys[slots[at] - 1] != keys[row] { at = (at + 1) % n }
+        if slots[at] == 0 { slots[at] = row + 1 }
+        used[2] = row + 1
+    }
+    if n == 0 { return 0 }
+    let mut at = mixed(key) % n
+    while slots[at] != 0 {
+        if keys[slots[at] - 1] == key { return slots[at] - 1 }
+        at = (at + 1) % n
+    }
+    used[0]
+}
+
+fn mixed_int(key: i64) {
+    if key < 0 { return mixed(cast(u64, -(key + 1))) ^ 1 }
+    mixed(cast(u64, key))
+}
+
+pub fn find_int(slots: mut u64[], used: mut u64[], keys: i64[], key: i64) {
+    clean(slots, used)
+    let n = len(slots)
+    while used[2] < used[0] {
+        let row = used[2]
+        let mut at = mixed_int(keys[row]) % n
+        while slots[at] != 0 && keys[slots[at] - 1] != keys[row] { at = (at + 1) % n }
+        if slots[at] == 0 { slots[at] = row + 1 }
+        used[2] = row + 1
+    }
+    if n == 0 { return 0 }
+    let mut at = mixed_int(key) % n
+    while slots[at] != 0 {
+        if keys[slots[at] - 1] == key { return slots[at] - 1 }
+        at = (at + 1) % n
+    }
+    used[0]
+}
+
+fn hashed(bytes: u8[]) {
+    let mut h = 14695981039346656037
+    let mut i = 0
+    while i < len(bytes) {
+        h = wrapping_mul(h ^ cast(u64, bytes[i]), 1099511628211)
+        i = i + 1
+    }
+    h
+}
+
+fn text_of(bytes: u8[], lens: u64[], row: u64, key: u8[]) {
+    equal(bytes[row * 128..row * 128 + lens[row]], key)
+}
+
+pub fn find_text(slots: mut u64[], used: mut u64[], bytes: u8[], lens: u64[], key: u8[]) {
+    clean(slots, used)
+    let n = len(slots)
+    while used[2] < used[0] {
+        let row = used[2]
+        let own_key = bytes[row * 128..row * 128 + lens[row]]
+        let mut at = hashed(own_key) % n
+        while slots[at] != 0 && !text_of(bytes, lens, slots[at] - 1, own_key) { at = (at + 1) % n }
+        if slots[at] == 0 { slots[at] = row + 1 }
+        used[2] = row + 1
+    }
+    if n == 0 { return 0 }
+    let mut at = hashed(key) % n
+    while slots[at] != 0 {
+        if text_of(bytes, lens, slots[at] - 1, key) { return slots[at] - 1 }
+        at = (at + 1) % n
+    }
+    used[0]
+}

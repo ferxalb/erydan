@@ -1,0 +1,106 @@
+enum Color
+    Red
+    Green
+    Blue
+end
+
+def score(c: Color) -> UInt
+    match c
+    case Color.Red
+        1
+    case Color.Green
+        2
+    case Color.Blue
+        3
+    end
+end
+
+def kind(n: UInt) -> UInt
+    match n
+    case 0
+        10
+    case 1, 2, 3
+        20
+    else
+        30
+    end
+end
+
+def sum_odds(limit: UInt) -> UInt
+    total = 0
+    for i in 0..limit
+        if i % 2 == 0
+            continue
+        end
+        if i > 7
+            break
+        end
+        total += i
+    end
+    total
+end
+
+def first_space(line: Text) -> UInt
+    at = 0
+    for b in line.bytes()
+        if b == ' '
+            break
+        end
+        at += 1
+    end
+    at
+end
+
+def owners(n: UInt) -> UInt
+    i = 0
+    seen = 0
+    while true
+        i += 1
+        if i > n
+            break
+        end
+        name = "turn {i}"
+        match i % 3
+        case 0
+            continue
+        case 1
+            other = "x{name}"
+            seen += other.len
+        else
+            if i > 4
+                region
+                    buf = alloc(8)
+                    buf[0] = 1
+                    break
+                end
+            end
+            seen += name.len
+        end
+    end
+    seen
+end
+
+def nested() -> UInt
+    n = 0
+    for i in 0..4
+        for j in 0..4
+            if j > i
+                break
+            end
+            match j
+            case 0
+                continue
+            else
+                n += j
+            end
+        end
+    end
+    n
+end
+
+def main()
+    print("{score(Color.Red) + score(Color.Green) * 10 + score(Color.Blue) * 100}")
+    print("{kind(0)} {kind(2)} {kind(9)}")
+    print("{sum_odds(100)} {first_space("hola mundo")}")
+    print("{owners(10)} {nested()}")
+end

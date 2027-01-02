@@ -63,10 +63,17 @@ static bool parameter(Parser *p) {
       i.type = own ? HEAP : b.lend ? LOAN : VIEW;
       b.lend |= own;
     } else if (own) {
-      if (!elements(p, &i.elem))
+      unsigned char table;
+      if (!table_annotation(p, &table))
         return false;
-      b.elem = i.elem;
-      i.type = HEAP;
+      if (table)
+        i.type = table;
+      else {
+        if (!elements(p, &i.elem))
+          return false;
+        b.elem = i.elem;
+        i.type = HEAP;
+      }
       b.lend = true;
     } else if (!type(p, &i.type))
       return false;
@@ -103,6 +110,7 @@ static bool definition(Parser *p, bool main_name) {
     return false;
   p->main = main_name;
   p->ntemps = p->asserts = p->nroutes = p->iterated = p->within = 0;
+  p->spread = false;
   memset(p->hook, 0, sizeof p->hook);
   while (p->nscope)
     p->bind[p->scope[--p->nscope]].type = 0;
@@ -144,8 +152,16 @@ static bool definition(Parser *p, bool main_name) {
       f->elem = U8;
       f->text |= (uint16_t)((words == 1) << RESULT);
       advance(p);
-    } else if (own ? !elements(p, &f->elem) : !annotation(p, &f->returns))
-      return false;
+    } else {
+      unsigned char table = 0;
+      if (own && !table_annotation(p, &table))
+        return false;
+      if (table) {
+        f->returns = table;
+        own = false;
+      } else if (own ? !elements(p, &f->elem) : !annotation(p, &f->returns))
+        return false;
+    }
     if (own)
       f->returns = HEAP;
     if (main_name && f->returns != U64)

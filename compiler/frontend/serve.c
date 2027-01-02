@@ -197,6 +197,12 @@ static bool lent_ro(Parser *p, const Loop *l, unsigned n, Value *args) {
   }
   return true;
 }
+/* A handler block: the loop that it is in, and what was owned when each turn of
+   it starts, which the block must leave as it found it. */
+struct Serving {
+  const Loop *loop;
+  Kept entry;
+};
 static bool back(Parser *p, const Loop *l, bool opens) {
   p->ir->blocks[p->block].to = l->header;
   const unsigned b = p->block;
@@ -234,6 +240,82 @@ static bool handled(Parser *p, const Loop *l, const Handler *by,
   *response = (Value){.at = l->at};
   return finish_call(p, &by->item, by->module, &i, &request, p->nheld,
                      response);
+}
+bool responded(Parser *p, Value *v, Span at) {
+  const struct Serving *const s = p->serving;
+  const Loop *const l = s->loop;
+  if (!is(p, v, (uint16_t)site_type(p, "Response")))
+    return wrong(p, v->at, "a handler returns a response");
+  for (unsigned k = 0; k < p->nowners; k++)
+    if (s->entry.bits[k / 64] >> (k % 64) & 1 && !keeps(p, k))
+      return fail(p, 226, (Span){p->moved[k], p->moved[k] + 4u},
+                  "an owner of the loop was moved");
+  Value response = *v;
+  if (!answer(p, l, &response))
+    return false;
+  if (p->nowners && !drop_except(p, &s->entry, at))
+    return false;
+  for (unsigned r = p->nopen; r > 0; r--)
+    if (!region_mark(p, REGION_EXIT, p->open[r - 1], at))
+      return false;
+  const unsigned from = p->block;
+  close_block(p, JUMP, 0, at);
+  p->ir->blocks[from].to = l->header;
+  p->live = false;
+  return true;
+}
+/* The lines of a handler block, which see all that the function that listens
+   has in scope: that is the state that the requests of a server share. */
+static bool inlined(Parser *p, const Loop *l, const Route *r,
+                    const Value *path_) {
+  Value args[3], request;
+  if (!lent(p, l, 2, args))
+    return false;
+  args[2] = *path_;
+  if (!library_call(p, USE_SERVE, "request", args, 3, l->at, &request))
+    return false;
+  struct Serving serving = {.loop = l};
+  Kept outer;
+  save_owners(p, &serving.entry);
+  save_owners(p, &outer);
+  const Init before = p->init;
+  const unsigned mark = p->nscope, owners = p->nowners;
+  const Spot after = here_now(p);
+  back_to(p, r->block);
+  unsigned id;
+  const bool tail = p->tail;
+  if (!add_name(p, r->name, &id))
+    return false;
+  if (p->bind[id].type || p->bind[id].nominal)
+    return fail(p, 207, r->name, "duplicate binding");
+  const Bind held = {.type = request.type,
+                     .index = request.reg,
+                     .root = request.root};
+  if (!(request.owner ? adopt(p, id, false, &request)
+                      : declare(p, id, held)))
+    return false;
+  p->serving = &serving;
+  p->tail = true;
+  p->within++;
+  while (!closes(p))
+    if (!statement(p, 1))
+      return false;
+  p->within--;
+  p->serving = NULL;
+  p->tail = tail;
+  if (p->kind != TK_END)
+    return fail(p, 102, p->tok, p->kind ? "unexpected token" : "missing end");
+  if (p->live)
+    return wrong(p, p->tok, "a handler returns a response");
+  if (p->nowners > owners)
+    forget_owners(p, owners);
+  while (p->nscope > mark)
+    p->bind[p->scope[--p->nscope]].type = 0;
+  p->init = before;
+  restore_owners(p, &outer);
+  p->live = true;
+  back_to(p, after);
+  return open_block(p, l->at);
 }
 static bool constant(Parser *p, unsigned char t, uint64_t n, Span at,
                      Value *out) {
@@ -304,7 +386,10 @@ static bool routed(Parser *p, const Loop *l, const Route *r,
   if (!open_block(p, l->at))
     return false;
   p->ir->blocks[head].to = p->block;
-  if (r->stream) {
+  if (r->name.end) {
+    if (!check_buffered(p, l) || !inlined(p, l, r, path_))
+      return false;
+  } else if (r->stream) {
     Value sargs[3], margs[3], req, strm, dargs[4];
     if (!lent_ro(p, l, 2, sargs))
       return false;
@@ -441,11 +526,17 @@ bool server_method(Parser *p, Value *out, unsigned depth) {
     if (!library_call(p, USE_SITE, cfg_fn, cargs, 2, at, &updated) ||
         !store(p, p->bind[id].index, updated.reg, at))
       return false;
+    p->spread |= !strcmp(cfg_fn, "with_workers");
     *out = (Value){.type = UNIT, .at = at};
     return true;
   }
-  if (listens)
+  if (listens) {
+    /* Workers are processes, so each would have a state of its own. */
+    for (unsigned k = 0; k < p->nroutes; k++)
+      if (p->spread && p->route[k].name.end)
+        return wrong(p, at, "a server with handler blocks has one worker");
     return listen(p, &app, at, tls, out, depth);
+  }
   if (hooks) {
     if (p->hook[hook].item.kind)
       return wrong(p, at, "this is registered already");
@@ -463,6 +554,22 @@ bool server_method(Parser *p, Value *out, unsigned depth) {
           same_text(p, p->route[k].pattern, r.pattern))
         return wrong(p, r.pattern, "this is registered already");
     advance(p);
+    if (p->later && p->kind == ')') {
+      advance(p);
+      if (!need(p, TK_DO))
+        return false;
+      r.name = p->tok;
+      unsigned unused;
+      if (stream || !name(p, &unused) || p->kind != TK_LINE)
+        return wrong(p, r.name, "a handler block is `do name` on its own line");
+      advance(p);
+      r.block = here_now(p);
+      if (!skip_block(p))
+        return false;
+      p->route[p->nroutes++] = r;
+      *out = (Value){.type = UNIT, .at = at};
+      return true;
+    }
     if (!need(p, ',') ||
         !handler(p, site_type(p, "Request"), stream, &r.handler))
       return false;

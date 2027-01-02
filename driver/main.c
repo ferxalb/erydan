@@ -13,15 +13,15 @@
 #include "develop.h"
 #endif
 /* Takes `--edition NAME` out of a command line, before the words of the
-   application. 0 is Classic, 1 the 2026 edition and 2 what the source looks
-   like, which is also what holds if none is named. False if the name is no
+   application. 0 is Classic, 1 the 2026 edition, 3 is 2027 and 2 what the
+   source looks like, which is also what holds if none is named. False if the name is no
    edition. */
 static bool take_edition(int *argc, char **argv, unsigned *how) {
-  static const char *const names[] = {"classic", "2026", "auto"};
+  static const char *const names[] = {"classic", "2026", "auto", "2027"};
   for (int k = 3; k < *argc && strcmp(argv[k], "--") != 0; k++) {
     if (strcmp(argv[k], "--edition") != 0)
       continue;
-    for (*how = 0; k + 1 < *argc && *how < 3; ++*how)
+    for (*how = 0; k + 1 < *argc && *how < 4; ++*how)
       if (!strcmp(argv[k + 1], names[*how])) {
         for (int j = k; j + 2 <= *argc; j++)
           argv[j] = argv[j + 2];
@@ -111,7 +111,10 @@ int main(int argc, char **argv) {
   free(buf);
   l->source[0] = (Source){.text = root, .bytes = n};
   l->count = 1;
-  l->choose = edition == 0 ? ALL_CLASSIC : edition == 1 ? ALL_2026 : BY_CONTENT;
+  l->choose = edition == 0   ? ALL_CLASSIC
+              : edition == 1 ? ALL_2026
+              : edition == 3 ? ALL_2027
+                             : BY_CONTENT;
   int status;
   Program *p = NULL;
   if (load_modules(l, argv[2], &e)) {

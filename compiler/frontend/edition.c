@@ -185,23 +185,36 @@ static bool stores(Parser *p) {
   back_to(p, at);
   return found;
 }
+bool skip_block(Parser *p) {
+  /* `else if` has no `end` of its own. */
+  for (unsigned depth = 1, before = 0; depth; before = p->kind, advance(p)) {
+    if (!p->kind)
+      return fail(p, 102, p->tok, "missing end");
+    depth += (p->kind == TK_IF && before != TK_ELSE) || p->kind == TK_WHILE ||
+             p->kind == TK_FOR || p->kind == TK_REGION || p->kind == TK_MATCH;
+    depth -= p->kind == TK_END;
+  }
+  return true;
+}
 /* Whether the function ends where the `if` here does. */
 static bool ends_function(Parser *p) {
   const Spot at = here_now(p);
   unsigned depth = 0, before = 0;
   do {
     depth += (p->kind == TK_IF && before != TK_ELSE) || p->kind == TK_WHILE ||
-             p->kind == TK_FOR || p->kind == TK_REGION;
+             p->kind == TK_FOR || p->kind == TK_REGION || p->kind == TK_MATCH ||
+             p->kind == TK_DO;
     depth -= p->kind == TK_END;
     before = p->kind;
     advance(p);
   } while (depth && p->kind);
   take(p, TK_LINE);
-  const bool last = closes(p) && p->kind != TK_ELSE;
+  /* From 2027 on a block that ends a branch of the last block is last too. */
+  const bool last = closes(p) && (p->later || p->kind != TK_ELSE);
   back_to(p, at);
   return last;
 }
-static unsigned operator_of(unsigned kind) {
+unsigned operator_of(unsigned kind) {
   switch (kind) {
   case TK_SET + '+':
     return ADD;
@@ -254,6 +267,9 @@ static bool store_statement(Parser *p) {
     return false;
   if (p->kind == '[' && p->bind[id].text)
     return fail(p, 242, at, "bytes of Text cannot be changed");
+  if ((p->kind == '[' || (p->kind == '.' && !method_follows(p))) &&
+      p->bind[id].type && table_of(p, p->bind[id].type))
+    return table_write(p, id, at);
   if (p->kind == '[' || p->kind == '.') {
     Path path_;
     Access a;
@@ -555,6 +571,15 @@ bool edition_statement(Parser *p, unsigned depth) {
       return false;
     p->tail = tail;
     break;
+  case TK_MATCH:
+    p->tail = tail && ends_function(p);
+    if (!matching(p, depth))
+      return false;
+    p->tail = tail;
+    break;
+  case TK_BREAK:
+  case TK_CONTINUE:
+    return jump(p, p->kind == TK_CONTINUE) && ended(p);
   case TK_WHILE:
     if (!loop(p, depth, NULL))
       return false;

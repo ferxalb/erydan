@@ -82,7 +82,7 @@ Program *compile_modules(const Source *, unsigned count, Error *);
 /* How the sources of a program are written. Classic is the language with braces,
    and every source without an edition has it. EDITION_2026 is the one with
    `def` and `end`. Both are read by one frontend and mean the same EryIR. */
-typedef enum { EDITION_CLASSIC, EDITION_2026 } Edition;
+typedef enum { EDITION_CLASSIC, EDITION_2026, EDITION_2027 } Edition;
 typedef struct {
   const unsigned char *edition; /* an Edition for each source, or NULL */
   unsigned test; /* the test of the root, from 1, that is main, or 0 */

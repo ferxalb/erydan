@@ -154,12 +154,26 @@ fn has_def(source: u8[], from: u64, to: u64) {
     false
 }
 
-fn shape(source: u8[], from: u64, to: u64) {
+fn opens_handler(source: u8[], from: u64, to: u64) {
+    let mut end = to
+    while end > from && is_blank(source[end - 1]) { end = end - 1 }
+    let mut name = end
+    while name > from && is_word(source[name - 1]) { name = name - 1 }
+    let mut after = name
+    while after > from && is_blank(source[after - 1]) { after = after - 1 }
+    name < end && after < name && after >= from + 2 && text::equals(source[after - 2..after], b"do")
+        && after > from + 2 && is_blank(source[after - 3])
+}
+
+fn shape(source: u8[], from: u64, to: u64, later: bool) {
     let mut w = first_word(source, from, to)
     let word = source[w.start..w.end]
     if text::equals(word, b"end") { return Shape { closes: true, opens: false } }
     if text::equals(word, b"else") { return Shape { closes: true, opens: true } }
+    if later && text::equals(word, b"case") { return Shape { closes: true, opens: true } }
+    if later && text::equals(word, b"match") { return Shape { closes: false, opens: true } }
     if one_of(word, b"if while for region def") { return Shape { closes: false, opens: true } }
+    if later && opens_handler(source, from, to) { return Shape { closes: false, opens: true } }
     let mut at = w.end
     while at < to && is_blank(source[at]) { at = at + 1 }
     if text::equals(word, b"test") {
@@ -210,7 +224,8 @@ fn goes_on(source: u8[], i: u64) {
 }
 
 pub fn format_run(source: u8[], edition: u64, out: mut u8[], levels: mut u8[]) -> u64 {
-    let modern = edition == 1
+    let modern = edition != 0
+    let later = edition == 2
     let mut lines = Lines { blocks: 0, brackets: 0, added: 0, continued: false, blank: false, any: false }
     let mut to = 0
     let mut i = 0
@@ -222,7 +237,7 @@ pub fn format_run(source: u8[], edition: u64, out: mut u8[], levels: mut u8[]) -
         } else {
             let end = text::find_byte(source, '\n', i).index
             let mut s = Shape { closes: false, opens: false }
-            if modern && lines.brackets == 0 && !lines.continued { s = shape(source, i, end) }
+            if modern && lines.brackets == 0 && !lines.continued { s = shape(source, i, end, later) }
             if s.closes && lines.blocks > 0 { lines.blocks = lines.blocks - 1 }
             let mut hidden = 0
             let closers = leading_closers(source, i)

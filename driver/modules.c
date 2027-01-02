@@ -102,6 +102,7 @@ static void choose_edition(Loaded *l, unsigned k) {
   const Source *s = &l->source[k];
   Edition e = l->choose == BY_CONTENT ? detect_edition(s->text, s->bytes)
               : l->choose == ALL_2026 ? EDITION_2026
+              : l->choose == ALL_2027 ? EDITION_2027
                                       : EDITION_CLASSIC;
   for (unsigned c = 0; k && c < l->nclassic; c++)
     if (!strcmp(l->classic[c], s->name))

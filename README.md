@@ -70,7 +70,7 @@ The script prints `Total: 60`. Try the [language tour](examples/edition/tour.ery
 
 ## A look at the language
 
-The [2026 edition](docs/language/edition.md) uses `def` and `end`. [Classic](docs/language/grammar.md) uses `fn` and braces. Modules from both editions can share a program.
+The [2027 edition](docs/language/edition.md) uses `def` and `end`. [Classic](docs/language/grammar.md) uses `fn` and braces. Modules from both editions can share a program.
 
 ### Serve a JSON API
 
@@ -167,7 +167,7 @@ build/erydan build examples/portable/service.ery --host --library --out libservi
 
 | Directory | Programs |
 | --- | --- |
-| [`examples/edition/`](examples/edition/) | the 2026 edition: a tour, a JSON API, a link shortener, a load generator, functions for WebAssembly |
+| [`examples/edition/`](examples/edition/) | programs with `def` and `end`: a tour, a JSON API, a link shortener, a load generator, functions for WebAssembly |
 | [`examples/`](examples/) | Fibonacci, primes and other first programs |
 | [`examples/memory/`](examples/memory/), [`resources/`](examples/resources/), [`composition/`](examples/composition/) | sorting, a sieve, merge sort, structs that own buffers |
 | [`examples/types/`](examples/types/), [`modules/`](examples/modules/) | CRC-32, header decoding, records, a program in several files |
@@ -208,7 +208,7 @@ A program that only computes can also become a [WebAssembly module](docs/languag
 | To | Read |
 | --- | --- |
 | use the tools | [projects](docs/projects.md), [command line](docs/cli.md), [error codes](docs/internals/frontend.md), [JSON schemas](docs/internals/agent-protocol.md) |
-| write programs | [the 2026 edition](docs/language/edition.md), [web applications](docs/language/web.md), [Classic grammar](docs/language/grammar.md), [values and execution](docs/language/semantics.md), [memory](docs/language/memory.md), [modules and generics](docs/language/modules.md) |
+| write programs | [the 2027 edition](docs/language/edition.md), [web applications](docs/language/web.md), [Classic grammar](docs/language/grammar.md), [values and execution](docs/language/semantics.md), [memory](docs/language/memory.md), [modules and generics](docs/language/modules.md) |
 | understand the compiler | [architecture](docs/architecture.md), [EryIR](docs/internals/ir.md), [native backend](docs/internals/native.md), [design decisions](docs/adr/) |
 | judge its safety and speed | [security model](docs/security-model.md), [testing](docs/testing.md), [benchmarks](benchmarks/README.md) |
 | work on it | [contributing](CONTRIBUTING.md), [development](DEVELOPMENT.md), [current state](HANDOFF.md), [release notes](CHANGELOG.md) |

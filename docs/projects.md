@@ -85,7 +85,7 @@ Every program in the skills is checked by the `project` suite.
 ```toml
 name = "hello"
 version = "0.1.0"
-edition = "2026"
+edition = "2027"
 entry = "src/main.ery"
 target = "native"
 
@@ -103,7 +103,7 @@ names = ["PORT"]
 classic = ["old_module"]
 ```
 
-`name`, `edition` and `entry` are needed. `edition` is `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and lists of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
+`name`, `edition` and `entry` are needed. `edition` is `"2027"`, `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and lists of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
 
 Permissions default to allowed in `ery run`, `ery dev`, `ery test` and `ery build`, so neither `--allow-*` flags nor `[permissions]` entries are required for day-to-day development. Set a key to `false` in `ery.toml` (for example `network = false`) to deny it; `--allow-net`, `--allow-files`, `--allow-store`, `--allow-random` and `--allow-time` still override `false` for a single command. The [tool protocol](cli.md) remains deny-by-default. When `store` is allowed and the program uses `std::store`, `ery run`, `ery dev` and `ery test` forward only `ERYDAN_STORE_DIR` from the host environment. Every native target has the snapshot store.
 

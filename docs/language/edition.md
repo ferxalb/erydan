@@ -1,6 +1,6 @@
-# The 2026 edition
+# The 2027 and 2026 editions
 
-Erydan has two spellings of one language. **Classic** is the one with `fn`, braces and `let`. **The 2026 edition** has `def` and `end`, assignment without a keyword, text and interpolation. Both are read by the same parser, have the same types, owners and traps, and end in the same validated EryIR. A program can hold modules of both.
+Erydan has two spellings of one language. **Classic** is the one with `fn`, braces and `let`. The other has `def` and `end`, assignment without a keyword, text and interpolation. **2027** is its current edition, which [adds](#2027) to **2026**, and what this page says holds for both. Both are read by the same parser, have the same types, owners and traps, and end in the same validated EryIR. A program can hold modules of both.
 
 ```erydan
 def add(a, b)
@@ -22,9 +22,9 @@ print("Total: {total}")
 | Where | Decides |
 | --- | --- |
 | a project | `edition` in [ery.toml](../projects.md#erytoml), and `classic` under `[editions]` for modules of the other one |
-| a file by itself | `--edition 2026` or `--edition classic`, and without them how the file begins |
+| a file by itself | `--edition 2027`, `2026` or `classic`, and without them how the file begins |
 
-A file is Classic if it is empty or begins with `import`, `fn`, `generic`, a `pub` before one of these, or a `struct` or `enum` with a brace. Anything else is of the 2026 edition. No Classic program begins otherwise, so each still means what it did. The [commands for tools](../cli.md), those with `--app`, `--json` or `--backend`, decide in the same way for the root and for each file that it imports. An edition that is named holds for all of them. Without one of these options, `ery run FILE` needs `--edition classic` for a Classic file. No word of the new edition is reserved in Classic.
+A file is Classic if it is empty or begins with `import`, `fn`, `generic`, a `pub` before one of these, or a `struct` or `enum` with a brace. Anything else is of the 2027 edition. No Classic program begins otherwise, so each still means what it did. The [commands for tools](../cli.md), those with `--app`, `--json` or `--backend`, decide in the same way for the root and for each file that it imports. An edition that is named holds for all of them. Without one of these options, `ery run FILE` needs `--edition classic` for a Classic file. No word of the new edition is reserved in Classic.
 
 ## Grammar
 
@@ -215,3 +215,59 @@ Nothing has to be changed. A Classic file stays one until somebody rewrites it, 
 | `a && !b` | `a and not b` |
 
 `ery check` shows what is left after a file was changed.
+
+## 2027
+
+The 2027 edition is all of the above and what follows. It is the edition of a file or project that names none. In it `break`, `continue`, `match`, `case` and `do` are not names, so a 2026 program that has such a name says `--edition 2026`, or `edition = "2026"` in [ery.toml](../projects.md#erytoml).
+
+```ebnf
+statement = ... | "break", NL | "continue", NL
+          | "match", expr, NL, { "case", constant, { ",", constant }, NL, body }, [ "else", NL, body ], "end" ;
+```
+
+A `match` has at least one `case`.
+
+```erydan
+enum Status
+    Open
+    Paid
+    Void
+end
+
+def label(status: Status)
+    match status
+    case Status.Open
+        "open"
+    case Status.Paid
+        "paid"
+    case Status.Void
+        "void"
+    end
+end
+
+def main()
+    for i in 0..10
+        if i == 2
+            continue
+        end
+        if i == 4
+            break
+        end
+        match i
+        case 0, 1
+            print("{label(Status.Open)}")
+        else
+            print("{label(Status.Paid)}")
+        end
+    end
+end
+```
+
+* **`break`** leaves the innermost loop. **`continue`** goes on with its next turn, and a `for` takes its next element. Outside of a loop both are E248. They release what the turn made, and the loop must still own what it began with (E226).
+* **`match`** takes an integer, an enum or Text. Its value is evaluated once, and the first case that names it runs. Nothing falls through to the next case.
+* **Every value is covered.** An enum needs all its variants or `else`, and an integer or Text needs `else` (E249). An `else` after all variants is code that nothing reaches (E212).
+* **A case is a constant**: a number, a character, a constant of the module or a variant, each once in a `match` (E250). For Text it is a literal without holes. Ranges are not cases. Text that no name holds, such as the result of an interpolation, is bound to a name first (E208).
+* **Limits.** One `case` has at most 64 values. Arms nest as blocks do, within the [limit of blocks](grammar.md#limits).
+* **A block that ends a branch of the last block of a function is last too**, so a `match` or `if` inside of an arm can give the result.
+* **[Arrays of structs, lists and maps](memory.md#arrays-of-structs-lists-and-maps)** are `own(Row, n)`, `list(Row, n)` and `map(Row, n)`.
+* **[Handler blocks](web.md#handler-blocks-and-state)** let the routes of a server share what `main` holds.

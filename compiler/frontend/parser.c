@@ -171,6 +171,7 @@ Parser *new_parser(Frontend *f, unsigned module, unsigned numbers) {
   p->src = f->source[source].text;
   p->library = source >= f->given;
   p->modern = p->types.minus_is_i64 = modern_source(f, source);
+  p->later = p->modern && f->edition[source] >= EDITION_2027;
   p->length = (unsigned)f->source[source].bytes;
   p->err = f->err;
   if (!reserve_types(&p->types, 8)) {

@@ -2,6 +2,22 @@
 
 ## Current state
 
+The [2027 edition](docs/language/edition.md#2027) is the default (ADR 041):
+`break`, `continue`, `match`, tables with lists, maps and Text, and handler
+blocks that share state (ADR 042). All in the frontend (`match.c`, `table.c`,
+`inlined` and `responded` in `serve.c`) and `std::core`. EryIR is unchanged.
+`serve.c`, `statement.c` and `table.c`: over 700 lines where so, each keeps one
+responsibility.
+
+Not verified for this: the local profile did not finish on the last tree, and
+sanitizers, Linux, arm64 and the exhaustive jobs that
+`tooling/affected.cmake` names have not run. No performance was measured.
+
+For backends, not built: state shared between workers, or kept after the
+server ends (`std::store` is separate); tables that grow past their room;
+Text over 128 bytes in a row; a trap for a long Text has its place in
+`std::core`, not in the program; enums with data.
+
 The source says **v0.0.2**, which is not tagged or released. `ery new` and
 `init` take `--template`. The files of each kind are in [templates/](templates/)
 and are held in the driver as the standard library is, by

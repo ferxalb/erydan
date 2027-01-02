@@ -84,8 +84,8 @@ static bool word_byte(unsigned c) {
 }
 static bool same_code(const unsigned char *a, size_t n, const unsigned char *b,
                       size_t m, Edition edition) {
-  Reader x = {.s = a, .n = n, .modern = edition == EDITION_2026},
-         y = {.s = b, .n = m, .modern = edition == EDITION_2026};
+  Reader x = {.s = a, .n = n, .modern = edition != EDITION_CLASSIC},
+         y = {.s = b, .n = m, .modern = edition != EDITION_CLASSIC};
   unsigned before = 0;
   size_t xi = 0, yi = 0;
   for (;;) {
@@ -108,7 +108,7 @@ static bool lay_out(const unsigned char *s, size_t n, Edition edition,
                     unsigned char *out, size_t *made) {
   static unsigned char levels[DEPTH];
   uint64_t size = 0;
-  ASK(size, run, s, n, edition == EDITION_2026, out, ROOM, levels, DEPTH);
+  ASK(size, run, s, n, (uint64_t)edition, out, ROOM, levels, DEPTH);
   *made = size;
   return size <= ROOM;
 }

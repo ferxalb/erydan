@@ -164,3 +164,27 @@ plant(${f} "skip_large == r->at && skip_overlap == r->at && skip_src == r->at &&
 plant(${f} "r->code[r->at++] != 0x72)" "(r->code[r->at++] | 4) != 0x76)")
 plant(${f} "if (!wrote || memcmp(now, e->becomes, CASES))" "if (!wrote)")
 plant(${f} "memcmp(r->x[LANES - 1 - k].lane, e->grows[k], CASES))" "false)")
+# `break`, `continue` and `match` of 2027.
+set(f compiler/frontend/statement.c)
+plant(${f} "a->entry.bits[k / 64] >> (k % 64) & 1 && !keeps(p, k)" "false")
+plant(${f} "p->nowners && !drop_except(p, &a->entry, at)" "false")
+plant(${f} "if (again && a->each && !each_next(p, a->each))" "if (false)")
+plant(${f} "p->ir->blocks[also[k]].to = p->block;" "(void)also;")
+set(f compiler/frontend/match.c)
+plant(${f} "if (m->seen[k] == v)" "if (false)")
+plant(${f} "m->variants && m->n == m->variants" "m->variants && m->n + 1 >= m->variants")
+# Arrays of structs and `match` on Text.
+set(f compiler/frontend/match.c)
+plant(${f} "if (s[i++] != t[j++])" "if (i++ != j++)")
+set(f compiler/frontend/types.c)
+plant(${f} "held |= r->variant_value[e->first + v] == 0;" "held = true;")
+
+set(f compiler/frontend/table.c)
+plant(${f} "!within_rows(p, t, i.reg))" "false)")
+# Lists, maps and handler blocks.
+set(f compiler/std/core.ery)
+plant(${f} "if used[3] != 0 {" "if used[3] > 1 {")
+plant(${f} "let spare = 128 - n" "let spare = n")
+set(f compiler/frontend/serve.c)
+plant(${f} "if (p->live)\n    return wrong(p, p->tok, \"a handler returns a response\");" "")
+plant(${f} "if (p->spread && p->route[k].name.end)" "if (false)")

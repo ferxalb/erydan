@@ -298,6 +298,8 @@ bool chained(Parser *p, Value *out, unsigned depth) {
       ok = server_method(p, out, depth);
     else if (is_stream(p, out) && method_follows(p))
       ok = stream_method(p, out, depth);
+    else if (table_of(p, out->type) && method_follows(p))
+      ok = table_method(p, out, depth);
     else if (!list_method(p, out, depth, &list_done))
       return false;
     else if (list_done)

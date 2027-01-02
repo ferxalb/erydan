@@ -134,7 +134,7 @@ file(WRITE edition.ery "${classic_a}")
 expect(1 "\"ok\":false" check edition.ery --json --edition 2026)
 file(WRITE other.ery "${other_modern}")
 expect(1 "E102.*\"module\":\"other\"" check edition.ery --json --edition classic)
-expect(2 E012 check edition.ery --json --edition 2027)
+expect(2 E012 check edition.ery --json --edition 2028)
 # What is wrong in a file that begins like Classic has the answer it always had.
 foreach(wrong "" "\n" "fn" "fn main() { let }" "struct P { x: u64 }" "import" "pub fn f() { 0 }")
   file(WRITE edition.ery "${wrong}")

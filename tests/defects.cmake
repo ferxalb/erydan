@@ -41,7 +41,7 @@ endforeach()
 set(build "${work}/build")
 include("${CMAKE_CURRENT_LIST_DIR}/harness.cmake")
 step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release)
-set(direct ambient context whole compose hostile separate flow types modules streams access network store forged_network bulk bulk_read straight turned)
+set(direct ambient context whole compose hostile separate flow types modules streams access network store forged_network bulk bulk_read straight turned edition_2027)
 set(code ambient store bulk bulk_read lasting wide wide_two form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal scan forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
 set(served ewc std_edges std_client std_ambient netx_servers streams access network http network_programs streams_programs access_programs)

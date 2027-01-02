@@ -231,3 +231,28 @@ If the event wait fails, the worker closes its listener and active connections, 
 The system can also refuse to change what a socket is watched for. A connection is then closed, since nothing would tell the server about it any more, and the others go on. A listener that cannot be watched again, after every place was taken, is tried again at most once in 250 ms. After ten refusals in a row, or if a listener with every place taken cannot be left alone, the worker closes everything, writes `server event registration failed` to standard error, and the listen call returns 3. A server that is ending closes its listener instead, answers what it has begun and returns 0.
 
 With `app.workers(n)` where `n > 1`, a POSIX pre-fork supervisor binds the listener once and forks `n` independent worker processes before initializing TLS (`Security.framework`/`CoreFoundation`) or event loops (`kqueue`/`epoll`). Each worker owns independent `std::netx` state, memory, event loop, and TLS context, and monitors a non-blocking control pipe so workers exit automatically if the supervisor dies unexpectedly. Application state is **process-local** and never shared between workers. A handler trap kills only that worker process, never the entire supervised service: the supervisor logs the worker exit status/signal, applies exponential backoff (`100 ms` to `2,000 ms`), and restarts up to 5 times per 10-second window before stopping with a non-zero status to prevent restart loops. **In-flight requests on a crashing worker do not survive worker death.** On `SIGINT` or `SIGTERM`, the supervisor stops accepting new connections, signals workers over their control pipes and `SIGTERM`, waits up to the bounded drain deadline, kills stragglers, reaps all children, and exits cleanly with status 0. On `x86_64-linux` a server with `app.listen` is native code. One with `app.listen_tls` needs the C backend, which is taken unless `--backend native` is named, and that refuses it with E504.
+
+## Handler blocks and state
+
+In the [2027 edition](edition.md#2027) a route can be a block where it is registered. The name after `do` is the request, and the block gives the response as a handler does.
+
+```erydan
+use web
+
+def main()
+    seen = own(UInt, 1)
+    app = web.server()
+    app.get("/count") do req
+        seen[0] += 1
+        web.json(n: seen[0])
+    end
+    app.listen(8080)
+end
+```
+
+* **The block sees what `main` holds** where the server listens, which is how requests share state. [examples/edition/stock.ery](../../examples/edition/stock.ery) keeps a [map](memory.md#arrays-of-structs-lists-and-maps).
+* **The rules of a loop hold.** A block is run for each request, so it cannot move an owner that is outside of it (E226). What it makes itself is released when it answers.
+* **Every way through it answers** (E245). `return` answers from the middle, and `break` and `continue` need a loop of their own (E248).
+* **The state is in memory and in one process.** It is lost when the server ends. Workers are processes, so a server with a block cannot set `workers` (E245).
+* **Requests are served one at a time**, each to its end, so a block needs no lock.
+* A route with a block cannot be a streaming one.

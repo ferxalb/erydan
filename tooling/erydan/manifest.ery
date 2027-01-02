@@ -109,7 +109,7 @@ fn field_of(key: u8[]) {
 fn fits(field: u64, v: u8[]) {
     if field == 4 { return is_project(v) }
     if field == 6 { return is_version(v) }
-    if field == 8 { return text::equals(v, b"2026") || text::equals(v, b"classic") }
+    if field == 8 { return text::equals(v, b"2027") || text::equals(v, b"2026") || text::equals(v, b"classic") }
     if field == 10 { return is_entry(v) }
     text::equals(v, b"native") || text::equals(v, b"wasm")
 }

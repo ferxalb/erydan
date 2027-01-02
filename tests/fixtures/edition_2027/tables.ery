@@ -1,0 +1,76 @@
+enum Status
+    Open
+    Paid
+    Void
+end
+
+struct Order
+    id: UInt
+    total: Int
+    status: Status
+    rush: Bool
+end
+
+def sum(values: Int[]) -> Int
+    all: Int = 0
+    for v in values
+        all += v
+    end
+    all
+end
+
+def filled(n: UInt) -> own Order[]
+    orders = own(Order, n)
+    for i in 0..orders.len
+        orders[i] = Order(id: i + 100, total: 10, status: Status.Open, rush: i % 2 == 0)
+    end
+    move(orders)
+end
+
+def pay(orders: own Order[], id: UInt) -> own Order[]
+    for i in 0..orders.len
+        if orders[i].id == id
+            orders[i].status = Status.Paid
+            orders[i].total += 5
+            break
+        end
+    end
+    move(orders)
+end
+
+def route(method: Text, path: Text) -> UInt
+    match method
+    case "GET", "HEAD"
+        match path
+        case "/health"
+            200
+        else
+            404
+        end
+    case "POST"
+        201
+    else
+        405
+    end
+end
+
+def main()
+    orders = filled(4)
+    orders = pay(move(orders), 102)
+    orders[3].total = -1
+    one = orders[2]
+    one.total += 100
+    orders[0] = one
+    paid = 0
+    for i in 0..orders.len
+        match orders[i].status
+        case Status.Paid
+            paid += 1
+        case Status.Open, Status.Void
+            continue
+        end
+    end
+    print("{one.id} {orders[2].total} {orders[0].total} {orders[3].total}")
+    print("{paid} {sum(orders.total)} {orders.len} {orders[1].rush}")
+    print("{route("GET", "/health")} {route("HEAD", "/x")} {route("POST", "/")} {route("PUT", "/")}")
+end

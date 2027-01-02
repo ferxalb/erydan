@@ -8,7 +8,7 @@ typedef struct {
   unsigned char edition[MODULES + STANDARD_MODULES];
   unsigned count;
   /* How the edition of a source is found. Nothing here means Classic. */
-  enum { ALL_CLASSIC, ALL_2026, BY_CONTENT } choose;
+  enum { ALL_CLASSIC, ALL_2026, BY_CONTENT, ALL_2027 } choose;
   const char (*classic)[64]; /* modules that are Classic whatever `choose` is */
   unsigned nclassic;
   /* A second directory for modules, or NULL. A name in both is ambiguous. */

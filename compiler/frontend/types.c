@@ -53,12 +53,9 @@ static bool synth_name(Parser *p, const char *text, Span at, unsigned *gid) {
   f->synth_name[f->nsynth_name++] = copy;
   return known_name(p, copy, gid);
 }
-static bool add_synth_field(Parser *p, Type *t, const char *fname,
-                            unsigned char ft, bool is_text, Span at) {
+static bool add_field(Parser *p, Type *t, unsigned gid, unsigned char ft,
+                      bool is_text, Span at) {
   IR *r = p->ir;
-  unsigned gid;
-  if (!known_name(p, fname, &gid))
-    return false;
   if (t->count == MEMBERS || r->nfields == FIELDS)
     return fail(p, 2, at, "field limit");
   const uint64_t bit = UINT64_C(1) << (r->nfields % 64);
@@ -71,6 +68,11 @@ static bool add_synth_field(Parser *p, Type *t, const char *fname,
   r->field_name[r->nfields++] = (uint16_t)gid;
   t->count++;
   return true;
+}
+static bool add_synth_field(Parser *p, Type *t, const char *fname,
+                            unsigned char ft, bool is_text, Span at) {
+  unsigned gid;
+  return known_name(p, fname, &gid) && add_field(p, t, gid, ft, is_text, at);
 }
 unsigned ensure_opt_type(Parser *p, unsigned char inner, Span at) {
   IR *r = p->ir;
@@ -109,6 +111,95 @@ unsigned ensure_opt_type(Parser *p, unsigned char inner, Span at) {
   }
   p->owning |= p->layout.type[k].buffers != 0;
   return TYPE_FIRST + k;
+}
+/* One buffer for each field of the row. Zeroed buffers must hold rows, so an
+   enum needs a variant with the value 0. */
+unsigned table_type(Parser *p, unsigned row, Span at) {
+  IR *r = p->ir;
+  Frontend *f = p->front;
+  for (unsigned k = 0; k < r->nt; k++)
+    if (f->type_meta[k] == 3 && f->type_inner[k] == row)
+      return TYPE_FIRST + k;
+  if (r->nt == TYPES) {
+    fail(p, 2, at, "type limit");
+    return 0;
+  }
+  const Type d = r->types[row - TYPE_FIRST];
+  unsigned length;
+  if (!known_name(p, "len", &length))
+    return 0;
+  bool held = f->type_meta[row - TYPE_FIRST] == 0 && d.count;
+  for (unsigned k = 0; held && k < d.count; k++) {
+    const unsigned field = r->field_type[d.first + k];
+    held = r->field_name[d.first + k] != length &&
+           (is_integer(field) || field == BOOL || field == BUFFER + U8 ||
+            is_enum(r, field));
+    if (held && is_enum(r, field)) {
+      const Type *e = &r->types[field - TYPE_FIRST];
+      held = false;
+      for (unsigned v = 0; v < e->count; v++)
+        held |= r->variant_value[e->first + v] == 0;
+    }
+  }
+  unsigned buffers = 2;
+  for (unsigned k = 0; held && k < d.count; k++)
+    buffers += r->field_type[d.first + k] == BUFFER + U8 ? 2 : 1;
+  if (!held || buffers > 16) {
+    fail(p, 221, at, "unsupported element type");
+    return 0;
+  }
+  const unsigned k = r->nt;
+  unsigned gid;
+  char sname[32];
+  snprintf(sname, sizeof sname, "__table_%u", row);
+  if (!synth_name(p, sname, at, &gid))
+    return 0;
+  Type *t = &r->types[k];
+  *t = (Type){.name = at,
+              .symbol = (uint16_t)gid,
+              .kind = STRUCT,
+              .first = (uint16_t)r->nfields,
+              .module = (uint16_t)p->module};
+  if (!add_synth_field(p, t, "len", BUFFER + U64, false, at) ||
+      !add_synth_field(p, t, "__slots", BUFFER + U64, false, at))
+    return 0;
+  for (unsigned m = 0; m < d.count; m++) {
+    const unsigned field = r->field_type[d.first + m];
+    const unsigned elem =
+        field == BUFFER + U8 ? U8
+        : is_enum(r, field)  ? r->types[field - TYPE_FIRST].backing
+                             : field;
+    /* The column has the name of the row's field. */
+    if (!add_field(p, t, r->field_name[d.first + m],
+                   (unsigned char)(BUFFER + elem), false, at) ||
+        (field == BUFFER + U8 &&
+         !add_synth_field(p, t, m ? "__lens" : "__lens0", BUFFER + U64, false,
+                          at)))
+      return 0;
+  }
+  r->nt = k + 1;
+  f->type_meta[k] = 3;
+  f->type_inner[k] = (uint16_t)row;
+  f->type_bound[k] = 0;
+  if (layout_type(r, k, &p->layout) != LAYOUT_OK) {
+    fail(p, 221, at, "unsupported element type");
+    return 0;
+  }
+  p->owning = true;
+  return TYPE_FIRST + k;
+}
+bool table_annotation(Parser *p, unsigned char *out) {
+  *out = 0;
+  const unsigned row = p->later && p->kind == TK_ID ? type_here(p) : 0;
+  if (!row || !is_struct(p->ir, row))
+    return true;
+  const Span at = p->tok;
+  unsigned char ignored;
+  if (!type(p, &ignored) || !need(p, '[') || !need(p, ']'))
+    return false;
+  const unsigned t = table_type(p, row, at);
+  *out = (unsigned char)t;
+  return t != 0;
 }
 unsigned ensure_list_type(Parser *p, unsigned char inner, unsigned bound,
                           Span at) {

@@ -235,7 +235,7 @@ file(REMOVE ${at}/tests/other_test.ery)
 # The manifest is data with one meaning.
 file(READ ${at}/ery.toml manifest)
 foreach(bad "name = \"x\"\nname = \"y\"" "nothing = 1" "[scripts]\nrun = \"rm\""
-    "edition = \"2026\"" "edition = \"2027\"\nname = \"x\"\nentry = \"src/main.ery\""
+    "edition = \"2026\"" "edition = \"2028\"\nname = \"x\"\nentry = \"src/main.ery\""
     "name = \"x\"\nedition = \"2026\"\nentry = \"../main.ery\""
     "name = \"x\"\nedition = \"2026\"\nentry = \"/etc/main.ery\""
     "name = \"x\"\nedition = \"2026\"\nentry = \"src/main.ery\"\n[permissions]\nnetwork = 1"

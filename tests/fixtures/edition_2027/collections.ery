@@ -1,0 +1,47 @@
+struct User
+    id: UInt
+    age: UInt
+    name: Text
+end
+
+struct Word
+    word: Text
+    seen: UInt
+end
+
+def main()
+    users = map(User, 4)
+    print("{users.put(User(id: 7, age: 30, name: "ana"))}")
+    print("{users.put(User(id: 9, age: 41, name: "bo"))} {users.len}")
+    _ = users.put(User(id: 7, age: 31, name: "Ana María"))
+    i = users.find(7)
+    print("{users.len} {users[i].age} {users[i].name} {users.has(9)} {users.has(8)}")
+    print("{users.add(User(id: 1, age: 2, name: "c"))} {users.add(User(id: 2, age: 3, name: "d"))} {users.add(User(id: 3, age: 4, name: "e"))}")
+    print("{users.delete(7)} {users.delete(7)} {users.len} {users.has(7)}")
+    j = users.find(2)
+    users[j].age += 10
+    users[j].name = "dee"
+    one = users[j]
+    print("{one.id} {one.age} {one.name}")
+    for k in 0..users.len
+        print("{users[k].id} {users[k].name}")
+    end
+    counts = map(Word, 8)
+    for w in 0..6
+        key = "k{w % 3}"
+        at = counts.find(key)
+        if at == counts.len
+            _ = counts.add(Word(word: copy(key), seen: 1))
+        else
+            counts[at].seen += 1
+        end
+    end
+    total: UInt = 0
+    for v in counts.seen
+        total += v
+    end
+    print("{counts.len} {counts[0].word} {counts[0].seen} {total}")
+    users.remove(0)
+    users.clear()
+    print("{users.len} {users.has(1)}")
+end

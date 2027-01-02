@@ -1,0 +1,52 @@
+# A backend with state: every route works on the same map of items.
+use web
+
+struct Item
+    name: Text
+    count: UInt
+end
+
+def main()
+    items = map(Item, 100)
+    app = web.server()
+
+    app.post("/items/:name") do req
+        name = req.param("name")
+        at = items.find(name)
+        if at < items.len
+            items[at].count += 1
+            web.json(name: name, count: items[at].count)
+        else
+            if items.add(Item(name: req.param("name"), count: 1))
+                web.json(201, name: name, count: 1)
+            else
+                web.error(507, "no room")
+            end
+        end
+    end
+
+    app.get("/items/:name") do req
+        at = items.find(req.param("name"))
+        if at == items.len
+            return web.error(404, "no such item")
+        end
+        web.json(name: items[at].name, count: items[at].count)
+    end
+
+    app.delete("/items/:name") do req
+        if not items.delete(req.param("name"))
+            return web.error(404, "no such item")
+        end
+        web.json(left: items.len)
+    end
+
+    app.get("/total") do req
+        sum: UInt = 0
+        for count in items.count
+            sum += count
+        end
+        web.json(items: items.len, sum: sum)
+    end
+
+    app.listen(8080)
+end

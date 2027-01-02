@@ -59,6 +59,8 @@ source core compiler/frontend/owner.c
 source core compiler/frontend/storage.c
 source core compiler/frontend/types.c
 source core compiler/frontend/statement.c
+source core compiler/frontend/match.c
+source core compiler/frontend/table.c
 source core compiler/frontend/function.c
 source core compiler/frontend/head.c
 source core compiler/frontend/edition.c

@@ -87,7 +87,7 @@ static const char help[] =
     "  --backend native|c|wasm  explicit backend (never falls back silently)\n"
     "  --json                   versioned JSON output for ery build and "
     "update\n"
-    "  --edition 2026|classic   for a file that does not show it\n"
+    "  --edition NAME           2027, or 2026 or classic\n"
     "  --diagnostics json       errors for tools instead of people\n"
     "  --timeout SECONDS        for one test, 10 if not given\n"
     "\n"
@@ -151,6 +151,8 @@ static bool options(int argc, char **argv, Options *o, int from) {
       o->edition = 1, k++;
     else if (!strcmp(w, "--edition") && !strcmp(next, "2026"))
       o->edition = 2, k++;
+    else if (!strcmp(w, "--edition") && !strcmp(next, "2027"))
+      o->edition = 3, k++;
     else if (!strcmp(w, "--timeout") && number_of(next, &o->seconds))
       k++;
     else if (*w == '-' || !*w || o->file)
@@ -204,7 +206,9 @@ static Program *compiled(Work *w, const char *beside, unsigned test, Error *e) {
   l->beside = beside;
   l->choose = w->how.edition == 1                ? ALL_CLASSIC
               : w->how.edition == 2              ? ALL_2026
+              : w->how.edition == 3              ? ALL_2027
               : !w->project                      ? BY_CONTENT
+              : w->about.edition == EDITION_2027 ? ALL_2027
               : w->about.edition == EDITION_2026 ? ALL_2026
                                                  : ALL_CLASSIC;
   if (w->project) {
@@ -271,7 +275,7 @@ static int check(Work *w) {
   /* A file with tests and without a main is checked by way of its tests. */
   Span name;
   for (unsigned k = 1;
-       (p || e.code == 201) && w->sources->edition[0] == EDITION_2026 &&
+       (p || e.code == 201) && w->sources->edition[0] != EDITION_CLASSIC &&
        find_test(w->sources->source[0].text, w->sources->source[0].bytes, k,
                  &name);
        k++) {
@@ -559,7 +563,12 @@ static int test(Work *w) {
     drop_sources(w);
     w->sources = calloc(1, sizeof *w->sources);
     if (!w->sources ||
-        ((w->sources->choose = ALL_2026), w->sources->beside = "src",
+        ((w->sources->choose =
+              w->how.edition == 3 ||
+                      (w->project && w->about.edition == EDITION_2027)
+                  ? ALL_2027
+                  : ALL_2026),
+          w->sources->beside = "src",
          !load_program(w->sources, w->path, &e))) {
       status = w->sources ? wrong(w, e) : 1;
       break;

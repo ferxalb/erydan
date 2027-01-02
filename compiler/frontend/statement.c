@@ -272,7 +272,7 @@ bool element_store(Parser *p, unsigned id, Span at, const Access *a,
   i.arg[2] = v.reg;
   return push(p, i, NULL);
 }
-static bool region_mark(Parser *p, unsigned op, unsigned id, Span at) {
+bool region_mark(Parser *p, unsigned op, unsigned id, Span at) {
   Inst i = {.op = (unsigned char)op, .at = at, .target = (uint16_t)id};
   return push(p, i, NULL);
 }
@@ -306,16 +306,22 @@ bool conditional(Parser *p, unsigned depth) {
     return false;
   unsigned head = p->block;
   close_block(p, BRANCH, c.reg, at);
+  return branches(p, depth, at, head, NULL, 0, NULL);
+}
+bool branches(Parser *p, unsigned depth, Span at, unsigned head,
+              const uint32_t *also, unsigned nalso, Match *m) {
   Init before = p->init;
   Kept owned, kept;
   save_owners(p, &owned);
   if (!open_block(p, at))
     return false;
   p->ir->blocks[head].to = p->block;
+  for (unsigned k = 0; k < nalso; k++)
+    p->ir->blocks[also[k]].to = p->block;
   if (!block(p, depth + 1))
     return false;
   /* Without an else the other path owns what it did before. */
-  if (p->nowners && p->live && p->kind != TK_ELSE &&
+  if (p->nowners && p->live && p->kind != TK_ELSE && p->kind != TK_CASE &&
       !drop_except(p, &owned, at))
     return false;
   /* Block 0 is the first entry, so it can never end a branch. */
@@ -326,12 +332,16 @@ bool conditional(Parser *p, unsigned depth) {
   p->init = before;
   restore_owners(p, &owned);
   p->live = true;
-  if (take(p, TK_ELSE)) {
+  const bool more = m && p->kind == TK_CASE;
+  if (more || take(p, TK_ELSE)) {
     other = true;
     if (!open_block(p, at))
       return false;
     p->ir->blocks[head].other = p->block;
-    if (p->kind == TK_IF) {
+    if (more) {
+      if (!arm(p, depth + 1, m))
+        return false;
+    } else if (!m && p->kind == TK_IF) {
       if (depth >= NEST)
         return fail(p, 2, p->tok, "nesting limit");
       if (!conditional(p, depth + 1))
@@ -342,7 +352,8 @@ bool conditional(Parser *p, unsigned depth) {
     if (p->nowners && no_live && yes_live && !drop_except(p, &kept, at))
       return false;
     no = leave(p, at);
-  }
+  } else if (m)
+    return fail(p, 249, p->tok, "match does not cover every value");
   if (!other && yes_live && keeps_more(p, &kept)) {
     /* The path around the block releases what the block moved. */
     if (!open_block(p, at))
@@ -442,8 +453,9 @@ bool loop(Parser *p, unsigned depth, const Each *each) {
     return false;
   unsigned header = p->block;
   p->ir->blocks[before_loop].to = header;
-  Kept entry, exit;
-  save_owners(p, &entry);
+  Around here = {.each = each, .header = header, .nopen = p->nopen};
+  Kept exit;
+  save_owners(p, &here.entry);
   Value c;
   if (!(each ? each_goes_on(p, each, &c) : condition(p, &c)))
     return false;
@@ -455,7 +467,13 @@ bool loop(Parser *p, unsigned depth, const Each *each) {
     return false;
   p->ir->blocks[head].to = p->block;
   p->tail = false;
-  if ((each && !each_named(p, each)) || !block(p, depth + 1))
+  if (each && !each_named(p, each))
+    return false;
+  Around *const outer = p->around;
+  p->around = &here;
+  const bool read = block(p, depth + 1);
+  p->around = outer;
+  if (!read)
     return false;
   p->tail = tail;
   if (each)
@@ -463,10 +481,10 @@ bool loop(Parser *p, unsigned depth, const Each *each) {
   if (p->live) {
     /* The next iteration must find what the first one did. */
     for (unsigned k = 0; k < p->nowners; k++)
-      if (entry.bits[k / 64] >> (k % 64) & 1 && !keeps(p, k))
+      if (here.entry.bits[k / 64] >> (k % 64) & 1 && !keeps(p, k))
         return fail(p, 226, (Span){p->moved[k], p->moved[k] + 4u},
                     "moved again by the next iteration");
-    if (p->nowners && !drop_except(p, &entry, at))
+    if (p->nowners && !drop_except(p, &here.entry, at))
       return false;
     if (each && !each_next(p, each))
       return false;
@@ -480,6 +498,40 @@ bool loop(Parser *p, unsigned depth, const Each *each) {
   if (!open_block(p, at))
     return false;
   p->ir->blocks[head].other = p->block;
+  for (unsigned b = here.breaks; b;) {
+    const unsigned before_ = p->ir->blocks[b].to;
+    p->ir->blocks[b].to = p->block;
+    b = before_;
+  }
+  return true;
+}
+/* Leaves or restarts the innermost loop. Either way the loop must still own
+   what it began with, since what follows it, or its next turn, may use it. */
+bool jump(Parser *p, bool again) {
+  const Span at = p->tok;
+  Around *const a = p->around;
+  advance(p);
+  if (!a)
+    return fail(p, 248, at, "break or continue outside of a loop");
+  for (unsigned k = 0; k < p->nowners; k++)
+    if (a->entry.bits[k / 64] >> (k % 64) & 1 && !keeps(p, k))
+      return fail(p, 226, (Span){p->moved[k], p->moved[k] + 4u},
+                  "an owner of the loop was moved");
+  if (p->nowners && !drop_except(p, &a->entry, at))
+    return false;
+  for (unsigned r = p->nopen; r > a->nopen; r--)
+    if (!region_mark(p, REGION_EXIT, p->open[r - 1], at))
+      return false;
+  if (again && a->each && !each_next(p, a->each))
+    return false;
+  close_block(p, JUMP, 0, at);
+  if (again)
+    p->ir->blocks[p->block].to = a->header;
+  else {
+    p->ir->blocks[p->block].to = a->breaks;
+    a->breaks = p->block;
+  }
+  p->live = false;
   return true;
 }
 /* Leaves the function: the owners that are left, then the open regions. */
@@ -517,6 +569,8 @@ static bool owned_result(Parser *p, const Value *v) {
 bool result(Parser *p, Value *v, Span at) {
   if (v->implied && !hand_over(p, v))
     return false;
+  if (p->serving)
+    return responded(p, v, at);
   /* What a function returns is Text only if all that it returns is. */
   if (p->fn->text >> RESULT & 1 && !v->text && !p->library) {
     if (!(p->fn->inferred >> RESULT & 1))
@@ -534,6 +588,8 @@ bool result(Parser *p, Value *v, Span at) {
    closing brace. Only a function that has no result type and returns no value
    elsewhere may have one, and it then has no result. */
 bool nothing(Parser *p, Span at) {
+  if (p->serving)
+    return fail(p, 245, at, "a handler returns a response");
   /* main and a test of the 2026 edition have ended well then. */
   if (p->modern && p->main) {
     if (at.end <= at.start) /* the end of the source has no width */

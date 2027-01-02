@@ -44,6 +44,12 @@ enum {
   TK_USE,
   TK_TRY,
   TK_NOT,
+  /* Of 2027 alone, and in this order: the lexer relies on it. */
+  TK_BREAK,
+  TK_CONTINUE,
+  TK_MATCH,
+  TK_CASE,
+  TK_DO,
   TK_BAD,
   TK_SET = 512, /* plus an operator: `+=` and the others */
   /* Owned buffers visible at once. Every one but a parameter costs an atom. */
@@ -86,6 +92,12 @@ typedef struct {
   unsigned implied;
   Span at; /* first token of the expression */
 } Value;
+/* Where the reading of a token stream can be taken up again. */
+typedef struct {
+  Span tok;
+  unsigned kind, brackets;
+  bool failed;
+} Spot;
 /* The 2026 edition: what app.get and its like say before app.listen. */
 typedef struct {
   Item item; /* without a kind if there is none */
@@ -96,14 +108,14 @@ typedef struct {
   bool stream;          /* streaming route: handler takes (Request, Stream) */
   Span pattern;         /* the literal */
   Handler handler;
+  /* A handler written as a block: the name of its request and where its lines
+     start. `name.end` is 0 for one that is a function. */
+  Span name;
+  Spot block;
 } Route;
 enum { HOOK_BEFORE, HOOK_AFTER, HOOK_MISSING, HOOKS };
-/* Where the reading of a token stream can be taken up again. */
-typedef struct {
-  Span tok;
-  unsigned kind, brackets;
-  bool failed;
-} Spot;
+typedef struct Around Around;
+typedef struct Match Match;
 typedef struct {
   IR *ir;
   Frontend *front;
@@ -165,6 +177,11 @@ typedef struct {
   unsigned nopen;
   /* The 2026 edition. */
   bool modern;       /* the source has it */
+  bool later;        /* it is 2027 */
+  Around *around;
+  /* The handler block that is being compiled, or NULL. */
+  struct Serving *serving;
+  bool spread; /* the server of the function has set its workers */
   bool script;       /* the function is what stands outside of all others */
   bool main;         /* the function is main, or a test */
   bool testing;      /* the function is a test, which can assert */
@@ -335,6 +352,7 @@ bool replace(Parser *, const Bind *, Span, const Path *, const Value *);
 bool drop_owners(Parser *, unsigned from, Span);
 void forget_owners(Parser *, unsigned from);
 bool drop_except(Parser *, const Kept *, Span);
+bool region_mark(Parser *, unsigned op, unsigned id, Span at);
 bool transfer(Parser *, Span at, Value *);
 bool moved_away(Parser *, const Bind *, Span);
 bool element_type(Parser *, uint32_t *);
@@ -445,6 +463,16 @@ bool assignment(Parser *, unsigned id, Span at, unsigned op);
 bool field_store(Parser *, unsigned id, Span at, const Path *, unsigned op);
 bool element_store(Parser *, unsigned id, Span at, const Access *, unsigned op);
 bool conditional(Parser *, unsigned depth);
+/* A BRANCH has closed `head`, and those of `also` go to the same block when
+   they hold: the block that follows, then `else` or, for a `match`, what is
+   left of it. */
+bool branches(Parser *, unsigned depth, Span at, unsigned head,
+              const uint32_t *also, unsigned nalso, Match *);
+/* match.c: `match value`, and from a `case` on what is left of one. */
+bool matching(Parser *, unsigned depth);
+bool arm(Parser *, unsigned depth, Match *);
+/* `break` or `continue`. */
+bool jump(Parser *, bool again);
 bool region(Parser *, unsigned depth);
 bool result(Parser *, Value *, Span at);
 bool nothing(Parser *, Span at);
@@ -461,6 +489,14 @@ typedef struct {
   uint32_t elem;
   uint16_t part;
 } Each;
+/* What `break` and `continue` need to know of the loop around them. */
+struct Around {
+  Kept entry;       /* what was owned when it began */
+  const Each *each; /* of a `for`, which `continue` steps, or NULL */
+  unsigned header;  /* block of the condition */
+  unsigned breaks;  /* blocks that leave: each has the one before in `to` */
+  unsigned nopen;   /* regions around the loop */
+};
 /* `while`, or `for` with its control. */
 bool loop(Parser *, unsigned depth, const Each *);
 /* edition.c: the statements and items of the 2026 edition. */
@@ -472,7 +508,8 @@ bool suite(Parser *);
 bool ended(Parser *);
 /* Whether the current token ends a block. */
 static inline bool closes(const Parser *p) {
-  return p->modern ? !p->kind || p->kind == TK_END || p->kind == TK_ELSE
+  return p->modern ? !p->kind || p->kind == TK_END || p->kind == TK_ELSE ||
+                         p->kind == TK_CASE
                    : p->kind == '}';
 }
 Spot here_now(const Parser *);
@@ -537,6 +574,28 @@ bool list_field_method(Parser *, Value *, unsigned depth, bool *handled);
 bool list_at_place(Parser *, uint32_t base_reg, unsigned char list_type,
                    unsigned leaf, unsigned part, Span dot, unsigned depth,
                    bool *handled, Value *out);
+/* serve.c: a value returned inside a handler block. */
+bool responded(Parser *, Value *, Span at);
+/* edition.c: past the `end` of the block whose first line is here. */
+bool skip_block(Parser *);
+/* table.c: arrays of structs of 2027, a struct with one buffer for each field.
+   table_type gives the type of one, and table_of that type again or 0. */
+unsigned table_type(Parser *, unsigned row, Span at);
+unsigned table_of(Parser *, uint32_t type);
+/* `own(Row, n)`, `list(Row, n)` or `map(Row, n)` from the number on: a table
+   of n rows that there are, or of room for n. */
+bool table_new(Parser *, unsigned row, Span at, bool filled, Value *,
+               unsigned depth);
+/* A method of the table that the value is. */
+bool table_method(Parser *, Value *, unsigned depth);
+/* From the '[' after the name of a table. */
+bool table_read(Parser *, unsigned id, Span at, Value *, unsigned depth);
+bool table_write(Parser *, unsigned id, Span at);
+/* `Row[]` after `own`: the type of the table, or 0 in `*type` if what stands
+   there is no struct. False after an error. */
+bool table_annotation(Parser *, unsigned char *type);
+/* The operator of a compound assignment sign, or 0. */
+unsigned operator_of(unsigned kind);
 /* types.c: synthesized Opt<T> and List<T> helpers. */
 unsigned ensure_opt_type(Parser *, unsigned char inner, Span at);
 unsigned ensure_list_type(Parser *, unsigned char inner, unsigned bound, Span at);

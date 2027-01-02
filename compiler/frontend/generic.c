@@ -41,7 +41,8 @@ static bool skip(Parser *p, unsigned *arity, unsigned *open,
       if (!p->kind)
         return fail(p, 102, p->tok, "missing end");
       depth += (p->kind == TK_IF && before != TK_ELSE) || p->kind == TK_WHILE ||
-               p->kind == TK_FOR || p->kind == TK_REGION;
+               p->kind == TK_FOR || p->kind == TK_REGION || p->kind == TK_MATCH ||
+               p->kind == TK_DO;
       depth -= p->kind == TK_END;
     }
     return true;

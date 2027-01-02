@@ -83,9 +83,10 @@ static unsigned keyword_id(const unsigned char *s, unsigned n) {
   return TK_ID;
 }
 /* The words of the 2026 edition. `len`, `fn` and `let` are none of them. */
-static unsigned modern_keyword(const unsigned char *s, unsigned n) {
+static unsigned modern_keyword(const unsigned char *s, unsigned n,
+                               bool later) {
   static const struct {
-    char text[7];
+    char text[9];
     unsigned char length;
     unsigned short kind;
   } words[] = {
@@ -96,15 +97,19 @@ static unsigned modern_keyword(const unsigned char *s, unsigned n) {
       {"and", 3, TK_AND},       {"or", 2, TK_OR},       {"not", 3, TK_NOT},
       {"true", 4, TK_TRUE},     {"false", 5, TK_FALSE}, {"mut", 3, TK_MUT},
       {"region", 6, TK_REGION}, {"alloc", 5, TK_ALLOC}, {"array", 5, TK_ARRAY},
-      {"copy", 4, TK_COPY}};
+      {"copy", 4, TK_COPY},
+      /* From here on, words of 2027 alone. */
+      {"break", 5, TK_BREAK},   {"continue", 8, TK_CONTINUE},
+      {"match", 5, TK_MATCH},   {"case", 4, TK_CASE},   {"do", 2, TK_DO}};
   for (unsigned i = 0; i < sizeof words / sizeof *words; i++)
     if (words[i].length == n && !memcmp(s, words[i].text, n))
-      return words[i].kind;
+      return later || words[i].kind < TK_BREAK ? words[i].kind : TK_ID;
   return TK_ID;
 }
 static unsigned keyword(const Parser *p) {
   if (p->modern)
-    return modern_keyword(p->src + p->tok.start, p->tok.end - p->tok.start);
+    return modern_keyword(p->src + p->tok.start, p->tok.end - p->tok.start,
+                          p->later);
   return keyword_id(p->src + p->tok.start, p->tok.end - p->tok.start);
 }
 static unsigned pair(unsigned a, unsigned b) {
@@ -853,7 +858,7 @@ bool imports_as(Edition edition, const unsigned char *source, size_t bytes,
   unsigned char standard[MODULES];
   unsigned all;
   *count = 0;
-  if (!(edition == EDITION_2026 ? edition_imports : head_imports)(
+  if (!(edition != EDITION_CLASSIC ? edition_imports : head_imports)(
           source, bytes, names, standard, &all, error))
     return false;
   for (unsigned k = 0; k < all; k++)

@@ -41,6 +41,10 @@ A streaming parser resolves, infers and checks types, checks initialization and 
 | E244 | `try` on a result without `ok` or `status`, in a function that cannot return it, or inside of an expression |
 | E245 / E246 | a route, hook or server that cannot be read when the program is compiled, a struct that cannot be a model of JSON |
 | E247 | a named argument that no parameter has |
+| E248 | `break` or `continue` of the 2027 edition outside of a loop |
+| E249 | a `match` that does not cover every value |
+| E250 | a case of `match` that is no constant, or one that the `match` has already |
+| E251 | a column or the length of an array of structs that would be replaced |
 | E501 / E502 | build failure or existing destination, a host without a C compiler for a project that is built with one or without a native driver |
 | E503 | target that is unknown, not implemented or without a linker on this host |
 | E504 | program outside the profile of the native backend, or too large for it |

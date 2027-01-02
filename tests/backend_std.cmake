@@ -23,7 +23,7 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     add_library(store_sync SHARED tests/conformance/store_sync.c)
     set(store_sync $<TARGET_FILE:store_sync>)
   endif()
-  foreach(suite std_encoding std_crypto std_client std_ambient)
+  foreach(suite std_encoding std_crypto std_client std_ambient edition_2027)
     add_test(NAME ${suite} COMMAND ${CMAKE_COMMAND}
       -Dcli=$<TARGET_FILE:erydan> -Droot=${PROJECT_SOURCE_DIR}
       -Dnative=${native} -Ddirect=${links_all} -Dtarget=${host_target}

@@ -100,14 +100,15 @@ refuses(trusted "fn main() { netx::tls_reset_ca().count }" "TLS is outside this 
 expect(1 "\"code\":\"E504\"" build "${source}" --native --app --allow-net
   --out "${work}/alone" --no-linker)
 # What is only known at run time is an answer: a name is looked for, and there is
-# no TLS.
+# no TLS. The host says whether `localhost` is 127.0.0.1 or ::1 first.
 file(WRITE "${work}/asks.ery" "import std::netx
 fn status(r: netx::Result) { cast(u64, cast(u8, r.status)) }
 fn main() {
     let mut found = array(u8, 64)
     let here = netx::resolve(b\"localhost\", found)
-    if status(here) != 0 || here.count < 9 || found[0] != 49u8 { return 1 }
-    let named = netx::listen(b\"localhost\", 0u16, 0)
+    if status(here) != 0 || here.count < 3 { return 1 }
+    if found[0] != 49u8 && found[0] != 58u8 { return 9 }
+    let named = netx::listen(b\"localhost\", 0u16, netx::flag_ipv4())
     if status(named) != 0 { return 2 }
     let near = cast(u16, netx::port(named.count).count)
     let c = netx::connect_until(b\"localhost\", near, netx::flag_ipv4(), netx::deadline(5000))

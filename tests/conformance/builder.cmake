@@ -318,3 +318,15 @@ foreach(bad open locked)
     message(FATAL_ERROR "bootstrap took ${bad}: ${status} ${errors}")
   endif()
 endforeach()
+
+# A list that its table has no room for is refused, whether one line or more have it.
+foreach(verb goal libraries frameworks)
+  foreach(one "a b c d e f g h i j k l m n o p q" "a b c d e f g h i j k l m n o p\n${verb} q")
+    file(WRITE "${root}/long.txt" "${recipe_head}program program app\n${verb} ${one}\n")
+    execute_process(COMMAND "${builder}" --root "${root}" --out "${work}/long" --recipe long.txt
+      TIMEOUT 30 RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE err)
+    if(rc EQUAL 0 OR NOT err MATCHES "a line that is not understood")
+      message(FATAL_ERROR "a list of 17 after ${verb}: ${rc} ${log} ${err}")
+    endif()
+  endforeach()
+endforeach()

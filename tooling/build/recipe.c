@@ -191,12 +191,16 @@ static bool one_line(Build *b, Recipe *r, char *line, unsigned depth) {
     return true;
   }
   if (!strcmp(verb, "frameworks")) {
-    for (unsigned k = 1; k < n && r->nframeworks < 16; k++)
+    if (n - 1 > 16 - r->nframeworks)
+      return false;
+    for (unsigned k = 1; k < n; k++)
       r->framework[r->nframeworks++] = token[k];
     return true;
   }
   if (!strcmp(verb, "libraries")) {
-    for (unsigned k = 1; k < n && r->nlibraries < 16; k++)
+    if (n - 1 > 16 - r->nlibraries)
+      return false;
+    for (unsigned k = 1; k < n; k++)
       r->library[r->nlibraries++] = token[k];
     return true;
   }
@@ -205,7 +209,9 @@ static bool one_line(Build *b, Recipe *r, char *line, unsigned depth) {
     return true;
   }
   if (!strcmp(verb, "goal")) {
-    for (unsigned k = 1; k < n && r->ngoals < 16; k++)
+    if (n - 1 > 16 - r->ngoals)
+      return false;
+    for (unsigned k = 1; k < n; k++)
       r->goal[r->ngoals++] = token[k];
     return true;
   }

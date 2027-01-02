@@ -405,15 +405,18 @@ Run on `Ubuntu 24 x86_64`:
   passed on its own.
 - The `local` profile passed all 113 suites on the files of this change.
 
-**Not finished:** the planted defects that `tooling/affected.cmake` names for
-the changes since 5850316, which include all those of 2027. Of the first 335 of
-about 365, 327 were noticed and 8 were not, for three reasons, none of them in
-the compiler. `tests/harness.cmake` and `tests/defects.cmake` did not ask
-`edition_2027` about `serve.c` and the modules of std, where five of them are.
-`store` changed a copy that shared its instructions with the original, so every
-check after the first refused for the first reason. `ambient` had two cases that
-another rule refused. All three are corrected, and planting the 8 again is
-pending, as are campaigns and the longer mutation.
+**Planted defects.** Those that `tooling/affected.cmake` names for the changes
+since 5850316, which include all those of 2027, ran on Linux: 340 were noticed
+and 13 were not, none of them for a fault of the compiler.
+`tests/harness.cmake` and `tests/defects.cmake` did not ask `edition_2027` about
+`serve.c` and the modules of std, where eight are. `store` changed a copy that
+shared its instructions with the original, so every check after the first was
+refused for the first reason, and it and `ambient` had cases that another rule
+refused: five more. With the corrections each of the 13, planted by hand, fails
+`edition_2027`, `store` or `ambient`.
+
+**Not finished:** the 13 once more by `tests/defects.cmake`, campaigns and the
+longer mutation.
 
 Not changed by this: names of hosts and TLS in native code need the C backend on
 Linux, dynamic libraries are made for macOS alone, and `aarch64-linux` stays

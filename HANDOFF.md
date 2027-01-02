@@ -20,8 +20,8 @@ from its name. After the last of these fixes `edition_2027` and `state` passed o
 that list in `tests/defects_loops.cmake` are in the run that
 [Linux on x86-64](#linux-on-x86-64) describes. The other seven failed the suite.
 
-Not verified for this: the last tree on macOS, arm64, and the exhaustive jobs that
-`tooling/affected.cmake` names. No performance was measured.
+Not verified for this: the last tree on `macOS 26 x86_64`. No performance was
+measured.
 
 For backends, not built: state shared between workers, or kept after the
 server ends (`std::store` is separate); tables that grow past their room;
@@ -230,11 +230,11 @@ rule belongs to the host operation since Erydan cannot observe the failed lock
 open. `std_store` compares the interpreter, generated C and native results for
 an `ENOENT` that passes, one that stays and `EIO`. `store` and `store_darwin`
 hold the bound in the runtimes.
-Execution on macOS arm64 is pending. The next step of ADR 040
+It has since run on `Ubuntu 24 x86_64` and `macOS 26 arm64`. The next step of ADR 040
 is still a declared memory budget with startup admission checks.
 The final Release `local` profile passed all 111 suites on `macOS 26 x86_64`.
 `tooling/affected.cmake` selects defects, campaigns, mutation and both macOS
-sanitizer jobs. Those jobs remain pending.
+sanitizer jobs. Those on `macOS 26 x86_64` remain pending.
 
 Human CLI shortcuts, default permissions and `E003` guidance (keeping
 `ery.toml` and keeping the tool protocol deny-by-default):
@@ -322,7 +322,7 @@ A review of the store then found, and the suites named now cover:
   fails in turn, and order, status, count and the files left are compared. 25
   changes to that source, each put in by hand, were all noticed. That of
   `x86_64-linux` has since run on [its own system](#linux-on-x86-64), by `std_store`
-  and `project`. That of `aarch64-macos` has not.
+  and `project`, and that of `aarch64-macos` on `macOS 26 arm64`.
 - Four planted defects had a text that was gone or there twice, and
   tests/defects.cmake did not copy `templates`, which the configure step reads.
   The texts of all 920 are in their files exactly once.
@@ -412,17 +412,23 @@ and 13 were not, none of them for a fault of the compiler.
 `serve.c` and the modules of std, where eight are. `store` changed a copy that
 shared its instructions with the original, so every check after the first was
 refused for the first reason, and it and `ambient` had cases that another rule
-refused: five more. With the corrections each of the 13, planted by hand, fails
-`edition_2027`, `store` or `ambient`.
+refused: five more. With the corrections `tests/defects.cmake` finds all 13 noticed.
 
-**Not finished:** the 13 once more by `tests/defects.cmake`, campaigns and the
-longer mutation.
+The longer mutation and the five campaigns passed there too.
+
+**On `macOS 26 arm64`**, by exhaustive.yml on e19ea71: all 157 suites with
+sanitizers passed, among them `bootstrap`, `builder`, `plan` and `equivalence`,
+which had never run there, `edition_2027` and `std_store`, and the 18 defects that
+only that system shows were noticed. What followed changes tests, lists of
+suites and this file, and ran on Linux alone.
+
+**Not run:** `macOS 26 x86_64`, by decision of a maintainer for this work. The
+sanitizers and the defects that `tooling/affected.cmake` names for it are due
+before a merge. `platform` of exhaustive.yml starts the jobs of one runner.
 
 Not changed by this: names of hosts and TLS in native code need the C backend on
 Linux, dynamic libraries are made for macOS alone, and `aarch64-linux` stays
-refused. The macOS side of the engine, CMakeLists.txt and the suites changed too
-and was not run there: `macOS 26` on both architectures is pending, by the jobs
-that `tooling/affected.cmake` names.
+refused.
 
 ## Loops over bytes and `ewc`
 
@@ -557,10 +563,10 @@ The first build with tooling/bootstrap.sh took 77 s, since it compiles the compi
 
 Left to do:
 
-- The engine runs one action at a time and knows no Linux on ARM64. `macOS 26 arm64` and `macOS 15` have not run it. [Linux on x86-64](#linux-on-x86-64) has it since.
+- The engine runs one action at a time and knows no Linux on ARM64. `macOS 15` has not run it. `macOS 26 arm64` and `Ubuntu 24 x86_64` have since, see [Linux on x86-64](#linux-on-x86-64).
 - On `macOS 26 x86_64` the two builds gave the same bytes for the generated parts, the objects of C and the members of `libery_netx.a`, the same imports and symbols for the driver, and the same output for all example programs. The drivers differ by the order of their objects, and so by a few bytes of padding.
 - The `erydan` of the engine passed the protocol suite (tests/differential/cli.cmake) and builds native programs. The other suites run against the one that CMake builds.
-- The `local` gates passed all 91 suites in Release on `macOS 26 x86_64`, with one job and one suite at a time, and `bootstrap`, which is not one of them, passed on its own. tooling/affected.cmake names six jobs of exhaustive.yml: planted defects, campaigns, and planted defects and sanitizers on both macOS architectures. None of them ran, so `macOS arm64` has never run the engine.
+- The `local` gates passed all 91 suites in Release on `macOS 26 x86_64`, with one job and one suite at a time, and `bootstrap`, which is not one of them, passed on its own. tooling/affected.cmake names six jobs of exhaustive.yml: planted defects, campaigns, and planted defects and sanitizers on both macOS architectures. None of them ran for that revision.
 - tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request runs the engine on Linux alone, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 

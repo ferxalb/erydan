@@ -713,6 +713,18 @@ pub fn write_chunked_head(buffer: mut u8[], code: u64, extra: u8[], close: bool)
     Response { count: at, status: Status::Ok }
 }
 
+pub fn write_last_head(buffer: mut u8[], code: u64, extra: u8[]) {
+    if code < 200 || code > 999 { return Response { count: 0, status: Status::Invalid } }
+    let mut at = put(buffer, 0, b"HTTP/1.1 ")
+    at = put_number(buffer, at, code)
+    at = put_reason(buffer, at, code)
+    at = put(buffer, at, b"\r\n")
+    at = put(buffer, at, extra)
+    at = put(buffer, at, b"Connection: close\r\n\r\n")
+    if at > len(buffer) { return Response { count: 0, status: Status::Large } }
+    Response { count: at, status: Status::Ok }
+}
+
 pub fn write_chunk(buffer: mut u8[], data: u8[]) {
     if len(data) == 0 { return Response { count: 0, status: Status::Ok } }
     let mut at = put_hex(buffer, 0, len(data))

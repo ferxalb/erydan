@@ -7,15 +7,16 @@
 # again. The next id is one more than the highest in any slot. Only a higher id
 # ever takes the place of the highest, so no id is given twice.
 use std.store
+use netx
 
 const FORMAT = 0x00023150414e5345
+
+# The most notes at one time, for you to choose. README.md says what it costs.
 const SLOTS = 64
 const TITLE = 200
-const ROOM = 208
-const STRIDE = 224
 const HEADER = 32
-const TOTAL = 14368
-const MAX_RETRIES = 4
+# How long a writer tries while others are faster, in milliseconds.
+const PATIENCE = 250
 const MAX_U64 = 18446744073709551615
 
 # Conflict is a revision that is not the one of the note, or a note that was
@@ -37,6 +38,19 @@ pub struct Result
     id: UInt
     revision: UInt
     count: UInt
+end
+
+# The id and the title of a slot, and the slot with its revision and size.
+def room() -> UInt
+    TITLE + 8
+end
+
+def stride() -> UInt
+    room() + 16
+end
+
+def total() -> UInt
+    HEADER + SLOTS * stride()
 end
 
 struct Loaded
@@ -75,25 +89,26 @@ def zero_range(bytes: mut Bytes, start: UInt, stop: UInt)
 end
 
 def slot_offset(key: UInt) -> UInt
-    HEADER + key * STRIDE
+    HEADER + key * stride()
 end
 
-# Whether the id of a slot is also in one before it.
-def repeated(buf: Bytes, key: UInt) -> Bool
-    id = read_u64(buf, slot_offset(key) + 16)
-    k = 0
-    while k < key
-        if read_u64(buf, slot_offset(k) + 16) == id
+# Whether an id is in `seen`, which has twice as many places as there are slots.
+# It is there afterwards. A place with 0 is free.
+def repeated(seen: mut UInt[], id: UInt) -> Bool
+    at = id % seen.len
+    while seen[at] != 0
+        if seen[at] == id
             return true
         end
-        k = k + 1
+        at = (at + 1) % seen.len
     end
+    seen[at] = id
     false
 end
 
 # A slot that was never used is all zeros. Every new note takes a generation, so
 # no id is above it.
-def valid_slot(buf: Bytes, key: UInt, generation: UInt) -> Bool
+def valid_slot(buf: Bytes, key: UInt, generation: UInt, seen: mut UInt[]) -> Bool
     at = slot_offset(key)
     revision = read_u64(buf, at)
     size = read_u64(buf, at + 8)
@@ -103,7 +118,7 @@ def valid_slot(buf: Bytes, key: UInt, generation: UInt) -> Bool
             return false
         end
     else
-        if revision == 0 or size > TITLE + 1 or id > generation or repeated(buf, key)
+        if revision == 0 or size > TITLE + 1 or id > generation or repeated(seen, id)
             return false
         end
     end
@@ -112,7 +127,7 @@ def valid_slot(buf: Bytes, key: UInt, generation: UInt) -> Bool
         tail = size - 1
     end
     i = at + 24 + tail
-    while i < at + STRIDE
+    while i < at + stride()
         if buf[i] != 0
             return false
         end
@@ -122,16 +137,17 @@ def valid_slot(buf: Bytes, key: UInt, generation: UInt) -> Bool
 end
 
 def check_snapshot(buf: Bytes) -> Loaded
-    if read_u64(buf, 0) != FORMAT or read_u64(buf, 8) != SLOTS or read_u64(buf, 16) != ROOM
+    if read_u64(buf, 0) != FORMAT or read_u64(buf, 8) != SLOTS or read_u64(buf, 16) != room()
         return Loaded(status: Status.Invalid, generation: 0)
     end
     generation = read_u64(buf, 24)
     if generation == 0
         return Loaded(status: Status.Invalid, generation: 0)
     end
+    seen = own(UInt, SLOTS * 2)
     key = 0
     while key < SLOTS
-        if not valid_slot(buf, key, generation)
+        if not valid_slot(buf, key, generation, seen)
             return Loaded(status: Status.Invalid, generation: 0)
         end
         key = key + 1
@@ -150,7 +166,7 @@ def load(buf: mut Bytes) -> Loaded
     if got.status == store.Status.Small or got.status == store.Status.Invalid
         return Loaded(status: Status.Invalid, generation: 0)
     end
-    if got.status != store.Status.Ok or got.count != TOTAL
+    if got.status != store.Status.Ok or got.count != total()
         return Loaded(status: Status.Failed, generation: 0)
     end
     check_snapshot(buf)
@@ -167,17 +183,17 @@ def write_slot(buf: mut Bytes, key: UInt, id: UInt, revision: UInt, title: Text)
         buf[at + 24 + i] = src[i]
         i = i + 1
     end
-    zero_range(buf, at + 24 + src.len, at + STRIDE)
+    zero_range(buf, at + 24 + src.len, at + stride())
 end
 
 def save(buf: mut Bytes, expected_gen: UInt) -> Status
     write_u64(buf, 0, FORMAT)
     write_u64(buf, 8, SLOTS)
-    write_u64(buf, 16, ROOM)
+    write_u64(buf, 16, room())
     write_u64(buf, 24, expected_gen + 1)
     res = store.commit(expected_gen, buf)
     if res.status == store.Status.Ok
-        if res.count != TOTAL
+        if res.count != total()
             return Status.Failed
         end
         return Status.Ok
@@ -193,6 +209,14 @@ def save(buf: mut Bytes, expected_gen: UInt) -> Status
         return Status.UnknownCommit
     end
     Status.Failed
+end
+
+# A commit of somebody else takes some milliseconds, so the next try waits a little.
+def rest()
+    until = netx.now() + 200000
+    while netx.now() < until
+        _ = until
+    end
 end
 
 # A slot without a live note, or SLOTS.
@@ -235,7 +259,7 @@ def newest(buf: Bytes) -> UInt
 end
 
 pub def count() -> Result
-    buf = own(Byte, TOTAL)
+    buf = own(Byte, total())
     loaded = load(buf)
     if loaded.status == Status.Missing
         return outcome(Status.Ok, 0, 0, 0)
@@ -255,7 +279,7 @@ pub def count() -> Result
 end
 
 pub def read(id: UInt, into: mut Bytes) -> Result
-    buf = own(Byte, TOTAL)
+    buf = own(Byte, total())
     loaded = load(buf)
     if loaded.status != Status.Ok
         return outcome(loaded.status, id, 0, 0)
@@ -282,12 +306,12 @@ pub def add(title: Text) -> Result
     if title.len > TITLE
         return outcome(Status.Invalid, 0, 0, 0)
     end
-    buf = own(Byte, TOTAL)
-    attempt = 0
-    while attempt < MAX_RETRIES
+    buf = own(Byte, total())
+    until = netx.deadline(PATIENCE)
+    while netx.now() < until
         loaded = load(buf)
         if loaded.status == Status.Missing
-            zero_range(buf, 0, TOTAL)
+            zero_range(buf, 0, total())
         else
             if loaded.status != Status.Ok
                 return outcome(loaded.status, 0, 0, 0)
@@ -309,7 +333,7 @@ pub def add(title: Text) -> Result
         if saved != Status.Busy
             return outcome(saved, 0, 0, 0)
         end
-        attempt = attempt + 1
+        rest()
     end
     outcome(Status.Busy, 0, 0, 0)
 end
@@ -318,9 +342,9 @@ pub def update(id: UInt, expected: UInt, title: Text) -> Result
     if expected == 0 or title.len > TITLE
         return outcome(Status.Invalid, id, 0, 0)
     end
-    buf = own(Byte, TOTAL)
-    attempt = 0
-    while attempt < MAX_RETRIES
+    buf = own(Byte, total())
+    until = netx.deadline(PATIENCE)
+    while netx.now() < until
         loaded = load(buf)
         if loaded.status != Status.Ok
             return outcome(loaded.status, id, 0, 0)
@@ -347,7 +371,7 @@ pub def update(id: UInt, expected: UInt, title: Text) -> Result
         if saved != Status.Busy
             return outcome(saved, id, 0, 0)
         end
-        attempt = attempt + 1
+        rest()
     end
     outcome(Status.Busy, id, 0, 0)
 end
@@ -356,9 +380,9 @@ pub def remove(id: UInt, expected: UInt) -> Result
     if expected == 0
         return outcome(Status.Invalid, id, 0, 0)
     end
-    buf = own(Byte, TOTAL)
-    attempt = 0
-    while attempt < MAX_RETRIES
+    buf = own(Byte, total())
+    until = netx.deadline(PATIENCE)
+    while netx.now() < until
         loaded = load(buf)
         if loaded.status != Status.Ok
             return outcome(loaded.status, id, 0, 0)
@@ -377,7 +401,7 @@ pub def remove(id: UInt, expected: UInt) -> Result
         end
         write_u64(buf, at, revision + 1)
         write_u64(buf, at + 8, 0)
-        zero_range(buf, at + 24, at + STRIDE)
+        zero_range(buf, at + 24, at + stride())
         saved = save(buf, loaded.generation)
         if saved == Status.Ok
             return outcome(Status.Ok, id, revision + 1, 0)
@@ -385,7 +409,7 @@ pub def remove(id: UInt, expected: UInt) -> Result
         if saved != Status.Busy
             return outcome(saved, id, 0, 0)
         end
-        attempt = attempt + 1
+        rest()
     end
     outcome(Status.Busy, id, 0, 0)
 end

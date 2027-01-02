@@ -41,6 +41,10 @@ static const char app[] =
     "    ok = stream.begin_sized(200, \"text/plain\", 5)\n"
     "    ok = stream.write(\"given\")\n    _ = stream.finish()\n"
     "    web.status(200)\nend\n\n"
+    "def parts(req, stream)\n"
+    "    ok = stream.begin(200, \"text/plain\")\n"
+    "    ok = stream.write(\"given\")\n    ok = stream.write(\"more\")\n"
+    "    _ = stream.finish()\n    web.status(200)\nend\n\n"
     "def late(req, stream)\n    buf = own(Byte, 9000)\n"
     "    ok = stream.begin_sized(200, \"text/plain\", 5)\n"
     "    got = stream.read(buf)\n    ok = stream.write(\"given\")\n"
@@ -54,6 +58,7 @@ static const char app[] =
     "    app.post_stream(\"/early\", early)\n"
     "    app.post_stream(\"/eats\", eats)\n"
     "    app.post_stream(\"/gives\", gives)\n"
+    "    app.post_stream(\"/parts\", parts)\n"
     "    app.post_stream(\"/late\", late)\n    app.listen(%u)\nend\n";
 /* A server with as much memory as there may be, and long responses. */
 static const char wide_app[] =
@@ -445,6 +450,35 @@ static void continues(void) {
   SAY(s, "abcd");
   ANSWERS(s, "200", OK);
   ENDS(s);
+  /* Nor chunks, and it is told that its connection ends, whatever it asks. */
+  s = dial();
+  SAY(s, "GET /health HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+  ANSWERS(s, "200", OK);
+  REQUIRE(strstr(came, "\r\nConnection: close\r\n"));
+  ENDS(s);
+  for (unsigned old = 0; old < 2; old++) {
+    s = dial();
+    if (old)
+      SAY(s, "POST /parts HTTP/1.0\r\nConnection: keep-alive\r\n"
+             "Content-Length: 0\r\n\r\n");
+    else
+      SAY(s, "POST /parts HTTP/1.1\r\nHost: a\r\nConnection: close\r\n"
+             "Content-Length: 0\r\n\r\n");
+    size_t n = 0;
+    for (ssize_t k = 1; k > 0; n += (size_t)k) {
+      struct pollfd p = {.fd = s, .events = POLLIN};
+      REQUIRE(n + 1 < sizeof came && poll(&p, 1, 3000) == 1);
+      k = recv(s, came + n, sizeof came - 1 - n, 0);
+      REQUIRE(k >= 0);
+    }
+    came[n] = 0;
+    close(s);
+    const char *body = strstr(came, "\r\n\r\n");
+    REQUIRE(body && strstr(came, "\r\nConnection: close\r\n"));
+    REQUIRE((strstr(came, "chunked") == NULL) == (old == 1));
+    REQUIRE(!strcmp(body + 4, old ? "givenmore"
+                                  : "5\r\ngiven\r\n4\r\nmore\r\n0\r\n\r\n"));
+  }
   /* A body that is not wanted is refused before it is sent. */
   static const char *const refused[][2] = {
       {"/nothing", "404"}, {"/secret", "403"}, {"/early", "403"},

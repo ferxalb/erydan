@@ -60,8 +60,8 @@ SHA-512, adding stack-only `sha256_state_init`, `sha256_state_k`,
 and keeps one responsibility (FIPS 180-4, RFC 2104, RFC 5869 and RFC 6070
 primitives). To stay within `ARRAY_CELLS` when all 17 standard modules are
 imported together, `sha256_k` and `sha512_k` assign entries directly,
-`sha256_state_blocks` and `sha512_block` use 16-word `w` rings (keeping the
-8-round unrolled SHA-256 loop and its 64-word `t`), `sha256_hex` computes hex
+`sha512_block` uses a 16-word `w` ring (`sha256_state_blocks` had one too, which
+made `digest` a seventh slower, and has its 64 words again), `sha256_hex` computes hex
 digits arithmetically, and `sha512_state_finish` calls `sha512_state_blocks`.
 `tests/differential/std_crypto.cmake` covers the new state primitives, including
 `Small`/`Invalid` boundaries and the 112-byte two-block FIPS 180-4 SHA-512
@@ -153,6 +153,46 @@ the build. With both corrected, the 107 suites of the `local` profile passed on
 `Ubuntu 24 x86_64`, Release. Not run there: sanitizers, `bootstrap`, and what
 `tooling/affected.cmake` names for ADR 038. The correction was not built on
 macOS.
+
+Two slowdowns of unreleased changes are corrected, with numbers in
+[benchmarks/results.md](benchmarks/results.md#two-slowdowns-before-v002). The ring
+of SHA-256 cost an `and` for each of four reads and writes of 48 rounds. And
+`excuse()` of compiler/std/serve.ery looked at every place after every wait, so a
+server with many places and few busy ones paid for all. Word 23 of the state now
+says whether a streaming handler ended since. The `digest` program is still about
+twice as large as before `std::crypto`, as it carries the whole module.
+
+[ADR 039](docs/adr/039-entropy-time-configuration.md) (random bytes, time of day,
+settings) and [ADR 040](docs/adr/040-declared-limits-and-records.md) (limits that
+the program states, a log of records) are recommended for a later version. Nothing
+of them is built. The first step is the budget of memory in ADR 040.
+
+Corrected with them:
+
+- A client of HTTP/1.0 that asked for `keep-alive` was not told that it got it, and
+  waited for the timeout after each response. Its connection now ends, and says so.
+  It also got chunks from `stream.begin`, which it cannot read (`serve_burst`).
+- If the head of a stream could not be sent, what followed was, and the connection
+  stayed until its timeout. Nothing follows now and it ends (`serve_watch`).
+- `templates/api`: the number of notes is one constant, its buffers leave room for
+  about 1,000 by calculation, equal ids are found in one pass, and a writer tries
+  for 250 ms. With `SLOTS` at 1,000 the workers of 95e3b4f ended with E405.
+- `examples/edition/load.ery` ended with E405 above about 60 connections. They
+  share its memory now, so with 256 a response may have 3,515 bytes.
+
+On `macOS 26 x86_64`, Release, `serve_watch`, `serve_burst`, `stream_web`,
+`shortener`, `edition_web`, `http` and `format` passed with these changes. Three of
+the four new defects were planted and noticed. **Not run:** the fourth, which gives
+chunks to HTTP/1.0; `project`, which has the new case of 1,000 notes; the template
+as a server after its change, and `load` with many connections; the rest of the
+`local` profile; Linux, arm64, sanitizers and what `tooling/affected.cmake` names.
+These have to pass before a push, on a host other than the maintainer's machine.
+
+Recommended for later, besides the two decisions: `digest` and every program with
+`std::crypto` carry the whole module, as native code keeps functions that nobody
+calls; `std::fs` needs a file that appears whole or not at all, for the shortener;
+the routines of the store for Linux and ARM64 were made with Clang; `ery-build`
+knows macOS only, so Linux, the suites and releases still need CMake.
 
 A review of the store then found, and the suites named now cover:
 
@@ -461,9 +501,9 @@ Not run: sanitizers, anything on Linux or arm64, and the planted defects that `t
 
 ### Left to do in the server
 
-- **A refused change inside a wait for one socket.** `recv_until` and `send_all_until` change the mask themselves. If that is refused halfway on macOS, the runtime still has the old mask, so the `watch` after a streaming handler finds nothing to do and is `Ok`. Reproduced by hand with the host of tests/conformance/serve_watch.c: the head of the response was lost, the rest was sent, and the connection was closed only at its timeout (10.05 s with one of 10 s), without use of the processor. It is so for every write of a handler that fails, also one that expired: nothing tells `stream_done`, which keeps the connection. A correction belongs there or in both runtimes, not in the callers of `netx::watch`.
+- **A refused change inside a wait for one socket, for a read.** For writes this is corrected: a part that could not be sent ends the connection. The record of it: `recv_until` and `send_all_until` change the mask themselves. If that is refused halfway on macOS, the runtime still has the old mask, so the `watch` after a streaming handler finds nothing to do and is `Ok`. Reproduced by hand with the host of tests/conformance/serve_watch.c: the head of the response was lost, the rest was sent, and the connection was closed only at its timeout (10.05 s with one of 10 s), without use of the processor. It is so for every write of a handler that fails, also one that expired: nothing tells `stream_done`, which keeps the connection. A correction belongs there or in both runtimes, not in the callers of `netx::watch`.
 - **A body that fits the buffer is asked for before its route is looked up**, so one for a route that is not there is sent in vain. Only longer ones are refused first.
-- **examples/edition/load.ery takes up to 256 connections, but memory ends at about 60** (E405). examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
+- examples/edition/shortener.ery shows a link to others while it is written, and keeps an empty one if the disk is full.
 - **tests/harness.cmake takes `serve_tls` for granted** where /usr/bin has `openssl` and `curl`. CMakeLists.txt makes that suite on Linux only if it finds the development files of OpenSSL too, so without them tests/defects.cmake ends before it plants anything.
 - **HTTPS on Linux needs the C backend** and OpenSSL. Native code there has no TLS.
 

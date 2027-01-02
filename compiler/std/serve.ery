@@ -249,6 +249,7 @@ fn keep(r: mut u64[], req: http::Request, chunked: bool) {
     r[4] = req.body
     r[5] = 0
     if req.close { r[5] = 1 }
+    if req.minor == 0 { r[5] = 2 }
     r[6] = 0
     if chunked { r[6] = 1 }
 }
@@ -483,6 +484,8 @@ fn sweep(state: mut u64[]) {
 }
 
 fn excuse(state: mut u64[], passed: u64) {
+    if passed < 400000000 && state[23] == 0 { return }
+    state[23] = 0
     let mut place = 0
     while place < state[2] {
         let at = slot(place)
@@ -644,6 +647,7 @@ pub fn stream_make(state: mut u64[], input: mut u8[], output: mut u8[]) {
     if state[22] != 0 { flags = flags | 1 }
     if state[20] == 0 && state[22] == 0 { flags = flags | 128 }
     if state[16] == 2 { flags = flags | 16 }
+    if state[21] == 2 { flags = flags | 256 }
     if state[21] != 0 || state[9] != 0 || state[22] == 0 && tail_n > state[20] { flags = flags | 32 }
     let ig0 = site::stream_put_u64(data, 0, handle)
     let mut owed = state[20]
@@ -656,13 +660,22 @@ pub fn stream_make(state: mut u64[], input: mut u8[], output: mut u8[]) {
     let ig5 = site::stream_put_u64(data, 5, 0)
     let ig6 = site::stream_put_u64(data, 6, keeps)
     let ig7 = site::stream_put_u64(data, 7, flags)
-    let ig_bits = netx::set_stream_bits(state[at], flags)
+    let ig_bits = netx::set_stream_bits(state[at], flags & 255)
     site::Stream { data: move(data) }
 }
 
 fn sync_bits(handle: u64, flags: u64) {
     let ig = netx::set_stream_bits(handle, flags & 255)
     0
+}
+
+fn sends(data: mut u8[], bytes: u8[]) {
+    let handle = site::stream_get_u64(data, 0)
+    if send_all(handle, bytes, site::stream_get_u64(data, 4)) { return true }
+    let flags = site::stream_get_u64(data, 7) | 40
+    let ig = site::stream_put_u64(data, 7, flags)
+    let sb = sync_bits(handle, flags)
+    false
 }
 
 fn told_to_go_on(data: mut u8[]) {
@@ -779,7 +792,8 @@ pub fn stream_read(data: mut u8[], dst: mut Bytes) {
 pub fn stream_begin(data: mut u8[], code: u64, ctype: Text, length: u64, chunked: bool) {
     let mut flags = site::stream_get_u64(data, 7)
     if (flags & 4) != 0 || len(ctype) > 200 { return false }
-    if chunked { flags = flags | 2 }
+    let last = chunked && (flags & 256) != 0
+    if chunked && !last { flags = flags | 2 }
     flags = flags | 4
     let u7 = site::stream_put_u64(data, 7, flags)
     if (flags & 64) != 0 { return true }
@@ -792,19 +806,18 @@ pub fn stream_begin(data: mut u8[], code: u64, ctype: Text, length: u64, chunked
     let mut head = own(u8, 512)
     let close = (flags & 32) != 0
     let mut made = http::Response { count: 0, status: http::Status::Invalid }
-    if chunked { made = http::write_chunked_head(head, code, extra[..ea], close) }
+    if last { made = http::write_last_head(head, code, extra[..ea]) }
+    else if chunked { made = http::write_chunked_head(head, code, extra[..ea], close) }
     else { made = http::write_head(head, code, extra[..ea], length, close) }
     if made.status != http::Status::Ok { return false }
-    send_all(site::stream_get_u64(data, 0), head[..made.count], site::stream_get_u64(data, 4))
+    sends(data, head[..made.count])
 }
 
 pub fn stream_write(data: mut u8[], chunk: Bytes) {
     let flags = site::stream_get_u64(data, 7)
     if (flags & 4) == 0 || (flags & 8) != 0 { return false }
     if (flags & 64) != 0 || (flags & 16) != 0 || len(chunk) == 0 { return true }
-    let handle = site::stream_get_u64(data, 0)
-    let deadline = site::stream_get_u64(data, 4)
-    if (flags & 2) == 0 { return send_all(handle, chunk, deadline) }
+    if (flags & 2) == 0 { return sends(data, chunk) }
     let mut wire = own(u8, 4160)
     let mut off = 0
     while off < len(chunk) {
@@ -812,7 +825,7 @@ pub fn stream_write(data: mut u8[], chunk: Bytes) {
         if take > 4096 { take = 4096 }
         let made = http::write_chunk(wire, chunk[off..off + take])
         if made.status != http::Status::Ok { return false }
-        if !send_all(handle, wire[..made.count], deadline) { return false }
+        if !sends(data, wire[..made.count]) { return false }
         off = off + take
     }
     true
@@ -827,7 +840,7 @@ pub fn stream_finish(data: mut u8[]) {
     if (flags & 16) != 0 || (flags & 2) == 0 { return true }
     let mut end = array(u8, 8)
     let made = http::write_chunk_end(end)
-    send_all(site::stream_get_u64(data, 0), end[..made.count], site::stream_get_u64(data, 4))
+    sends(data, end[..made.count])
 }
 
 pub fn stream_is_chunked(data: u8[]) { (site::stream_get_u64(data, 7) & 1) != 0 }
@@ -905,11 +918,9 @@ pub fn stream_done(state: mut u64[], input: mut u8[], output: mut u8[], res: sit
         }
         state[at + 1] = 3
         state[at + 5] = netx::now() + 250000000
-        state[at + 9] = state[at + 9] | 64
-    } else {
-        state[at + 5] = netx::now() + state[15]
-        state[at + 9] = state[at + 9] | 64
-    }
+    } else { state[at + 5] = netx::now() + state[15] }
+    state[at + 9] = state[at + 9] | 64
+    state[23] = 1
     state[at + 2] = 0
     state[at + 3] = 0
     state[at + 4] = 0

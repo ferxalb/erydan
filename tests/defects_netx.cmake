@@ -139,6 +139,13 @@ plant(${f} "if !watch(c, netx::watch_none()) {" "if !watch(c, netx::watch_none()
 plant(${f} "if !watches(state[1], netx::watch_none()) {" "if !watches(state[1], netx::watch_none()) && false {")
 plant(${f} "if !watches(state[at], netx::watch_read()) {" "if !watches(state[at], netx::watch_read()) && false {")
 plant(${f} "if state[9] == 0 && state[31] >= most_refusals() {" "if false {")
+# What a streaming handler leaves for the next wait.
+plant(${f} "    state[23] = 1\n" "")
+# What could not be sent ends the connection, and nothing follows it.
+plant(${f} "site::stream_get_u64(data, 7) | 40" "site::stream_get_u64(data, 7)")
+# A client of HTTP/1.0 is told of the end, and gets no chunks.
+plant(${f} "    if req.minor == 0 { r[5] = 2 }\n" "")
+plant(${f} "    if state[21] == 2 { flags = flags | 256 }\n" "")
 # A client that waits to be told before it sends its body.
 set(f compiler/std/serve.ery)
 plant(${f} "whole && c[2] == req.head && (long" "whole && (long")

@@ -98,7 +98,7 @@ classic = ["old_module"]
 
 `name`, `edition` and `entry` are needed. `edition` is `"2026"` or `"classic"`, `target` is `"native"` or `"wasm"`. An entry is a path inside of the project. This is a part of TOML: strings on one line, `true`, `false` and one list of strings. A key that is not shown here, one that stands twice, and any other value is E018. The file is data. Nothing in it is run, and no command for projects reads the network.
 
-Permissions hold for the program and its tests, and `--allow-net`, `--allow-files` and `--allow-store` add one for a single command. When `store` is granted and the program uses `std::store`, `ery run` and `ery test` forward only `ERYDAN_STORE_DIR` from the host environment. On targets without a native snapshot store runtime (`x86_64-linux`, `aarch64-macos`), `ery build` without `--backend` selects the existing C backend (`fallback: true`); explicit `--backend native` still refuses with `E504`.
+Permissions hold for the program and its tests, and `--allow-net`, `--allow-files` and `--allow-store` add one for a single command. When `store` is granted and the program uses `std::store`, `ery run` and `ery test` forward only `ERYDAN_STORE_DIR` from the host environment. Every native target has the snapshot store.
 
 ## Building again
 

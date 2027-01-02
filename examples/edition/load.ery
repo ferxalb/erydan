@@ -8,7 +8,9 @@ use args
 use netx
 use text
 
+# The most bytes of a response, and the memory that all connections share.
 const ROOM = 16384
+const SHARED = 900000
 const BUCKETS = 20000
 
 struct Totals
@@ -83,7 +85,11 @@ def run(port: UInt, many: UInt, seconds: UInt, path: Bytes) -> Totals
     request = "GET {Text(path)} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
     state = own(UInt, many * 3)
     place = own(UInt, 65536)
-    input = own(Byte, many * ROOM)
+    room = SHARED / many
+    if room > ROOM
+        room = ROOM
+    end
+    input = own(Byte, many * room)
     counts = own(UInt, BUCKETS)
     events = own(Byte, 1024)
     for k in 0..many
@@ -115,8 +121,8 @@ def run(port: UInt, many: UInt, seconds: UInt, path: Bytes) -> Totals
         for e in 0..ready
             k = place[netx.event_handle(events, e) & 65535]
             at = k * 3
-            from = k * ROOM
-            got = netx.recv(state[at], input[from + state[at + 1]..from + ROOM])
+            from = k * room
+            got = netx.recv(state[at], input[from + state[at + 1]..from + room])
             if got.status == netx.Status.Ok and got.count > 0
                 state[at + 1] += got.count
                 have = state[at + 1]
@@ -135,7 +141,7 @@ def run(port: UInt, many: UInt, seconds: UInt, path: Bytes) -> Totals
                     if not ask(state, at, request)
                         totals.broken += 1
                     end
-                else if size > 0 or have == ROOM
+                else if size > 0 or have == room
                     totals.broken += 1
                 end
             else if got.status != netx.Status.Again

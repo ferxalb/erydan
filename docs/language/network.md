@@ -125,12 +125,15 @@ It is strict, so that two readers of one connection cannot disagree about where 
 
 `http::respond(buffer, code, extra, body, head, close)` writes a whole answer with its `Content-Length`. `extra` are fields of the program, each with its line end, and are copied as they are, so nothing that a client sent may go there unchecked. With `head` the body is left out and its length stays. The codes 204 and 304 have neither, whatever `body` is. If the buffer is too short, the status is `Large` and nothing in the buffer is an answer.
 
+A client of HTTP/1.0 that asked for `keep-alive` has `close` false in its `Request`, and waits for the end of the connection unless the answer has `Connection: keep-alive`. Write that field in `extra`, or answer with `close`, as servers of [`use web`](web.md#the-server) do.
+
 `respond_json(buffer, code, body, head, close)` is the same with a `Content-Type` for JSON. For an answer that is made in parts there are:
 
 | Function | Writes |
 | --- | --- |
 | `http::write_head(buffer, code, extra, length, close)` | the head of a body of `length` bytes, which the program sends itself |
 | `http::write_chunked_head(buffer, code, extra, close)` | the head of a chunked body |
+| `http::write_last_head(buffer, code, extra)` | the head of a body that ends with the connection, for a client of HTTP/1.0, which knows no chunks. It says `Connection: close` |
 | `http::write_chunk(buffer, bytes)` | one chunk. No bytes give nothing, since an empty chunk is the end |
 | `http::write_chunk_end(buffer)` | the end of a chunked body |
 

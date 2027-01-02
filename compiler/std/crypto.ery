@@ -105,7 +105,7 @@ pub fn sha256_state_k(k: mut u32[]) -> Status {
 pub fn sha256_state_blocks(s: mut u32[], data: u8[], k: u32[]) -> Status {
     if len(s) < 8 || len(k) < 64 { return Status::Small }
     if len(data) % 64 != 0 { return Status::Invalid }
-    let mut w = array(u32, 16)
+    let mut w = array(u32, 64)
     let mut t = array(u32, 64)
     let add = k[0..64]
     let mut s0 = s[0]
@@ -131,12 +131,12 @@ pub fn sha256_state_blocks(s: mut u32[], data: u8[], k: u32[]) -> Status {
         }
         i = 0
         while i < 48 {
-            let x = w[(i + 1) & 15]
-            let y = w[(i + 14) & 15]
+            let x = w[i + 1]
+            let y = w[i + 14]
             let near = rotr32(x, 7) ^ rotr32(x, 18) ^ (x >> 3)
             let far = rotr32(y, 17) ^ rotr32(y, 19) ^ (y >> 10)
-            let z = add32(add32(add32(w[i & 15], near), w[(i + 9) & 15]), far)
-            w[i & 15] = z
+            let z = add32(add32(add32(w[i], near), w[i + 9]), far)
+            w[i + 16] = z
             t[i + 16] = add32(z, add[i + 16])
             i = i + 1
         }

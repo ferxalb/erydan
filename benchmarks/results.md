@@ -1,5 +1,26 @@
 # Recorded results
 
+## Two slowdowns before v0.0.2
+
+Host and target: `macOS 26 x86_64`, native Release builds of 001fd70, of 95e3b4f and of 95e3b4f with the two corrections, in alternating order after one round that is not counted. Medians, and in brackets the lowest and the highest. A short local run; it qualifies no release and says nothing of Linux or arm64.
+
+`tooling/erydan/digest.ery` over 100,000,000 random bytes, 9 runs, processor time outside the system in ms. All digests agree with another tool.
+
+| 001fd70 | 95e3b4f | corrected |
+| ---: | ---: | ---: |
+| 447.4 (444.7 to 450.8) | 512.9 (512.1 to 517.4) | 447.6 (445.0 to 449.1) |
+
+Both compilers make the same bytes of the earlier source, so the cause was the source alone.
+
+`GET /health` of a server of `use web` with `app.connections(1000)` and one worker, 4 connections, 5 rounds of 0.7 s, client on the same machine:
+
+| | 001fd70 | 95e3b4f | corrected |
+| --- | ---: | ---: | ---: |
+| requests/s | 120,790 (119,858 to 121,918) | 113,175 (110,063 to 113,459) | 120,012 (116,640 to 120,059) |
+| processor time for each, µs | 8.89 (8.82 to 8.96) | 9.52 (9.51 to 9.79) | 8.98 (8.95 to 9.25) |
+
+Two copies of the file of 95e3b4f differed by 0.1 %. With the 48 places that a server has by itself and 32 connections, `POST` of a small object does not tell 95e3b4f from 001fd70: 114,347 (113,581 to 115,317) and 115,399 (114,149 to 116,342).
+
 ## Loops over bytes on Linux
 
 Host and target: `Ubuntu 24 x86_64`, a virtual machine, native Release builds of d62bf7f and of the change of [ADR 037](../docs/adr/037-loops-over-bytes.md), in alternating order. Whole processes, start included, wall time in ms. The outputs of both are equal. Tests ran on other processors of the machine at the same time. A short local run; it qualifies no release and says nothing of macOS or arm64.

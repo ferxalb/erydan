@@ -457,6 +457,34 @@ end
 ")
 ery(test tests/full_test.ery)
 expect(0 "a full store")
+# How many there are is one number of the project.
+file(READ ${at}/src/store.ery kept)
+string(REPLACE "const SLOTS = 64\n" "const SLOTS = 1000\n" larger "${kept}")
+if(larger STREQUAL kept)
+  message(FATAL_ERROR "the store of the template does not state its slots")
+endif()
+file(WRITE ${at}/src/store.ery "${larger}")
+file(MAKE_DIRECTORY ${work}/large-store)
+set(ENV{ERYDAN_STORE_DIR} "${work}/large-store")
+file(WRITE ${at}/tests/full_test.ery "use store
+
+test \"more notes than the template has\"
+    i = 0
+    while i < 70
+        added = store.add(\"note\")
+        assert added.status == store.Status.Ok
+        assert added.id == i + 1
+        i = i + 1
+    end
+    counted = store.count()
+    assert counted.count == 70
+end
+")
+ery(test tests/full_test.ery)
+expect(0 "a larger store")
+file(SIZE ${work}/large-store/snapshot.ery snap_size)
+same("${snap_size}" "224032")
+file(WRITE ${at}/src/store.ery "${kept}")
 file(REMOVE ${at}/tests/full_test.ery)
 unset(ENV{ERYDAN_STORE_DIR})
 

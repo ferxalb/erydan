@@ -379,6 +379,20 @@ static void after_stream(void) {
   alive();
   stops();
 }
+/* The head of a stream that cannot be sent. Nothing after it may be, and the
+   client hears of the end at once and not after the time of an idle one. */
+static void no_head(bool halfway) {
+  starts(2);
+  const int s = dials();
+  shared->halfway = halfway;
+  refuses(CLIENT, TO_WRITE, 1);
+  shared->unsent = 1;
+  puts_to(s, GIVES);
+  ENDS(s);
+  REQUIRE(shared->refused == 1);
+  alive();
+  stops();
+}
 /* After a stream its connection has its whole time from when the server is back
    to wait, neither less for a handler that took long after it nor more for its
    own. One whose body nobody read is left for a shorter time. */
@@ -512,6 +526,10 @@ int main(void) {
 #endif
   no_next();
   after_stream();
+  no_head(false);
+#ifdef __APPLE__
+  no_head(true);
+#endif
   time_after_stream(false, 0, 0);
   time_after_stream(false, 0, 1200);
   time_after_stream(false, 2500, 0);

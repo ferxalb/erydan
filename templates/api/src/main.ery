@@ -2,9 +2,10 @@ use web
 use notes
 
 def main()
-    app = web.server()
+    # 256 connections, 4096 bytes for a request and 2048 for a response. What they
+    # do not take of the memory of a worker is there for the notes.
+    app = web.server_with(false, 256, 4096, 2048)
     app.workers(2)
-    app.connections(256)
     app.get("/health", notes.health)
     app.get("/notes", notes.index)
     app.get("/notes/:id", notes.show)

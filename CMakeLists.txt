@@ -953,7 +953,8 @@ if(BUILD_TESTING AND UNIX AND NOT CMAKE_CROSSCOMPILING)
   add_executable(state_test tests/differential/state.c)
   add_test(NAME state COMMAND state_test $<TARGET_FILE:erydan>
     ${PROJECT_SOURCE_DIR}/examples/edition/stock.ery)
-  set_tests_properties(state PROPERTIES TIMEOUT 90)
+  # It takes the port that `serve` and the programs of `project` take.
+  set_tests_properties(state PROPERTIES TIMEOUT 90 RESOURCE_LOCK running_program)
   # Where the runtime has TLS and the clients of the test are there.
   find_program(openssl_for_tls openssl PATHS /usr/bin NO_DEFAULT_PATH)
   find_program(curl_for_tls curl PATHS /usr/bin NO_DEFAULT_PATH)

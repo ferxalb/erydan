@@ -179,3 +179,72 @@ refused(E248 "${head}        break\n${tail}")
 refused(E226 "use web\ndef eat(v: own UInt[])\nend\ndef main()\n    seen = own(UInt, 1)\n    app = web.server()\n    app.get(\"/\") do req\n        eat(move(seen))\n        web.json(n: 1)\n${tail}")
 refused(E245 "use web\ndef main()\n    app = web.server()\n    app.workers(2)\n    app.get(\"/\") do req\n        web.json(n: 1)\n${tail}")
 refused(E207 "${head}        web.json(n: 1)\n    end\n    req = 1\n    app.get(\"/b\") do req\n        web.json(n: req)\n${tail}")
+
+# Keys, columns and rows of Text. The lines of keys.ery are worked out by hand:
+# every Text of three stays with its row; a key that `t[i].id =` or `t[i] = row`
+# changes is found where it is and no longer where it was; and bump adds one to
+# each of the counts 1 and 2.
+set(source "${root}/tests/fixtures/edition_2027/keys.ery")
+set(want "ana a@x first|bo b@xy|\n1 bo b@xy\ntrue false\nfalse true 1\nfalse 0\n2 dee\n3 2 0\ntrue\nfalse true\n0\n1 0\nfalse 1 2\n5 22 5\n4 0\n")
+prints("${cli}" run "${source}")
+prints("${cli}" run "${source}" --app) # in the interpreter
+if(native)
+  expect(0 "" build "${source}" --backend c --app --out "${work}/keys-by-c")
+  prints("${work}/keys-by-c")
+endif()
+if(direct)
+  expect(0 "" build "${source}" --host --app --out "${work}/keys-native")
+  prints("${work}/keys-native")
+endif()
+# A row with Text that a name holds is stored, added and kept by its name.
+file(WRITE "${work}/named.ery" "struct T\n    id: UInt\n    name: Text\nend\ndef main()\n    t = list(T, 2)\n    u = T(id: 1, name: copy(\"a\"))\n    _ = t.add(u)\n    _ = t.add(u)\n    t[1] = u\n    _ = t.put(u)\n    print(\"{t.len} {t[1].name} {u.name}\")\nend\n")
+expect(0 "2 a a" run named.ery)
+refused(E226 "struct T\n    id: UInt\n    name: Text\nend\ndef eat(u: T)\nend\ndef main()\n    t = list(T, 2)\n    u = T(id: 1, name: copy(\"a\"))\n    eat(move(u))\n    _ = t.add(u)\nend\n")
+
+# A search indexes the rows that were added since the last one. Made again for
+# each of them, the index of 3000 rows would pass the budget of the interpreter,
+# which is `run --app`.
+file(WRITE "${work}/many.ery" "struct R\n    id: UInt\nend\ndef main()\n    t = map(R, 3000)\n    found: UInt = 0\n    for i in 0..3000\n        _ = t.put(R(id: i))\n        if t.has(i)\n            found += 1\n        end\n    end\n    print(\"{found} {t.len}\")\nend\n")
+expect(0 "3000 3000" run many.ery --app)
+
+# A column is written only where the table can be, and that of the key never.
+set(two "struct P\n    id: UInt\n    age: UInt\nend\ndef zap(v: mut UInt[])\n    v[0] = 9\nend\ndef main()\n")
+refused(E225 "${two}    const t = own(P, 2)\n    zap(t.age)\nend\n")
+refused(E225 "${two}    t = list(P, 2)\n    zap(t.id)\nend\n")
+file(WRITE "${work}/own-column.ery" "${two}    t = own(P, 2)\n    zap(t.age)\n    print(\"{t[0].age} {t[1].age}\")\nend\n")
+expect(0 "9 0" run own-column.ery)
+# Not by a module of another edition either, which knows no tables.
+file(WRITE "${work}/rows.ery" "pub struct P\n    id: UInt\nend\npub def made() -> own P[]\n    own(P, 2)\nend\n")
+file(WRITE "${work}/other.ery" "import rows\n\nfn main() {\n    let mut t = rows::made()\n    t.id[1] = 5\n    t.id[1]\n}\n")
+expect(1 "E219" run other.ery --app)
+
+# A row holds no buffer but Text, and its fields can have any other name.
+refused(E221 "struct U\n    id: UInt\n    data: own Byte[]\nend\nt = list(U, 2)\n")
+refused(E221 "struct U\n    data: own Byte[]\nend\nt = own(U, 2)\n")
+
+# A handler block ends in the region that it started in, is no part of a loop
+# around `listen` and cannot listen itself.
+set(head "use web\ndef main()\n    app = web.server()\n    app.get(\"/\") do req\n")
+set(mid "        web.json(n: 1)\n    end\n")
+file(WRITE "${work}/region.ery" "${head}        region\n            a = alloc(1)\n            _ = a.len\n        end\n${mid}    region\n        buf = alloc(8)\n        _ = buf.len\n        _ = app.listen(8080)\n    end\nend\n")
+expect(0 "ok" check region.ery)
+if(native)
+  expect(0 "" build region.ery --backend c --app --allow-net --out "${work}/region-by-c")
+endif()
+if(direct)
+  expect(0 "" build region.ery --host --app --allow-net --out "${work}/region-native")
+endif()
+set(looped "    while true\n        _ = app.listen(8080)\n    end\nend\n")
+refused(E248 "${head}        break\n${mid}${looped}")
+refused(E248 "${head}        continue\n${mid}${looped}")
+file(WRITE "${work}/inner.ery" "${head}        while true\n            break\n        end\n${mid}${looped}")
+expect(0 "ok" check inner.ery)
+refused(E245 "${head}        _ = app.listen(8081)\n${mid}    app.listen(8080)\nend\n")
+
+# The formatter sees a handler block whose first line has a comment.
+file(WRITE "${work}/noted.ery" "use web\ndef main()\napp = web.server()\napp.get(\"/a-b\") do req # one # two\nweb.json(n: 1)\nend\napp.get(\"/\") do req # three\nweb.json(n: 1)\nend\napp.listen(8080)\nend\n")
+expect(0 "formatted" fmt noted.ery --edition 2027)
+file(READ "${work}/noted.ery" laid)
+if(NOT laid STREQUAL "use web\ndef main()\n    app = web.server()\n    app.get(\"/a-b\") do req # one # two\n        web.json(n: 1)\n    end\n    app.get(\"/\") do req # three\n        web.json(n: 1)\n    end\n    app.listen(8080)\nend\n")
+  message(FATAL_ERROR "the layout of a noted handler:\n${laid}")
+endif()

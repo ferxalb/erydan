@@ -52,6 +52,7 @@ source core compiler/frontend/generic.c
 source core compiler/frontend/lexer.c
 source core compiler/frontend/lower.c
 source core compiler/frontend/expr.c
+source core compiler/frontend/host.c
 source core compiler/frontend/access.c
 source core compiler/frontend/call.c
 source core compiler/frontend/apart.c

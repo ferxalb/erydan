@@ -197,11 +197,13 @@ static bool lent_ro(Parser *p, const Loop *l, unsigned n, Value *args) {
   }
   return true;
 }
-/* A handler block: the loop that it is in, and what was owned when each turn of
-   it starts, which the block must leave as it found it. */
+/* A handler block: the loop that it is in, and what was owned and which regions
+   were open when each turn of it starts, which the block must leave as it found
+   them. */
 struct Serving {
   const Loop *loop;
   Kept entry;
+  unsigned nopen;
 };
 static bool back(Parser *p, const Loop *l, bool opens) {
   p->ir->blocks[p->block].to = l->header;
@@ -255,7 +257,7 @@ bool responded(Parser *p, Value *v, Span at) {
     return false;
   if (p->nowners && !drop_except(p, &s->entry, at))
     return false;
-  for (unsigned r = p->nopen; r > 0; r--)
+  for (unsigned r = p->nopen; r > s->nopen; r--)
     if (!region_mark(p, REGION_EXIT, p->open[r - 1], at))
       return false;
   const unsigned from = p->block;
@@ -274,7 +276,7 @@ static bool inlined(Parser *p, const Loop *l, const Route *r,
   args[2] = *path_;
   if (!library_call(p, USE_SERVE, "request", args, 3, l->at, &request))
     return false;
-  struct Serving serving = {.loop = l};
+  struct Serving serving = {.loop = l, .nopen = p->nopen};
   Kept outer;
   save_owners(p, &serving.entry);
   save_owners(p, &outer);
@@ -297,11 +299,18 @@ static bool inlined(Parser *p, const Loop *l, const Route *r,
   p->serving = &serving;
   p->tail = true;
   p->within++;
-  while (!closes(p))
-    if (!statement(p, 1))
-      return false;
-  p->within--;
+  /* A loop around `listen` is not one of the block: to leave it would leave the
+     server with a request that has no answer. */
+  Around *const around = p->around;
+  p->around = NULL;
+  bool read = true;
+  while (read && !closes(p))
+    read = statement(p, 1);
+  p->around = around;
   p->serving = NULL;
+  if (!read)
+    return false;
+  p->within--;
   p->tail = tail;
   if (p->kind != TK_END)
     return fail(p, 102, p->tok, p->kind ? "unexpected token" : "missing end");
@@ -531,6 +540,9 @@ bool server_method(Parser *p, Value *out, unsigned depth) {
     return true;
   }
   if (listens) {
+    /* The block would be compiled into the server that it starts, and so on. */
+    if (p->serving)
+      return wrong(p, at, "a handler block cannot listen");
     /* Workers are processes, so each would have a state of its own. */
     for (unsigned k = 0; k < p->nroutes; k++)
       if (p->spread && p->route[k].name.end)

@@ -311,6 +311,18 @@ fn text_of(bytes: u8[], lens: u64[], row: u64, key: u8[]) {
     equal(bytes[row * 128..row * 128 + lens[row]], key)
 }
 
+pub fn rekey_uint(used: mut u64[], keys: u64[], row: u64, key: u64) {
+    if row < used[0] && keys[row] != key { used[3] = 1 }
+}
+
+pub fn rekey_int(used: mut u64[], keys: i64[], row: u64, key: i64) {
+    if row < used[0] && keys[row] != key { used[3] = 1 }
+}
+
+pub fn rekey_text(used: mut u64[], bytes: u8[], lens: u64[], row: u64, key: u8[]) {
+    if row < used[0] && !text_of(bytes, lens, row, key) { used[3] = 1 }
+}
+
 pub fn find_text(slots: mut u64[], used: mut u64[], bytes: u8[], lens: u64[], key: u8[]) {
     clean(slots, used)
     let n = len(slots)

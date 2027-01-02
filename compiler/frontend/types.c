@@ -130,10 +130,12 @@ unsigned table_type(Parser *p, unsigned row, Span at) {
     return 0;
   bool held = f->type_meta[row - TYPE_FIRST] == 0 && d.count;
   for (unsigned k = 0; held && k < d.count; k++) {
-    const unsigned field = r->field_type[d.first + k];
-    held = r->field_name[d.first + k] != length &&
-           (is_integer(field) || field == BOOL || field == BUFFER + U8 ||
-            is_enum(r, field));
+    const unsigned at_ = d.first + k, field = r->field_type[at_];
+    /* Of the buffers a field can be, a row holds Text alone. */
+    const bool text = f->text_field[at_ / 64] >> (at_ % 64) & 1;
+    held = r->field_name[at_] != length &&
+           (is_integer(field) || field == BOOL ||
+            (field == BUFFER + U8 && text) || is_enum(r, field));
     if (held && is_enum(r, field)) {
       const Type *e = &r->types[field - TYPE_FIRST];
       held = false;
@@ -161,8 +163,10 @@ unsigned table_type(Parser *p, unsigned row, Span at) {
               .first = (uint16_t)r->nfields,
               .module = (uint16_t)p->module};
   if (!add_synth_field(p, t, "len", BUFFER + U64, false, at) ||
-      !add_synth_field(p, t, "__slots", BUFFER + U64, false, at))
+      !add_synth_field(p, t, ".slots", BUFFER + U64, false, at))
     return 0;
+  /* No source can spell a name that starts with a dot, so no field of a row
+     has it. */
   for (unsigned m = 0; m < d.count; m++) {
     const unsigned field = r->field_type[d.first + m];
     const unsigned elem =
@@ -171,10 +175,14 @@ unsigned table_type(Parser *p, unsigned row, Span at) {
                              : field;
     /* The column has the name of the row's field. */
     if (!add_field(p, t, r->field_name[d.first + m],
-                   (unsigned char)(BUFFER + elem), false, at) ||
-        (field == BUFFER + U8 &&
-         !add_synth_field(p, t, m ? "__lens" : "__lens0", BUFFER + U64, false,
-                          at)))
+                   (unsigned char)(BUFFER + elem), false, at))
+      return 0;
+    if (field != BUFFER + U8)
+      continue;
+    /* Each column of Text has its own lengths. */
+    snprintf(sname, sizeof sname, ".len%u", m);
+    if (!synth_name(p, sname, at, &gid) ||
+        !add_field(p, t, gid, BUFFER + U64, false, at))
       return 0;
   }
   r->nt = k + 1;

@@ -437,6 +437,8 @@ bool byte_argument(Parser *, Value *);
 /* An array of these bytes, which have no place in the source. */
 bool named_array(Parser *, const unsigned char *, unsigned n, Span,
                  uint32_t *reg);
+/* host.c: a call of a primitive of the host, with '(' consumed. */
+bool host_call(Parser *, unsigned op, Span, Value *, unsigned depth);
 /* expr.c: a struct from a register for each member. */
 bool make_struct(Parser *, unsigned t, Span, const uint32_t *value, Value *);
 /* A new array from a literal of the 2026 edition, and a slice of all of it. */

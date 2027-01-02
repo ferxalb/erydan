@@ -40,7 +40,11 @@ static bool chosen(Parser *p, uint32_t term, unsigned *type_, unsigned *index,
       return fail(p, 208, dot, "type mismatch");
     t = found;
   }
-  int k = member(p, &r->types[t - TYPE_FIRST], id);
+  /* What a table holds is reached as a table alone, which only 2027 has. Else
+     a column could be written behind the back of the index. */
+  int k = p->front->type_meta[t - TYPE_FIRST] == 3
+              ? -1
+              : member(p, &r->types[t - TYPE_FIRST], id);
   if (k < 0)
     return fail(p, 219, where, "unknown field or variant");
   *type_ = t;

@@ -1,6 +1,6 @@
 /* Arrays of structs of 2027. A table is a struct that owns buffers: `len`,
    which holds how many rows there are, how many fit, how many the index of
-   keys has and whether the index is stale, `__slots`, that index, and one
+   keys has and whether the index is stale, `.slots`, that index, and one
    buffer for each field of the row, with the field's name. A field of Text has
    two: TEXT_ROOM bytes for each row, and how many of them it uses. So a column
    is a buffer like any other, which can be summed or lent, and EryIR, its
@@ -191,12 +191,36 @@ static bool load(Parser *p, const Table *t, unsigned k, uint32_t index,
   *out = (Value){.at = t->at};
   return convert(p, (unsigned char)field, t->at, &held, out);
 }
+/* Marks the index stale if a row that there is gets another key. A row that is
+   being added needs no mark, as the next search indexes it. */
+static bool rekeyed(Parser *p, const Table *t, uint32_t index,
+                    const Value *key) {
+  const unsigned field = field_of(p, t->type, 0);
+  const unsigned part = part_of(p, t->type, 0);
+  if (!is_words(field) && field != U64 && field != I64)
+    return true; /* a table that is never searched */
+  Value args[5], none;
+  unsigned n = 2;
+  if (!window(p, t, USED, U64, NULL, NULL, &args[0]) ||
+      !window(p, t, part, is_words(field) ? U8 : field, NULL, NULL, &args[1]))
+    return false;
+  if (is_words(field) &&
+      !window(p, t, part + 1, U64, NULL, NULL, &args[n++]))
+    return false;
+  args[n++] = (Value){.type = U64, .at = t->at, .reg = index};
+  args[n++] = *key;
+  return core(p,
+              is_words(field) ? "rekey_text"
+              : field == I64  ? "rekey_int"
+                              : "rekey_uint",
+              args, n, t->at, &none);
+}
 /* Stores one field of a row that is there or is being added. */
 static bool put(Parser *p, const Table *t, unsigned k, uint32_t index,
                 Value *v) {
   const unsigned field = field_of(p, t->type, k);
   const unsigned part = part_of(p, t->type, k);
-  if (k == 0 && !stale(p, t))
+  if (k == 0 && !rekeyed(p, t, index, v))
     return false;
   if (is_words(field)) {
     Value args[4], none;
@@ -272,6 +296,8 @@ static bool parts_of(Parser *p, const Table *t, Value *v, Value *part) {
 /* A value of the row, from the next expression. */
 static bool row_value(Parser *p, const Table *t, Value *v, unsigned depth) {
   const unsigned row = p->front->type_inner[t->type - TYPE_FIRST];
+  /* A name that owns its Text keeps it, as the table copies the bytes. */
+  p->lends = true;
   return expression(p, v, depth + 1) && require(p, v, row, v->at);
 }
 /* Stores the parts of a row at `index`, which is there or is the next. */
@@ -479,7 +505,12 @@ bool table_read(Parser *p, unsigned id, Span at, Value *out, unsigned depth) {
     if (k < 0 || is_words(field_of(p, t.type, (unsigned)k)))
       return fail(p, 219, where, "unknown field");
     const unsigned field = field_of(p, t.type, (unsigned)k);
-    return live(p, &t, part_of(p, t.type, (unsigned)k), held_as(p, field), out);
+    if (!live(p, &t, part_of(p, t.type, (unsigned)k), held_as(p, field), out))
+      return false;
+    /* A column is written only where its table can be, and that of the key
+       never, as the index would not know. */
+    out->lend = k > 0 && (t.b.mut || t.b.lend);
+    return true;
   }
   uint32_t index;
   int field;

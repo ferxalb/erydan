@@ -7,7 +7,18 @@ The [2027 edition](docs/language/edition.md#2027) is the default (ADR 041):
 blocks that share state (ADR 042). All in the frontend (`match.c`, `table.c`,
 `inlined` and `responded` in `serve.c`) and `std::core`. EryIR is unchanged.
 `serve.c`, `statement.c` and `table.c`: over 700 lines where so, each keeps one
-responsibility.
+responsibility. The host primitives moved from `expr.c` to `host.c`, which
+leaves `expr.c` at about 800 lines of operators, literals and names.
+
+A review of this found, and `edition_2027` now covers: columns of a `const`
+table and of keys could be written; two Text fields or a `region` around
+`listen` gave E301; `break` in a handler block left the server loop; a row
+took an `own Byte[]`; the index was made again after each `add`; `ery fmt`
+misread a handler line with a comment; and a row with Text could not be stored
+from its name. After the last of these fixes, `edition_2027` and the planted
+defects 3 and 5 of that list in `tests/defects_loops.cmake` were not run: the
+Release tree was last built with a defect planted, so rebuild first. The other
+seven defects failed the suite. The local profile, with `state`, was not run.
 
 Not verified for this: the local profile did not finish on the last tree, and
 sanitizers, Linux, arm64 and the exhaustive jobs that

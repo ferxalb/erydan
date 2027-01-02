@@ -1,0 +1,82 @@
+struct Tag
+    id: UInt
+    name: Text
+    mail: Text
+    note: Text
+end
+
+struct Temp
+    at: Int
+    degrees: Int
+end
+
+struct Word
+    word: Text
+    seen: UInt
+end
+
+struct Slot
+    __slots: UInt
+    __lens: UInt
+end
+
+def bump(values: mut UInt[])
+    for i in 0..values.len
+        values[i] += 1
+    end
+end
+
+def total(values: UInt[]) -> UInt
+    all: UInt = 0
+    for v in values
+        all += v
+    end
+    all
+end
+
+def main()
+    tags = map(Tag, 4)
+    _ = tags.add(Tag(id: 1, name: "ana", mail: "a@x", note: "first"))
+    _ = tags.add(Tag(id: 2, name: "bo", mail: "b@xy", note: ""))
+    print("{tags[0].name} {tags[0].mail} {tags[0].note}|{tags[1].name} {tags[1].mail}|{tags[1].note}")
+    tags.remove(0)
+    print("{tags.len} {tags[0].name} {tags[0].mail}")
+    _ = tags.add(Tag(id: 3, name: "cy", mail: "c", note: "n"))
+    print("{tags.has(3)} {tags.has(5)}")
+    tags[tags.find(3)].id = 5
+    print("{tags.has(3)} {tags.has(5)} {tags.find(5)}")
+    one = tags[0]
+    one.id = 8
+    tags[0] = one
+    print("{tags.has(2)} {tags.find(8)}")
+    tags[1].id = 5
+    _ = tags.put(Tag(id: 5, name: "dee", mail: "d", note: "m"))
+    print("{tags.len} {tags[tags.find(5)].name}")
+    _ = tags.put(Tag(id: 9, name: "ed", mail: "e", note: ""))
+    print("{tags.len} {tags.find(9)} {tags.find(8)}")
+
+    temps = map(Temp, 4)
+    _ = temps.add(Temp(at: -5, degrees: 1))
+    print("{temps.has(-5)}")
+    temps[0].at = -6
+    print("{temps.has(-5)} {temps.has(-6)}")
+
+    words = map(Word, 4)
+    _ = words.add(Word(word: "cat", seen: 1))
+    _ = words.add(Word(word: "cat", seen: 2))
+    print("{words.find("cat")}")
+    words[0].word = "dog"
+    print("{words.find("cat")} {words.find("dog")}")
+    w = words[1]
+    w.word = "ox"
+    words[1] = w
+    print("{words.has("cat")} {words.find("ox")} {words.len}")
+
+    bump(words.seen)
+    ids = tags.id
+    print("{total(words.seen)} {total(tags.id)} {ids[1]}")
+
+    slots = own(Slot, 2)
+    slots[1].__slots = 4
+    print("{slots[1].__slots} {total(slots.__lens)}")
+end

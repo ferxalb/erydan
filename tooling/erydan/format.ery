@@ -154,9 +154,23 @@ fn has_def(source: u8[], from: u64, to: u64) {
     false
 }
 
+fn code_end(source: u8[], from: u64, to: u64) {
+    let mut i = from
+    let mut end = from
+    while i < to {
+        if is_blank(source[i]) { i = i + 1 }
+        else {
+            let t = next(source, i, true)
+            if t.kind == Kind::Comment { return end }
+            i = t.end
+            end = t.end
+        }
+    }
+    end
+}
+
 fn opens_handler(source: u8[], from: u64, to: u64) {
-    let mut end = to
-    while end > from && is_blank(source[end - 1]) { end = end - 1 }
+    let end = code_end(source, from, to)
     let mut name = end
     while name > from && is_word(source[name - 1]) { name = name - 1 }
     let mut after = name

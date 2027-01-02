@@ -252,7 +252,8 @@ end
 
 * **The block sees what `main` holds** where the server listens, which is how requests share state. [examples/edition/stock.ery](../../examples/edition/stock.ery) keeps a [map](memory.md#arrays-of-structs-lists-and-maps).
 * **The rules of a loop hold.** A block is run for each request, so it cannot move an owner that is outside of it (E226). What it makes itself is released when it answers.
-* **Every way through it answers** (E245). `return` answers from the middle, and `break` and `continue` need a loop of their own (E248).
+* **Every way through it answers** (E245). `return` answers from the middle, and `break` and `continue` need a loop of their own (E248), also where `listen` stands in a loop.
+* **A block cannot listen** (E245).
 * **The state is in memory and in one process.** It is lost when the server ends. Workers are processes, so a server with a block cannot set `workers` (E245).
 * **Requests are served one at a time**, each to its end, so a block needs no lock.
 * A route with a block cannot be a streaming one.

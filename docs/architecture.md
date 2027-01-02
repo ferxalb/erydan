@@ -97,7 +97,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | frontend/head.c, edition.c | which edition a module has and what it imports, statements and items of the [editions with `def`](language/edition.md); match.c and table.c have `match` and arrays of structs of 2027 |
 | frontend/method.c, template.c, serve.c | calls behind a dot and with names, text with values in it, routes and models of [applications](language/web.md) |
 | frontend/parser.c, function.c, statement.c, types.c, storage.c | the file, a function and its readings, statements and joins, declarations, storage initializers |
-| frontend/expr.c, access.c, call.c | operators and literals, what a name with fields and subscripts means, calls and their loans |
+| frontend/expr.c, access.c, call.c, host.c | operators and literals, what a name with fields and subscripts means, calls and their loans, the primitives of the host that the library calls |
 | frontend/owner.c, apart.c | moves, replacement and release, which slices of a call are separate |
 | ir/validate.c, rules.c | tables, order and limits, each instruction by itself |
 | ir/graph.c, arena.c, streams.c | imports and identities, where the tables live, which streams, arguments, files and sockets a program can reach |

@@ -54,6 +54,7 @@ Every job on macOS is on `macOS 26`. `sanitizers-linux-arm64` runs by name only:
 gh workflow run exhaustive.yml --ref BRANCH                      # what the change needs
 gh workflow run exhaustive.yml --ref BRANCH -f check=mutation    # one check, whole
 gh workflow run exhaustive.yml --ref BRANCH -f check=defects -f only='12;40'
+gh workflow run exhaustive.yml --ref BRANCH -f platform=macos-26 # only its jobs on that runner, the others stay due
 ```
 
 They have to pass on the last commit before it is merged. No workflow enforces this: the pull request names the run. A failure that the change did not cause is reported there and in HANDOFF.md.

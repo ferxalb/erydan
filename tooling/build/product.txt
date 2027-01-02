@@ -31,6 +31,7 @@ cflags -std=c17 -O3 -DNDEBUG
 template library library.c compiler/std/library.c.in
 template starters starter.c driver/starter.c.in cli_posix
 flags netx,netx_linux -Iruntime/netx
+flags netx_linux -I@/made
 apart netx_linux
 define driver/identity.c ERYDAN_VERSION="@version@"
 define driver/identity.c RELEASE_KEYS="@keys@"

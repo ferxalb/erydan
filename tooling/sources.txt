@@ -3,7 +3,9 @@
 #   source GROUP PATH
 #   std NAME...                      the modules of compiler/std, in order
 #   part WRAPPER ROOT [MODULE...]    tooling/erydan/ROOT.ery and its modules,
-#                                    made into what WRAPPER includes
+#                                    made into what WRAPPER includes. A `linux part` is
+#                                    linked with programs, so it is machine code in
+#                                    every build
 # Groups: builder is tooling/build. core is the compiler without the writers that
 # exist twice. c_writers
 # and ery_writers are the two forms of those: `stage` links the first and the
@@ -234,6 +236,7 @@ source netx_linux runtime/netx/netx_supervisor.c
 source netx_linux runtime/netx/netx_tls.c
 source netx_linux runtime/netx/netx_abi.c
 source netx_linux runtime/netx/netx_linux.c
+source netx_linux runtime/netx/netx_names.c
 part driver/sha256.c revision
 part driver/digest64.c digest64 blake2b
 part driver/ed25519.c ed25519 ed25519_core
@@ -251,6 +254,7 @@ part compiler/backend/native/scan_part.c registers
 part compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes
 part compiler/backend/wasm/check.c wasm_check wasm_body wasm_read
 part tooling/build/graph.c plan
+linux part runtime/netx/netx_names.c resolver
 source builder tooling/build/main.c
 source builder tooling/build/host.c
 source builder tooling/build/recipe.c

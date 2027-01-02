@@ -3,7 +3,7 @@
 | Module | Gives | Engines |
 | --- | --- | --- |
 | `std::net` | TCP over IPv4 for up to 64 sockets, which belong to bytes of a buffer, and a monotonic clock | all |
-| [`std::netx`](#many-connections) | TCP over IPv4 and IPv6 for up to 4,096 sockets, names of hosts and TLS | all. Native code for `x86_64-linux` has [no names of hosts and no TLS](#native-code-on-linux) |
+| [`std::netx`](#many-connections) | TCP over IPv4 and IPv6 for up to 4,096 sockets, names of hosts and TLS | all. Native code for `x86_64-linux` has [no TLS](#native-code-on-linux) |
 | [`std::http`](#http) | the text of HTTP/1.1. It does no transfers | all |
 | [`std::web`](#web) | routes, parameters and answers in JSON over `std::http` | all |
 
@@ -235,7 +235,7 @@ erydan run program.ery --app --allow-net
 erydan build program.ery --host --app --allow-net --out program
 ```
 
-`--host` is machine code for the system that this runs on. Where [that has no native target](../internals/targets.md), and for names of hosts and TLS on Linux, `--backend c` stands in its place.
+`--host` is machine code for the system that this runs on. Where [that has no native target](../internals/targets.md), and for TLS on Linux, `--backend c` stands in its place.
 
 | Function | Does |
 | --- | --- |
@@ -263,15 +263,15 @@ erydan build program.ery --host --app --allow-net --out program
 
 ### Native code on Linux
 
-A native program for `x86_64-linux` has no C library, and so nothing that looks names up and no TLS. All else is as in the other engines.
+A native program for `x86_64-linux` has no C library and no TLS. It finds names itself. All else is as in the other engines.
 
-* A program whose `main` can reach `netx::resolve`, `tls_set_ca`, `tls_set_identity` or `tls_reset_ca` is refused with E504, whether or not it gets to the call.
-* A host is known only as the program runs, so one that is no address is `Failed`. An address is four decimal numbers without zeros in front, or IPv6 without a zone. A connection with `flag_tls()` is `Failed`, and a listener with it `Invalid`, as wherever there is no TLS.
+* A program whose `main` can reach `tls_set_ca`, `tls_set_identity` or `tls_reset_ca` is refused with E504, whether or not it gets to the call. A connection with `flag_tls()` is `Failed`, and a listener with it `Invalid`, as wherever there is no TLS.
+* An address is four decimal numbers without zeros in front, or IPv6 without a zone. Any other host is a name.
+* A name is looked for in `/etc/hosts` and then asked of up to three servers of `/etc/resolv.conf`, with its `search` or `domain`, `ndots`, `timeout` and `attempts`. `localhost` and what ends with `.localhost` is this host. Other services of names, as mDNS, are only in programs of the C backend.
+* A name without an address is `Refused`, also where no server answers. A deadline of `connect_until` or `set_connect_deadline` holds for the look too. Without one it ends after all tries of each server, which is 10 s for one server that says nothing and has the usual settings.
 * `--no-linker` is E504, since the runtime of the sockets is an archive that a linker adds.
 
-Without a backend named, `ery run` and `ery build` take native code if `main` reaches no connection, no `resolve` and no setting of TLS, and every listener is given an address that the source states as a literal of one of these forms: `b""`, `b"::"`, `b"::1"` or four decimal numbers up to 255 without zeros in front, as in `b"127.0.0.1"`. Another address of IPv6 is good for `--host` but not for this choice. Any other program gets the C backend and a note that says so.
-
-The statuses are those of `std::net` by name, with the same meaning. Their numbers differ, so compare them by name.
+Without a backend named, `ery run` and `ery build` take native code unless the program may use TLS: `main` reaches a setting of TLS, or a connection whose flags the source does not show to be without it. They are shown by a literal, by a function that gives one, as `netx::flag_ipv4()`, or by a parameter that every call gives one of these. Any other program gets the C backend and a note that says so.
 
 ### TLS
 

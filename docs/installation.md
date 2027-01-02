@@ -165,12 +165,12 @@ cmake -Dbuild=build-release -Dout=dist -Dtarget=x86_64-macos -P tooling/package.
 | --- | --- |
 | `x86_64-macos` | Apple developer tools (`xcrun`, `ld`, macOS SDK) resolved at runtime; C compiler only for `--backend c` |
 | `aarch64-macos` | Apple developer tools (`xcrun`, `ld`, macOS SDK) resolved at runtime; C compiler only for `--backend c` |
-| `x86_64-linux` | System linker (`ld`) for native builds; C17 compiler (and optional OpenSSL) for `--backend c`, which `std::netx` needs for names of hosts and TLS |
+| `x86_64-linux` | System linker (`ld`) for native builds; C17 compiler (and optional OpenSSL) for `--backend c`, which `std::netx` needs for TLS |
 | `wasm32-core` | None |
 
 ## Troubleshooting
 
-- `ery doctor` builds a small program with each backend and says which of them work. Its `network runtime` is what programs with `std::netx` need: the archive of the native backend, `libery_netx.a` on macOS and `libery_netx_linux.a` on Linux x86_64, and elsewhere the C compiler. On Linux it says nothing of names of hosts and TLS, which need the C compiler and the OpenSSL that this compiler was configured with.
+- `ery doctor` builds a small program with each backend and says which of them work. Its `network runtime` is what programs with `std::netx` need: the archive of the native backend, `libery_netx.a` on macOS and `libery_netx_linux.a` on Linux x86_64, and elsewhere the C compiler. On Linux it says nothing of TLS, which needs the C compiler and the OpenSSL that this compiler was configured with.
 - On macOS, `xcrun --sdk macosx --show-sdk-path` must succeed to link native binaries.
 - On macOS versions before macOS 15, `app.listen_tls` fails closed because in-memory PKCS#12 import (`kSecImportToMemoryOnly`) is unavailable; login keychain persistence is never used.
 - For explicit `--backend native`, Erydan never falls back silently to C. Use `--backend c` when a target lacks native support for a feature (such as TLS on `x86_64-linux`).

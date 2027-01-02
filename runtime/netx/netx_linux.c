@@ -3,16 +3,16 @@
    nothing prepares a library for it: no thread storage, no table of addresses
    and nobody who runs what atexit was given.
 
-   netx_core.c, netx_one.c, netx_supervisor.c, netx_abi.c and the part of netx_tls.c for a
-   system without TLS are compiled a second time for the archive
+   The other files of the archive and the part of netx_tls.c for a
+   system without TLS are compiled a second time for
    libery_netx_linux.a. Every name that they take from the system is here, with
    the meaning that POSIX gives it as far as they use it, over the calls of the
    kernel. The headers are those of the host, so the compiler checks each
    signature and the structures are the ones that the kernel reads, but for the
    one of rt_sigaction.
 
-   There are no names of hosts and no TLS. A host that is not an address is
-   NET_FAILED, as TLS is without a library for it. */
+   Names of hosts are found by netx_names.c. There is no TLS: a connection with
+   it is NET_FAILED, as it is without a library for it. */
 #if !defined(__linux__) || !defined(__x86_64__)
 #error "this file is for x86_64-linux"
 #endif
@@ -32,6 +32,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -65,7 +66,7 @@ static long nx_answer(long result) {
   nx_answer(                                                                   \
       nx_call(n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), 0))
 
-/* Memory. The compiler may call the first two for a copy that it makes. */
+/* Memory. The compiler may call the first four for what it makes itself. */
 void *memcpy(void *restrict to, const void *restrict from, size_t n) {
   void *at = to;
   __asm__ volatile("rep movsb" : "+D"(at), "+S"(from), "+c"(n) : : "memory");
@@ -75,6 +76,25 @@ void *memset(void *to, int byte, size_t n) {
   void *at = to;
   __asm__ volatile("rep stosb" : "+D"(at), "+c"(n) : "a"(byte) : "memory");
   return to;
+}
+void *memmove(void *to, const void *from, size_t n) {
+  void *at = to;
+  if ((uintptr_t)to - (uintptr_t)from >= n)
+    return memcpy(to, from, n);
+  at = (unsigned char *)at + n - 1;
+  from = (const unsigned char *)from + n - 1;
+  __asm__ volatile("std; rep movsb; cld"
+                   : "+D"(at), "+S"(from), "+c"(n)
+                   :
+                   : "memory", "cc");
+  return to;
+}
+int memcmp(const void *a, const void *b, size_t n) {
+  const unsigned char *x = a, *y = b;
+  for (size_t k = 0; k < n; k++)
+    if (x[k] != y[k])
+      return x[k] - y[k];
+  return 0;
 }
 size_t strlen(const char *t) {
   size_t n = 0;
@@ -132,6 +152,12 @@ ssize_t read(int fd, void *to, size_t n) {
 }
 ssize_t write(int fd, const void *from, size_t n) {
   return ASK(SYS_write, fd, from, n, 0, 0);
+}
+int open(const char *path, int flags, ...) { /* nothing is ever created */
+  return (int)ASK(SYS_open, path, flags, 0, 0, 0);
+}
+ssize_t getrandom(void *to, size_t n, unsigned flags) {
+  return ASK(SYS_getrandom, to, n, flags, 0, 0);
 }
 int close(int fd) { return (int)ASK(SYS_close, fd, 0, 0, 0, 0); }
 int pipe(int ends[2]) { return (int)ASK(SYS_pipe, ends, 0, 0, 0, 0); }
@@ -398,17 +424,64 @@ int inet_pton(int family, const char *restrict text, void *restrict out) {
   memcpy(out, is, n);
   return 1;
 }
-/* Only a name that was found is written as text, and none is. */
+/* The other way, as RFC 5952 has it: the first of the longest runs of two or
+   more zeros is `::`, and what begins as an address of IPv4 inside of IPv6 ends
+   as one. */
+static char *nx_dotted(char *to, const unsigned char *is) {
+  for (unsigned k = 0; k < 4; k++) {
+    if (k)
+      *to++ = '.';
+    if (is[k] > 99)
+      *to++ = (char)('0' + is[k] / 100);
+    if (is[k] > 9)
+      *to++ = (char)('0' + is[k] / 10 % 10);
+    *to++ = (char)('0' + is[k] % 10);
+  }
+  return to;
+}
 const char *inet_ntop(int family, const void *restrict from, char *restrict to,
                       socklen_t n) {
-  (void)family, (void)from, (void)to, (void)n;
-  return NULL;
-}
-NetOutcome nx_resolve_addrs(const char *host, uint16_t port, uint64_t flags,
-                            uint64_t deadline,
-                            struct sockaddr_storage addrs[NX_MAX_ADDRS],
-                            socklen_t lens[NX_MAX_ADDRS], int *count) {
-  (void)host, (void)port, (void)flags, (void)deadline, (void)addrs, (void)lens;
-  *count = 0;
-  return NET_FAILED;
+  unsigned char is[16];
+  char text[INET6_ADDRSTRLEN], *at = text;
+  memcpy(is, from, family == AF_INET ? 4 : 16);
+  if (family == AF_INET)
+    at = nx_dotted(at, is);
+  else {
+    unsigned part[8], run = 0, best = 8, longest = 1;
+    for (unsigned k = 0; k < 8; k++) {
+      part[k] = (unsigned)is[2 * k] << 8 | is[2 * k + 1];
+      run = part[k] ? 0 : run + 1;
+      if (run > longest)
+        longest = run, best = k + 1 - run;
+    }
+    for (unsigned k = 0; k < 8; k++) {
+      if (k == best) {
+        *at++ = ':';
+        k += longest - 1;
+        if (k == 7)
+          *at++ = ':';
+        continue;
+      }
+      if (k)
+        *at++ = ':';
+      if (k == 6 && !best &&
+          (longest == 6 || (longest == 5 && part[5] == 0xffff))) {
+        at = nx_dotted(at, is + 12);
+        break;
+      }
+      for (unsigned shift = 16, some = 0; shift; some |= part[k] >> shift) {
+        shift -= 4;
+        if (some || part[k] >> shift || !shift)
+          *at++ = "0123456789abcdef"[part[k] >> shift & 15];
+      }
+    }
+  }
+  *at++ = 0;
+  const size_t size = (size_t)(at - text);
+  if (n < size) {
+    nx_errno = ENOSPC;
+    return NULL;
+  }
+  memcpy(to, text, size);
+  return to;
 }

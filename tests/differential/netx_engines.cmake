@@ -93,21 +93,27 @@ function(refuses name text message)
     message(FATAL_ERROR "a program was made: ${name}")
   endif()
 endfunction()
-refuses(resolve "fn main() { let mut out = array(u8, 64) netx::resolve(b\"localhost\", out).count }"
-  "names of hosts are outside this native target")
 refuses(identity "fn deep() { netx::tls_set_identity(b\"\", b\"\").count } fn main() { deep() }"
   "TLS is outside this native target")
 refuses(trusted "fn main() { netx::tls_reset_ca().count }" "TLS is outside this native target")
 # A file without a linker has no runtime in it.
 expect(1 "\"code\":\"E504\"" build "${source}" --native --app --allow-net
   --out "${work}/alone" --no-linker)
-# What is only known at run time is an answer: no names, no TLS.
+# What is only known at run time is an answer: a name is looked for, and there is
+# no TLS.
 file(WRITE "${work}/asks.ery" "import std::netx
 fn status(r: netx::Result) { cast(u64, cast(u8, r.status)) }
 fn main() {
-    if status(netx::connect(b\"localhost\", 1u16, 0)) != 7 { return 1 }
-    if status(netx::listen(b\"localhost\", 0u16, 0)) != 7 { return 2 }
-    if status(netx::connect(b\"01.2.3.4\", 1u16, 0)) != 7 { return 3 }
+    let mut found = array(u8, 64)
+    let here = netx::resolve(b\"localhost\", found)
+    if status(here) != 0 || here.count < 9 || found[0] != 49u8 { return 1 }
+    let named = netx::listen(b\"localhost\", 0u16, 0)
+    if status(named) != 0 { return 2 }
+    let near = cast(u16, netx::port(named.count).count)
+    let c = netx::connect_until(b\"localhost\", near, netx::flag_ipv4(), netx::deadline(5000))
+    if status(c) != 0 { return 7 }
+    if status(netx::close(c.count)) != 0 || status(netx::close(named.count)) != 0 { return 8 }
+    if status(netx::connect(b\"a..b\", 1u16, 0)) != 4 { return 3 }
     if status(netx::listen_tls(b\"127.0.0.1\", 0u16)) != 10 { return 4 }
     let l = netx::listen(b\"127.0.0.1\", 0u16, 0)
     let to = cast(u16, netx::port(l.count).count)
@@ -118,8 +124,8 @@ fn main() {
 ")
 expect(0 "^$" build "${work}/asks.ery" --native --app --allow-net --out "${work}/asks")
 answers(asks "${work}/asks")
-# Without a backend named, addresses that the program states are native, and
-# hosts that it does not state are C, which says so.
+# Without a backend named, a program is native unless it may use TLS, as far as the
+# source tells. Then it is C, which says so.
 function(chosen name text backend)
   file(WRITE "${work}/${name}.ery" "import std::netx\n${text}\n")
   execute_process(COMMAND "${cli}" run "${work}/${name}.ery" --edition classic --allow-net
@@ -137,13 +143,17 @@ chosen(stated "fn main() { ${opens} }" native)
 chosen(every "fn main() { let l = netx::listen(b\"\", 0u16, 0) l.count * 0 }" native)
 chosen(through "fn at(h: u8[]) { netx::listen(h, 0u16, 0).count * 0 } fn main() { at(b\"0.0.0.0\") }"
   native)
+chosen(named "fn main() { netx::listen(b\"localhost\", 0u16, 0).count * 0 }" native)
+set(calls "netx::close(netx::connect(b\"127.0.0.1\", 1u16,")
+chosen(calls "fn main() { ${calls} 0).count).count * 0 }" native)
+chosen(four "fn main() { ${calls} netx::flag_ipv4()).count).count * 0 }" native)
+chosen(unreached "fn no() { netx::tls_reset_ca().count } fn main() { ${opens} }" native)
+chosen(passed "fn at(f: u64) { ${calls} f).count).count * 0 } fn main() { at(0) + at(6) }" native)
 if(compiles)
-  chosen(named "fn main() { netx::listen(b\"localhost\", 0u16, 0).count * 0 }" c)
-  chosen(four "fn main() { netx::listen(b\"127.0.0.256\", 0u16, 0).count * 0 }" c)
-  chosen(part "fn main() { netx::listen(b\"127.0.0\", 0u16, 0).count * 0 }" c)
-  chosen(carried "fn at(h: u8[]) { netx::listen(h, 0u16, 0).count * 0 }
-fn main() { at(b\"0.0.0.0\") + at(b\"example\") }" c)
-  chosen(written "fn main() { let mut h = array(u8, 9) h[0] = 49u8 netx::listen(h, 0u16, 0).count * 0 }" c)
-  chosen(calls "fn main() { netx::connect(b\"127.0.0.1\", 1u16, 0).count * 0 }" c)
   chosen(secret "fn main() { netx::tls_reset_ca().count * 0 }" c)
+  chosen(flag "fn main() { ${calls} 1).count).count * 0 }" c)
+  chosen(over "fn main() { ${calls} netx::flag_tls()).count).count * 0 }" c)
+  chosen(carried "fn at(f: u64) { ${calls} f).count).count * 0 } fn main() { at(0) + at(3) }" c)
+  chosen(unknown "fn main() { let mut f = 0 f = 4 ${calls} f).count).count * 0 }" c)
+  chosen(sure "fn main() { let c = netx::connect_tls(b\"127.0.0.1\", 1u16, true) c.count * 0 }" c)
 endif()

@@ -304,7 +304,7 @@ static bool emit(const Program *program, const Target *target, Mode mode,
   /* Its runtime comes from a linker, so a file without one cannot have it. */
   const bool with_netx = !image;
   if (!in_profile(program, with_netx, e) ||
-      (target->system == OS_LINUX && !root && !without_names(program, e)))
+      (target->system == OS_LINUX && !root && !without_tls(program, e)))
     return false;
   if (root && uses_store(program)) {
     *e = (Error){504, {0, 0}, "store operations are outside this native target",

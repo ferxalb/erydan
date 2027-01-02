@@ -42,7 +42,7 @@ foreach(line IN LISTS source_lines)
     foreach(group IN LISTS groups)
       list(APPEND ${CMAKE_MATCH_1}_${CMAKE_MATCH_2}_${group} "${CMAKE_MATCH_4}")
     endforeach()
-  elseif(NOT line MATCHES "^(#.*|part .*|source .*|openssl libraries .*)?$") # which CMake finds
+  elseif(NOT line MATCHES "^(#.*|(linux )?part .*|source .*|openssl libraries .*)?$") # which CMake finds
     message(FATAL_ERROR "tooling/sources.txt: a line that CMake does not read: ${line}")
   endif()
 endforeach()
@@ -155,7 +155,8 @@ if(UNIX AND NOT CMAKE_CROSSCOMPILING)
     string(REPLACE "@target@" "x86_64-linux" linux_define_cli "${linux_define_cli}")
     target_compile_definitions(erydan PRIVATE HOST_LD="${CMAKE_LINKER}" ${linux_define_cli})
     # The runtime of std::netx that such a program is linked with.
-    add_library(ery_netx_linux STATIC ${sources_netx_linux})
+    add_library(ery_netx_linux STATIC ${sources_netx_linux} ${linux_part_objects})
+    add_dependencies(ery_netx_linux made)
     target_include_directories(ery_netx_linux PRIVATE include runtime/netx)
     target_compile_options(ery_netx_linux PRIVATE ${linux_flags_netx_linux})
     if(SANITIZE)

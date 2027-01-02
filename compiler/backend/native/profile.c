@@ -128,7 +128,7 @@ bool in_profile(const Program *program, bool with_netx, Error *e) {
   }
   return true;
 }
-bool without_names(const Program *program, Error *e) {
+bool without_tls(const Program *program, Error *e) {
   const IR *p = &program->ir;
   bool reached[PROGRAM_FUNCS] = {false};
   reached[p->main_id] = true;
@@ -136,11 +136,8 @@ bool without_names(const Program *program, Error *e) {
     const Function *f = &p->f[k];
     for (unsigned j = f->first; reached[k] && j < f->end; j++) {
       const Inst *i = &p->ins[j];
-      if (i->op == NETX_RESOLVE || i->op == NETX_TLS_CONFIG)
-        return outside(program, f, i->at,
-                       i->op == NETX_RESOLVE
-                           ? "names of hosts are outside this native target"
-                           : "TLS is outside this native target",
+      if (i->op == NETX_TLS_CONFIG)
+        return outside(program, f, i->at, "TLS is outside this native target",
                        e);
       if (i->op == CALL)
         reached[i->target] = true;

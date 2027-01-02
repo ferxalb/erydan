@@ -27,6 +27,7 @@
 - Archives for macOS are now built on macOS 26 and need it.
 - Running `ery` or `erydan` by itself opens a getting-started screen. The [bootstrap installer](docs/installation.md#quick-install) shows download and verification progress, prints a PATH command when needed and gives the first commands to run.
 - Erydan can be built from a C compiler alone on Linux x86_64 too, without CMake or make: `sh tooling/bootstrap.sh OUT`, then `OUT/ery-build --out OUT`. See [building without CMake](DEVELOPMENT.md#building-without-cmake).
+- **Native programs on Linux x86_64 find names of hosts** ([ADR 043](docs/adr/043-names-on-linux.md)): `netx::resolve`, and connections and listeners by name, no longer need the C backend or a C compiler. A program gets C there only if it may use TLS, so a client can have `std::random`, `std::time` and `std::config` too. Names come from `/etc/hosts` and the servers of `/etc/resolv.conf`. See [what is looked for and how long](docs/language/network.md#native-code-on-linux).
 
 ## v0.0.1
 

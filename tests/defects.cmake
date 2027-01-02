@@ -62,8 +62,8 @@ list(PREPEND code plan builder macho darwin arm64 inline netx_engines) # they ta
 list(PREPEND direct netx_engines)
 list(APPEND targets plan_test ery_build macho_test darwin_test arm64_test inline_test)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-  list(PREPEND netx netx_linux)
-  list(APPEND targets access_faults starved elf_netx_test netx_linux_test ery_netx_unoptimized erydan_lib64)
+  list(PREPEND netx netx_linux netx_names)
+  list(APPEND targets access_faults starved elf_netx_test netx_linux_test netx_names_test ery_netx_unoptimized erydan_lib64)
 else() # these need that system, and a defect that only they notice survives here
   list(REMOVE_ITEM code oom mutants_files mutants_types mutants_owners)
   list(REMOVE_ITEM targets oom_test mutant_test)

@@ -426,9 +426,21 @@ suites and this file, and ran on Linux alone.
 sanitizers and the defects that `tooling/affected.cmake` names for it are due
 before a merge. `platform` of exhaustive.yml starts the jobs of one runner.
 
-Not changed by this: names of hosts and TLS in native code need the C backend on
-Linux, dynamic libraries are made for macOS alone, and `aarch64-linux` stays
-refused.
+**Names of hosts** are in native code on Linux since then
+([ADR 043](docs/adr/043-names-on-linux.md)): tooling/erydan/resolver.ery reads the
+files and answers, runtime/netx/netx_names.c has the sockets. `needs_tls` stands
+in the place of `needs_names`. On `Ubuntu 24 x86_64` the `local` profile passed
+all its suites on the files of this change, and each planted defect of the reader,
+of its sockets and of the writing of addresses was noticed by `netx_names` or
+`netx_linux`.
+
+What remains there:
+
+- **TLS in native code.** By decision of a maintainer it is work of its own, with a
+  design for security before any code. Until then it needs the C backend, and a
+  program with TLS cannot have `std::random`, `std::time` or `std::config`.
+- Dynamic libraries are made for macOS alone, and `aarch64-linux` stays refused.
+- Names have no DNSSEC, no cache and no services but the two files and DNS.
 
 ## Loops over bytes and `ewc`
 
@@ -755,7 +767,7 @@ Not completed on this correction: the suites with sanitizers on `Ubuntu 24 x86_6
 
 ### `std::netx` in native code on `x86_64-linux`
 
-It is there, without names of hosts and TLS, by the archive `libery_netx_linux.a` ([ADR 036](docs/adr/036-netx-on-linux.md), [native backend](docs/internals/native.md#stdnetx-on-linux)). The measurements are in [benchmarks/results.md](benchmarks/results.md).
+It is there, without TLS, by the archive `libery_netx_linux.a` ([ADR 036](docs/adr/036-netx-on-linux.md), [native backend](docs/internals/native.md#stdnetx-on-linux)). The measurements are in [benchmarks/results.md](benchmarks/results.md).
 
 Three defects of `std::netx` that were there before were found by tests/differential/netx_loop.ery and corrected in runtime/netx/netx_core.c, in its copy in backend/c/netx.c and in interpreter/netx.c: the generation of a handle never advanced, so a closed handle named the next socket in its place (it advances now, and a place is retired after its 1,048,574th socket and does not begin again, for which there is tests/differential/netx_reuse.ery); `accept` read the listener after the table had moved; and the interpreter answered `Failed` for an `accept` with nobody waiting.
 

@@ -220,9 +220,9 @@ void infer_facts(Work *);
 /* profile.c. The first thing in the program that the backend does not take, as
    a diagnostic, or true. */
 bool in_profile(const Program *, bool with_netx, Error *);
-/* Whether main reaches neither names of hosts nor the settings of TLS, which
-   the runtime of std::netx for Linux does not have. */
-bool without_names(const Program *, Error *);
+/* Whether main reaches no setting of TLS, which the runtime of std::netx for
+   Linux does not have. */
+bool without_tls(const Program *, Error *);
 /* Whether the program needs the state of the runtime. */
 bool allocates(const IR *);
 /* live.c */

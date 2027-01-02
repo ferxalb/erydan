@@ -15,14 +15,13 @@ table and of keys could be written; two Text fields or a `region` around
 `listen` gave E301; `break` in a handler block left the server loop; a row
 took an `own Byte[]`; the index was made again after each `add`; `ery fmt`
 misread a handler line with a comment; and a row with Text could not be stored
-from its name. After the last of these fixes, `edition_2027` and the planted
-defects 3 and 5 of that list in `tests/defects_loops.cmake` were not run: the
-Release tree was last built with a defect planted, so rebuild first. The other
-seven defects failed the suite. The local profile, with `state`, was not run.
+from its name. After the last of these fixes `edition_2027` and `state` passed on
+`Ubuntu 24 x86_64`, in Release and with sanitizers. The planted defects 3 and 5 of
+that list in `tests/defects_loops.cmake` are in the run that
+[Linux on x86-64](#linux-on-x86-64) describes. The other seven failed the suite.
 
-Not verified for this: the local profile did not finish on the last tree, and
-sanitizers, Linux, arm64 and the exhaustive jobs that
-`tooling/affected.cmake` names have not run. No performance was measured.
+Not verified for this: the last tree on `macOS 26 x86_64`. No performance was
+measured.
 
 For backends, not built: state shared between workers, or kept after the
 server ends (`std::store` is separate); tables that grow past their room;
@@ -231,11 +230,11 @@ rule belongs to the host operation since Erydan cannot observe the failed lock
 open. `std_store` compares the interpreter, generated C and native results for
 an `ENOENT` that passes, one that stays and `EIO`. `store` and `store_darwin`
 hold the bound in the runtimes.
-Execution on macOS arm64 and Linux x86_64 is pending. The next step of ADR 040
+It has since run on `Ubuntu 24 x86_64` and `macOS 26 arm64`. The next step of ADR 040
 is still a declared memory budget with startup admission checks.
 The final Release `local` profile passed all 111 suites on `macOS 26 x86_64`.
 `tooling/affected.cmake` selects defects, campaigns, mutation and both macOS
-sanitizer jobs. Those jobs remain pending.
+sanitizer jobs. Those on `macOS 26 x86_64` remain pending.
 
 Human CLI shortcuts, default permissions and `E003` guidance (keeping
 `ery.toml` and keeping the tool protocol deny-by-default):
@@ -293,8 +292,8 @@ These have to pass before a push, on a host other than the maintainer's machine.
 Recommended for later, besides the two decisions: `digest` and every program with
 `std::crypto` carry the whole module, as native code keeps functions that nobody
 calls; `std::fs` needs a file that appears whole or not at all, for the shortener;
-the routines of the store for Linux and ARM64 were made with Clang; `ery-build`
-knows macOS only, so Linux, the suites and releases still need CMake.
+the routines of the store for Linux and ARM64 were made with Clang; the suites,
+installation and releases still need CMake.
 
 A review of the store then found, and the suites named now cover:
 
@@ -321,8 +320,9 @@ A review of the store then found, and the suites named now cover:
   follows both on every host against a directory in memory
   (tests/conformance/store_disk.c, store_followed.c): each call of the system
   fails in turn, and order, status, count and the files left are compared. 25
-  changes to that source, each put in by hand, were all noticed. **Neither has
-  run on its own system yet**: `std_store` and `project` do that in CI.
+  changes to that source, each put in by hand, were all noticed. That of
+  `x86_64-linux` has since run on [its own system](#linux-on-x86-64), by `std_store`
+  and `project`, and that of `aarch64-macos` on `macOS 26 arm64`.
 - Four planted defects had a text that was gone or there twice, and
   tests/defects.cmake did not copy `templates`, which the configure step reads.
   The texts of all 920 are in their files exactly once.
@@ -361,6 +361,89 @@ bytes for the first two generations, refusal to replace the original and
 rejection of missing, truncated and oversized input.
 
 The first public version is **v0.0.1**, with [EryIR 14](docs/internals/ir.md). Public release notes live in [CHANGELOG.md](CHANGELOG.md). The [architecture](docs/architecture.md), [security model](docs/security-model.md) and [CLI reference](docs/cli.md) describe the implementation and its contracts.
+
+## Linux on x86-64
+
+The changes since 5850316 (ADR 039, `ery dev`, the 2027 edition) had been built
+and run on macOS alone. On `Ubuntu 24 x86_64` they did not compile. Corrected:
+
+- `driver/watch.c` used `P_tmpdir`, which the C library of Linux declares for
+  XSI sources only, and `driver/develop.c` ignored whether `fchdir` worked. A
+  failure to go back to the project is said now.
+- `sockets` and `mutate` failed on every host and nobody saw it, as they are in
+  the full set and not in `local`. Both were behind the contract, not the compiler:
+  `sockets` took `ROUTINE_RETURN` for the last routine, and `mutate` required C
+  for programs with random bytes, the time or settings, which the C backend
+  refuses (ADR 039). `mutate` now requires the refusal of exactly those.
+
+`ery-build` and `tooling/bootstrap.sh` know Linux on x86-64
+([ADR 035](docs/adr/035-build-engine.md)), with `libery_netx_linux.a` among the
+goals. `plan`, `builder`, `equivalence` and `bootstrap` run there, also in the job
+of a pull request, to which `bootstrap` adds about 50 s of one processor. The
+settings of the Linux runtime and of OpenSSL moved from CMakeLists.txt to
+tooling/sources.txt, which both builds read. Found on the way: `ery-build` gave
+`realpath` a buffer smaller than `PATH_MAX`. The suites of the engine are in
+tests/builder.cmake now.
+
+| Build of `ery-build` on `Ubuntu 24 x86_64` | Result |
+| --- | --- |
+| from nothing by tooling/bootstrap.sh, one compilation at a time | 48.5 s |
+| without changes | 0.07 s, no process, also with new processes refused by the kernel |
+| one empty line added to driver/human.c | 0.16 s, 1 process |
+| against CMake's Release build | the 184 objects of sources and all generated parts are the same bytes, and the driver has the same imports |
+
+Run on `Ubuntu 24 x86_64`:
+
+- In Release, all 160 suites of that tree: 157 passed, and `sockets`, `sockets_1`
+  and `mutate` failed as above. After the corrections those three, `plan`,
+  `builder`, `equivalence`, `affected` and `bootstrap` passed. Among the suites
+  that ran here for the first time are `edition_2027`, `state`, `std_store`,
+  `std_ambient` and `project`, the last three with native programs.
+- In Release with address and undefined-behavior sanitizers, 164 suites: 163
+  passed. `bootstrap` failed, since leak detection cannot start in a program that
+  may not create processes. Its helper is built without sanitizers now, and it
+  passed on its own.
+- The `local` profile passed all 113 suites on the files of this change.
+
+**Planted defects.** Those that `tooling/affected.cmake` names for the changes
+since 5850316, which include all those of 2027, ran on Linux: 340 were noticed
+and 13 were not, none of them for a fault of the compiler.
+`tests/harness.cmake` and `tests/defects.cmake` did not ask `edition_2027` about
+`serve.c` and the modules of std, where eight are. `store` changed a copy that
+shared its instructions with the original, so every check after the first was
+refused for the first reason, and it and `ambient` had cases that another rule
+refused: five more. With the corrections `tests/defects.cmake` finds all 13 noticed.
+
+The longer mutation and the five campaigns passed there too.
+
+**On `macOS 26 arm64`**, by exhaustive.yml on e19ea71: all 157 suites with
+sanitizers passed, among them `bootstrap`, `builder`, `plan` and `equivalence`,
+which had never run there, `edition_2027` and `std_store`, and the 18 defects that
+only that system shows were noticed. What followed changes tests, lists of
+suites and this file, and ran on Linux alone.
+
+**Not run:** `macOS 26 x86_64`, by decision of a maintainer for this work. The
+sanitizers and the defects that `tooling/affected.cmake` names for it are due
+before a merge. `platform` of exhaustive.yml starts the jobs of one runner.
+
+**Names of hosts** are in native code on Linux since then
+([ADR 043](docs/adr/043-names-on-linux.md)): tooling/erydan/resolver.ery reads the
+files and answers, runtime/netx/netx_names.c has the sockets. `needs_tls` stands
+in the place of `needs_names`. On `Ubuntu 24 x86_64` the `local` profile passed
+all its suites on the files of this change, and each planted defect of the reader,
+of its sockets and of the writing of addresses was noticed by `netx_names` or
+`netx_linux`.
+
+What remains there:
+
+- **TLS in native code.** By decision of a maintainer it is work of its own, with a
+  design for security before any code. Until then it needs the C backend, and a
+  program with TLS cannot have `std::random`, `std::time` or `std::config`.
+- Dynamic libraries are made for macOS alone, and `aarch64-linux` stays refused.
+- Names have no DNSSEC, no cache and no services but the two files and DNS.
+- `nx_connect` keeps the first address that can start a connection, in every
+  engine. It does not try the next one if that one never answers. RFC 6724 orders
+  the addresses, which avoids the usual case, but there is no race of two.
 
 ## Loops over bytes and `ewc`
 
@@ -495,11 +578,11 @@ The first build with tooling/bootstrap.sh took 77 s, since it compiles the compi
 
 Left to do:
 
-- The engine runs one action at a time and knows macOS only. `macOS 26 arm64` and `macOS 15` have not run it.
+- The engine runs one action at a time and knows no Linux on ARM64. `macOS 15` has not run it. `macOS 26 arm64` and `Ubuntu 24 x86_64` have since, see [Linux on x86-64](#linux-on-x86-64).
 - On `macOS 26 x86_64` the two builds gave the same bytes for the generated parts, the objects of C and the members of `libery_netx.a`, the same imports and symbols for the driver, and the same output for all example programs. The drivers differ by the order of their objects, and so by a few bytes of padding.
 - The `erydan` of the engine passed the protocol suite (tests/differential/cli.cmake) and builds native programs. The other suites run against the one that CMake builds.
-- The `local` gates passed all 91 suites in Release on `macOS 26 x86_64`, with one job and one suite at a time, and `bootstrap`, which is not one of them, passed on its own. tooling/affected.cmake names six jobs of exhaustive.yml: planted defects, campaigns, and planted defects and sanitizers on both macOS architectures. None of them ran, so `macOS arm64` has never run the engine.
-- tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request is Linux, which has no suite of the engine, so tooling/affected.cmake names `sanitizers-macos` for it.
+- The `local` gates passed all 91 suites in Release on `macOS 26 x86_64`, with one job and one suite at a time, and `bootstrap`, which is not one of them, passed on its own. tooling/affected.cmake names six jobs of exhaustive.yml: planted defects, campaigns, and planted defects and sanitizers on both macOS architectures. None of them ran for that revision.
+- tooling/build, macho_part.c, `plan` and `builder` passed a focused ASan and UBSan build on `macOS 26 x86_64`, without leak detection. The job of a pull request runs the engine on Linux alone, so tooling/affected.cmake names `sanitizers-macos` for it.
 - ARM64 instruction forms are still C.
 
 ## Servers of `use web`
@@ -687,7 +770,7 @@ Not completed on this correction: the suites with sanitizers on `Ubuntu 24 x86_6
 
 ### `std::netx` in native code on `x86_64-linux`
 
-It is there, without names of hosts and TLS, by the archive `libery_netx_linux.a` ([ADR 036](docs/adr/036-netx-on-linux.md), [native backend](docs/internals/native.md#stdnetx-on-linux)). The measurements are in [benchmarks/results.md](benchmarks/results.md).
+It is there, without TLS, by the archive `libery_netx_linux.a` ([ADR 036](docs/adr/036-netx-on-linux.md), [native backend](docs/internals/native.md#stdnetx-on-linux)). The measurements are in [benchmarks/results.md](benchmarks/results.md).
 
 Three defects of `std::netx` that were there before were found by tests/differential/netx_loop.ery and corrected in runtime/netx/netx_core.c, in its copy in backend/c/netx.c and in interpreter/netx.c: the generation of a handle never advanced, so a closed handle named the next socket in its place (it advances now, and a place is retired after its 1,048,574th socket and does not begin again, for which there is tests/differential/netx_reuse.ery); `accept` read the listener after the table had moved; and the interpreter answered `Failed` for an `accept` with nobody waiting.
 
@@ -752,7 +835,7 @@ Left as they are:
 
 The default source build leaves the suites and benchmark executables out of the build. The gates and CI enable the suites explicitly, and benchmark executables have named targets. The bootstrap publishes changed parts atomically and preserves identical declarations and objects, as described in [ADR 031](docs/adr/031-erydan-in-erydan.md). The strict Clang build also checks the unsigned capacity sum for generic callable bitsets.
 
-The suites, gates, installation and releases still need CMake, and so does the source build on Linux, and the macOS distribution still needs the Apple linker and SDK for native builds. Qualification of the exact release commit and the corresponding CI evidence remain pending.
+The suites, gates, installation and releases still need CMake, and so does the source build on Linux on ARM64, and the macOS distribution still needs the Apple linker and SDK for native builds. Qualification of the exact release commit and the corresponding CI evidence remain pending.
 
 On macOS 26 x86_64, a Release rebuild of `stage` preserved all 22 generated
 products and left `erydan` untouched. With the changes of [Release closure](#release-closure), the `local` gates passed all 86 suites in Release, with one job and one suite at a time. `tooling/affected.cmake` selects for this change the planted defects of `compiler/frontend/generic.c`, the mutation run, and sanitizers on `macOS x86_64`, `macOS arm64` and `Ubuntu arm64` for `driver/cache.c`. None of these ran here. No sanitizer build of the new driver code has run, and no comparison of performance.

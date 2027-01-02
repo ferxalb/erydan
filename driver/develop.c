@@ -324,13 +324,15 @@ static bool dev_build(void *context, const char *out, bool reload_manifest,
     size_t bytes = 0;
     const bool opened = open_project(&fresh, &text, &bytes, &e);
     if (!opened) {
-      if (root_fd >= 0) {
-        (void)fchdir(root_fd);
+      const bool back = root_fd >= 0 && !fchdir(root_fd);
+      if (root_fd >= 0)
         close(root_fd);
-      }
       const bool placed = text && e.at.end;
       explain(e, text ? "ery.toml" : NULL, placed ? text : NULL,
               placed ? bytes : 0, w->how.json);
+      if (!back)
+        explain((Error){18, {0, 0}, "the project directory cannot be used", 0},
+                NULL, NULL, 0, w->how.json);
       free(text);
       return false;
     }

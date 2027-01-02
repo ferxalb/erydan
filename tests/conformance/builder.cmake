@@ -200,6 +200,42 @@ if(NOT status STREQUAL "1" OR NOT errors MATCHES "needs itself")
 endif()
 file(WRITE "${root}/recipe.txt" "${recipe_head}${recipe_tail}")
 
+# A line of another system is left out, and a group that is apart has objects of
+# its own from a source that another group has too.
+file(WRITE "${root}/src/host.c" [=[#if defined(ON_MACOS) != defined(__APPLE__) || defined(ON_LINUX) != defined(__linux__)
+#error "a line of another system"
+#endif
+int one(void);
+int two(void);
+int main(void) { return 10 * one() + two(); }
+]=])
+file(WRITE "${root}/src/both.c" "int NAME(void);\nint NAME(void) { return VALUE; }\n")
+file(WRITE "${root}/apart.txt" "cflags -std=c17 -O1
+macos define src/host.c ON_MACOS
+linux define src/host.c ON_LINUX
+source app src/host.c
+source app src/both.c
+source second src/both.c
+define app NAME=one
+define app VALUE=3
+define second NAME=two
+define second VALUE=4
+apart second
+archive libsecond.a second
+program host app @/libsecond.a
+macos goal host
+linux goal host
+")
+execute_process(COMMAND "${builder}" --root "${root}" --out "${work}/apart" --recipe apart.txt
+  TIMEOUT 60 RESULT_VARIABLE status OUTPUT_VARIABLE said ERROR_VARIABLE errors)
+if(NOT status STREQUAL "0" OR NOT said MATCHES "^5 built, 0 up to date")
+  message(FATAL_ERROR "systems and apart: ${status} ${said}${errors}")
+endif()
+execute_process(COMMAND "${work}/apart/host" TIMEOUT 10 RESULT_VARIABLE status)
+if(NOT status STREQUAL "34")
+  message(FATAL_ERROR "a group that is apart gives ${status}, not 34")
+endif()
+
 # An output that others may write, or with files that are not of a build.
 file(MAKE_DIRECTORY "${work}/open" "${work}/foreign")
 file(CHMOD "${work}/open" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_WRITE)
@@ -281,4 +317,16 @@ foreach(bad open locked)
   if(NOT status STREQUAL "1" OR NOT errors MATCHES "only you write|no directory of ery-build")
     message(FATAL_ERROR "bootstrap took ${bad}: ${status} ${errors}")
   endif()
+endforeach()
+
+# A list that its table has no room for is refused, whether one line or more have it.
+foreach(verb goal libraries frameworks)
+  foreach(one "a b c d e f g h i j k l m n o p q" "a b c d e f g h i j k l m n o p\n${verb} q")
+    file(WRITE "${root}/long.txt" "${recipe_head}program program app\n${verb} ${one}\n")
+    execute_process(COMMAND "${builder}" --root "${root}" --out "${work}/long" --recipe long.txt
+      TIMEOUT 30 RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE err)
+    if(rc EQUAL 0 OR NOT err MATCHES "a line that is not understood")
+      message(FATAL_ERROR "a list of 17 after ${verb}: ${rc} ${log} ${err}")
+    endif()
+  endforeach()
 endforeach()

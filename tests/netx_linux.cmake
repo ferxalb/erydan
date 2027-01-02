@@ -6,11 +6,18 @@ if(TARGET ery_netx_linux)
   target_include_directories(netx_linux_test PRIVATE include)
   add_test(NAME netx_linux COMMAND netx_linux_test)
   set_tests_properties(netx_linux PROPERTIES TIMEOUT 60)
+  # Names of hosts, with the runtime over the C library and a server of its own.
+  add_executable(netx_names_test tests/conformance/netx_names.c ${linux_part_objects})
+  add_dependencies(netx_names_test made)
+  target_include_directories(netx_names_test PRIVATE include ${made})
+  add_test(NAME netx_names COMMAND netx_names_test)
+  set_tests_properties(netx_names PROPERTIES TIMEOUT 60)
   add_executable(elf_netx_test tests/conformance/elf_netx.c)
   target_link_libraries(elf_netx_test PRIVATE ery)
   target_include_directories(elf_netx_test PRIVATE compiler)
   # The runtime as a build without optimization has it, whatever this one is.
   add_library(ery_netx_unoptimized STATIC $<TARGET_PROPERTY:ery_netx_linux,SOURCES>)
+  add_dependencies(ery_netx_unoptimized made)
   target_include_directories(ery_netx_unoptimized PRIVATE include runtime/netx)
   target_compile_options(ery_netx_unoptimized PRIVATE
     $<TARGET_PROPERTY:ery_netx_linux,COMPILE_OPTIONS> -O0)

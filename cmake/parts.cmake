@@ -36,10 +36,14 @@ file(MAKE_DIRECTORY ${made})
 set(parts)
 set(part_rules "")
 function(erydan_part file root)
+  set(target ${parts_target})
+  if(file IN_LIST linux_wrappers)
+    set(target x86_64-linux)
+  endif()
   list(TRANSFORM ARGN PREPEND ${PROJECT_SOURCE_DIR}/tooling/erydan/)
   list(TRANSFORM ARGN APPEND .ery)
   set(sources ${PROJECT_SOURCE_DIR}/tooling/erydan/${root}.ery ${ARGN})
-  if(parts_target)
+  if(target)
     set(out ${made}/${root}_part.o ${made}/${root}_part.h)
     set(included ${made}/${root}_part.h)
     set(${root}_object ${made}/${root}_part.o PARENT_SCOPE)
@@ -47,7 +51,8 @@ function(erydan_part file root)
     set(out ${made}/${root}_part.c)
     set(included ${out})
   endif()
-  string(APPEND part_rules "make_part(${root} [==[${sources}]==] [==[${out}]==])\n")
+  string(APPEND part_rules "set(target \"${target}\")\n"
+    "make_part(${root} [==[${sources}]==] [==[${out}]==])\n")
   set(part_rules "${part_rules}" PARENT_SCOPE)
   # The wrapper compiles against the declaration. The native object is a
   # separate link input, so changing it alone does not recompile the wrapper.
@@ -55,6 +60,21 @@ function(erydan_part file root)
     INCLUDE_DIRECTORIES "${made};${PROJECT_SOURCE_DIR}/tooling/erydan")
   set(parts ${parts} ${out} PARENT_SCOPE)
 endfunction()
+# What is linked with programs for Linux has no C library, which C that is made of a
+# part needs. So these parts are machine code in every build.
+set(linux_wrappers)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8
+   AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+  foreach(line IN LISTS source_lines)
+    if(line MATCHES "^linux part ([A-Za-z0-9_./-]+) ([a-z_0-9 ]+)$")
+      list(APPEND linux_wrappers ${CMAKE_MATCH_1})
+      separate_arguments(part_names UNIX_COMMAND "${CMAKE_MATCH_2}")
+      erydan_part(${CMAKE_MATCH_1} ${part_names})
+      list(GET part_names 0 root)
+      list(APPEND linux_part_objects ${${root}_object})
+    endif()
+  endforeach()
+endif()
 set(wrappers)
 foreach(line IN LISTS source_lines)
   if(line MATCHES "^part ([A-Za-z0-9_./-]+) ([a-z_0-9 ]+)$")
@@ -63,6 +83,10 @@ foreach(line IN LISTS source_lines)
     erydan_part(${CMAKE_MATCH_1} ${part_names})
   endif()
 endforeach()
+if(linux_wrappers)
+  set_property(SOURCE ${linux_wrappers} APPEND PROPERTY
+    COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
+endif()
 if(parts_target)
   set_property(SOURCE ${wrappers} APPEND PROPERTY
     COMPILE_DEFINITIONS ERYDAN_NATIVE_PARTS)
@@ -71,6 +95,6 @@ set(part_manifest "${CMAKE_CURRENT_BINARY_DIR}/parts-$<CONFIG>.cmake")
 file(GENERATE OUTPUT "${part_manifest}" CONTENT "${part_rules}")
 add_custom_target(made
   COMMAND "${CMAKE_COMMAND}" "-Dstage_command=${stage_command}"
-    "-Dtarget=${parts_target}" "-Dmade=${made}" "-Dmanifest=${part_manifest}"
+    "-Dmade=${made}" "-Dmanifest=${part_manifest}"
     -P "${CMAKE_CURRENT_LIST_DIR}/make-parts.cmake"
   DEPENDS ${maker} BYPRODUCTS ${parts} VERBATIM)

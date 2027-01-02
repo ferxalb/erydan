@@ -80,8 +80,10 @@ static void command(const Build *b, const Action *x, const char *root,
   switch (x->kind) {
   case COMPILE:
     add(a, "%s", b->tools.cc.path);
-    add(a, "-isysroot");
-    add(a, "%s", b->tools.sdk);
+    if (b->macos) {
+      add(a, "-isysroot");
+      add(a, "%s", b->tools.sdk);
+    }
     for (uint32_t k = 0; k < b->ncflag; k++)
       add(a, "%s", b->words[b->cflag + k]);
     add(a, "-ffile-prefix-map=%s=.", root);
@@ -101,11 +103,15 @@ static void command(const Build *b, const Action *x, const char *root,
     break;
   case LINK:
     add(a, "%s", b->tools.cc.path);
-    add(a, "-isysroot");
-    add(a, "%s", b->tools.sdk);
+    if (b->macos) {
+      add(a, "-isysroot");
+      add(a, "%s", b->tools.sdk);
+    }
     add(a, "-O3");
-    add(a, "-Wl,-search_paths_first");
-    add(a, "-Wl,-headerpad_max_install_names");
+    if (b->macos) {
+      add(a, "-Wl,-search_paths_first");
+      add(a, "-Wl,-headerpad_max_install_names");
+    }
     for (uint32_t k = 0; k < x->nin; k++)
       add_path(a, b, in[k], out);
     for (uint32_t k = 0; k < x->nflag; k++)
@@ -115,7 +121,9 @@ static void command(const Build *b, const Action *x, const char *root,
     break;
   case ARCHIVE:
     add(a, "%s", b->tools.ar.path);
-    add(a, "qcs"); /* objects of one name are all kept, as CMake keeps them */
+    /* Objects of one name are all kept, as CMake keeps them. With D no time and
+       no user gets into the archive, which ZERO_AR_DATE says on macOS. */
+    add(a, "qcs%s", b->macos ? "" : "D");
     add(a, "%s/%s", work, first);
     for (uint32_t k = 0; k < x->nin; k++)
       add_path(a, b, in[k], out);

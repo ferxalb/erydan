@@ -125,6 +125,18 @@ static void test_frontend_and_grants(void) {
   REQUIRE(!evaluate_granted(p, &g, &v, &e) && e.code == 29);
   release(p);
 }
+/* Gives the first argument of each call of the function that has instruction
+   `at` another type, as its parameter has, so that no rule on calls refuses
+   what a rule on that instruction is to refuse. */
+static void callers_agree(IR *p, unsigned at, unsigned char type) {
+  unsigned in = 0;
+  while (at < p->f[in].first || at >= p->f[in].end)
+    in++;
+  p->ins[p->ins[at].arg[0]].type = type;
+  for (unsigned j = 0; j < p->count; j++)
+    if (p->ins[j].op == CALL && p->ins[j].target == in)
+      p->ins[p->ins[j].arg[0]].type = type;
+}
 static void test_validator_rules(void) {
   Error e;
   Program *base = build("import std::store fn main(){let mut b=own(u8,64) "
@@ -141,28 +153,48 @@ static void test_validator_rules(void) {
       sc = j;
   }
   REQUIRE(sr != UINT32_MAX && sc != UINT32_MAX);
-  IR *copy = malloc(sizeof *copy);
+  IR *copy = calloc(1, sizeof *copy);
   REQUIRE(copy);
   /* Mutate STORE_READ: wrong arity, wrong result type, read-only param. */
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sr].n = 2;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[sr].type = BOOL;
   REQUIRE(!validate(copy));
-  *copy = *src;
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
   copy->ins[copy->ins[sr].arg[0]].type = VIEW;
   REQUIRE(!validate(copy));
-  /* Mutate STORE_COMMIT: wrong arity, wrong element type, wrong gen type. */
-  *copy = *src;
+  /* The same where the bytes are a view for all that call it: a read in the
+     place of the commit. */
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  copy->ins[sc].op = STORE_READ;
   copy->ins[sc].n = 1;
-  REQUIRE(!validate(copy));
-  *copy = *src;
-  copy->ins[copy->ins[sc].arg[1]].elem = U64;
-  REQUIRE(!validate(copy));
-  *copy = *src;
   copy->ins[sc].arg[0] = copy->ins[sc].arg[1];
   REQUIRE(!validate(copy));
+  /* Mutate STORE_COMMIT: wrong arity, wrong element type, wrong gen type. */
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  copy->ins[sc].n = 1;
+  REQUIRE(!validate(copy));
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  copy->ins[copy->ins[sc].arg[1]].elem = U64;
+  REQUIRE(!validate(copy));
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  copy->ins[sc].arg[0] = copy->ins[sc].arg[1];
+  REQUIRE(!validate(copy));
+  /* A generation of another type. */
+  ir_copy(copy, src);
+  REQUIRE(validate(copy));
+  callers_agree(copy, sc, BOOL);
+  REQUIRE(!validate(copy));
+  ir_discard(copy);
   free(copy);
   release(base);
 }
@@ -302,14 +334,23 @@ static void test_non_store_rejects_store_runtime(void) {
             .start = s, .end = en};
   REQUIRE(x64_runtime(&c, plain, OS_MACOS, 0, &entry, routine));
   Error e;
-  Program *p = build("fn main(){7}", &e);
-  REQUIRE(p);
+  /* They use the same of the runtime but for the store, so the store decides. */
+  Program *user = build("import std::store fn main(){let mut b=own(u8,56) "
+                        "store::read(b).count}",
+                        &e);
+  Program *p = build("import std::args fn main(){let b=own(u8,56) "
+                     "args::count()+len(b)}",
+                     &e);
+  REQUIRE(p && user);
   Text t = {.text = c.text, .size = c.size, .entry = entry,
             .start = s, .end = en, .nf = 1, .main_id = 0,
             .links = c.links, .nlinks = c.nlinks, .system = OS_MACOS,
-            .isa = ISA_X86_64, .mode = MODE_APPLICATION, .p = &p->ir};
+            .isa = ISA_X86_64, .mode = MODE_APPLICATION, .p = &user->ir};
   uint32_t got[ROUTINES];
+  REQUIRE(witness_runtime(&t, got));
+  t.p = &p->ir;
   REQUIRE(!witness_runtime(&t, got));
+  release(user);
   release(p);
 }
 static unsigned forged_seen;

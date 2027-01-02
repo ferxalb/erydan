@@ -44,7 +44,7 @@ step("${CMAKE_COMMAND}" -S "${work}/src" -B "${build}" -DBUILD_TESTING=ON -DCMAK
 set(direct ambient context whole compose hostile separate flow types modules streams access network store forged_network bulk bulk_read straight turned edition_2027)
 set(code ambient store bulk bulk_read lasting wide wide_two form elf_parts macho_parts macho_parts_driver straight turned spared image reach facts reciprocal scan forged forged_memory forged_claims forged_streams forged_access streams_generated access_generated access_programs guard heap abi witness witness_1 witness_2 native_code memory_native memory_random memory_random_1 oom direct driver mutants_files mutants_types mutants_owners runtime_0 runtime_4
   forged_network network_generated library library_programs)
-set(served ewc std_edges std_client std_ambient netx_servers streams access network http network_programs streams_programs access_programs)
+set(served edition_2027 ewc std_edges std_client std_ambient netx_servers streams access network http network_programs streams_programs access_programs)
 set(netx netx netx_engines netx_servers)
 set(wasm wasm command wasm_host wasm_modules) # the last two need an engine
 find_program(NODE node)
@@ -58,19 +58,17 @@ set(targets ambient_test store_test context_test whole_test guard_test compose_t
   access_test forged_access_test access_generated network_test forged_network_test network_generated
   library_test dylib_test bulk_test bulk_read_test form_test elf_parts_test macho_parts_test straight_test turned_test lasting_test wide_test wide_two_test spared_test image_test http_test network_client netx_test netx_servers_test ${web_targets}
   wasm_test wasm_generated command_test stage)
-list(PREPEND code macho darwin arm64 inline netx_engines) # they take a second or two
+list(PREPEND code plan builder macho darwin arm64 inline netx_engines) # they take a second or two
 list(PREPEND direct netx_engines)
-list(APPEND targets macho_test darwin_test arm64_test inline_test)
+list(APPEND targets plan_test ery_build macho_test darwin_test arm64_test inline_test)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-  list(PREPEND netx netx_linux)
-  list(APPEND targets access_faults starved elf_netx_test netx_linux_test ery_netx_unoptimized erydan_lib64)
+  list(PREPEND netx netx_linux netx_names)
+  list(APPEND targets access_faults starved elf_netx_test netx_linux_test netx_names_test ery_netx_unoptimized erydan_lib64)
 else() # these need that system, and a defect that only they notice survives here
   list(REMOVE_ITEM code oom mutants_files mutants_types mutants_owners)
   list(REMOVE_ITEM targets oom_test mutant_test)
   list(PREPEND code macho_programs macho_netx)
   list(APPEND targets macho_netx_test)
-  list(PREPEND code plan builder)
-  list(APPEND targets plan_test ery_build)
 endif()
 prepare()
 

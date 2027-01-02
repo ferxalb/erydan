@@ -3,15 +3,18 @@
 #   source GROUP PATH
 #   std NAME...                      the modules of compiler/std, in order
 #   part WRAPPER ROOT [MODULE...]    tooling/erydan/ROOT.ery and its modules,
-#                                    made into what WRAPPER includes
+#                                    made into what WRAPPER includes. A `linux part` is
+#                                    linked with programs, so it is machine code in
+#                                    every build
 # Groups: builder is tooling/build. core is the compiler without the writers that
 # exist twice. c_writers
 # and ery_writers are the two forms of those: `stage` links the first and the
 # driver the second. wasm, cli, cli_unix, cli_posix and netx are what they say.
 # netx_linux is the runtime of std::netx for native programs of x86_64-linux, which
-# has no C library. Only CMake builds for Linux.
+# has no C library.
 # Settings that both builds use are here too. `cflags` warnings are those of
-# every C source. A line that begins with `macos` holds on macOS only.
+# every C source. A line that begins with `macos` or `linux` holds on that system
+# only, and one with `openssl` on Linux where the files to compile with OpenSSL are.
 cflags -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow
 define cli,cli_unix,cli_posix MODULE_HOST
 macos define cli,cli_unix,cli_posix HOST_MACOS_TOOLCHAIN=1
@@ -20,6 +23,18 @@ macos define cli,cli_unix,cli_posix HOST_TARGET="@target@"
 macos define cli,cli_unix,cli_posix HOST_NETX=1
 macos flags netx -mmacosx-version-min=13.0
 macos frameworks Security CoreFoundation
+linux define cli,cli_unix,cli_posix HOST_TARGET="@target@"
+# Nothing in netx_linux may ask for a C library: neither what a distribution adds
+# to every compile nor a sanitizer.
+linux flags netx_linux -ffreestanding
+linux flags netx_linux -fno-pic
+linux flags netx_linux -fno-stack-protector
+linux flags netx_linux -fcf-protection=none
+linux flags netx_linux -fno-asynchronous-unwind-tables
+linux flags netx_linux -U_FORTIFY_SOURCE
+openssl define netx,cli,cli_unix,cli_posix ERY_USE_OPENSSL=1
+openssl define cli,cli_unix,cli_posix HOST_TLS_OPENSSL=1
+openssl libraries ssl crypto
 std io args fs text net http json netx web core console model site serve encoding crypto client store random time config
 # The files of the projects that `ery new` makes: a name and its file.
 starter cli_readme templates/cli/README.md
@@ -221,6 +236,7 @@ source netx_linux runtime/netx/netx_supervisor.c
 source netx_linux runtime/netx/netx_tls.c
 source netx_linux runtime/netx/netx_abi.c
 source netx_linux runtime/netx/netx_linux.c
+source netx_linux runtime/netx/netx_names.c
 part driver/sha256.c revision
 part driver/digest64.c digest64 blake2b
 part driver/ed25519.c ed25519 ed25519_core
@@ -238,6 +254,7 @@ part compiler/backend/native/scan_part.c registers
 part compiler/backend/wasm/emit.c wasm_module wasm_function wasm_code wasm_flow wasm_bytes
 part compiler/backend/wasm/check.c wasm_check wasm_body wasm_read
 part tooling/build/graph.c plan
+linux part runtime/netx/netx_names.c resolver
 source builder tooling/build/main.c
 source builder tooling/build/host.c
 source builder tooling/build/recipe.c

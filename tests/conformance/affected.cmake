@@ -138,6 +138,8 @@ endif()
 # By name, whatever changed.
 expect("every defect" "defects 0;defects 1" -Dcheck=defects)
 expect("sanitizers by name" "${mac}" -Dcheck=sanitizers-macos)
+expect("one platform" "sanitizers macos-26" -Dcheck=sanitizers-macos -Dplatform=macos-26)
+expect("a platform that the check has no job on" "" -Dcheck=defects -Dplatform=macos-26)
 expect("Linux arm64, which no change selects" "sanitizers ubuntu-24.04-arm" -Dcheck=sanitizers-linux-arm64)
 expect("some defects" "defects 0" -Dcheck=defects "-Donly=0\\;62")
 if(NOT only_of_0 STREQUAL "0 62")
@@ -147,7 +149,7 @@ expect("the first defect, whose number is 0" "defects 0" -Dcheck=defects -Donly=
 if(NOT only_of_0 STREQUAL "0")
   message(FATAL_ERROR "the number 0 got lost: ${only_of_0}")
 endif()
-foreach(wrong "-Dcheck=other" "-Donly=1" "-Dcheck=defects;-Donly=x" "-Dbase=nowhere")
+foreach(wrong "-Dplatform=macos" "-Dcheck=other" "-Donly=1" "-Dcheck=defects;-Donly=x" "-Dbase=nowhere")
   execute_process(COMMAND "${CMAKE_COMMAND}" -Dbase=base ${wrong} -P "${root}/tooling/affected.cmake"
     WORKING_DIRECTORY "${work}" TIMEOUT 20 RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
   if(rc STREQUAL "0")

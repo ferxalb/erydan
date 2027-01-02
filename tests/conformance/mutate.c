@@ -29,7 +29,8 @@ static void behavior(const Program *p) {
   if (run.allocations != run.releases)
     die("unreleased allocation");
   rewind(sink);
-  if (!emit_c(p, sink))
+  /* C has everything but random bytes, the time of day and settings (ADR 039). */
+  if (emit_c(p, sink) == uses_ambient(p))
     die("emission failed");
 }
 static const char *const pieces[] = {" ",

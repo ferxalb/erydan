@@ -933,8 +933,10 @@ static bool nested(bool files, Mode mode, size_t *from, size_t *to) {
       memcmp(with + *to, without + *from, m - *from))
     return false;
   for (unsigned k = 0; k < ROUTINES; k++) {
-    if (k == ROUTINE_RETURN) {
-      if (a[k] || b[k]) /* only a library has one */
+    if (k >= ROUTINE_RETURN) {
+      /* Only a library returns, and a store and what is ambient have runtimes of
+         their own (ADR 038 and 039). */
+      if (a[k] || b[k])
         return false;
     } else if (k == ROUTINE_LEAVE || k == ROUTINE_DROP) {
       if (a[k] < *from || a[k] >= *to || b[k] >= *from)

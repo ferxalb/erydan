@@ -133,8 +133,8 @@ static bool resolve_backend(const Program *p, const Plan *plan, Backend *actual,
     return true;
   }
 #if defined(HOST_LD)
-  /* Names of hosts and TLS are only in the C of this system. */
-  if (uses_netx(p) && needs_names(p)) {
+  /* TLS is only in the C of this system. */
+  if (uses_netx(p) && needs_tls(p)) {
     *actual = BACKEND_C;
     *fallback = true;
     return true;

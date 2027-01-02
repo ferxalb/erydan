@@ -1,7 +1,7 @@
 # Which checks a change needs beyond the local gates and the job of its pull
 # request, from the files that it changes. Run from the root of a clone.
 #
-#   cmake [-Dbase=REF] [-Dcheck=NAME] [-Donly=NUMBER;...] [-Dmatrix=FILE]
+#   cmake [-Dbase=REF] [-Dcheck=NAME] [-Donly=NUMBER;...] [-Dplatform=OS] [-Dmatrix=FILE]
 #     -P tooling/affected.cmake
 #
 # base    what the change is compared with, origin/main unless stated. Commits
@@ -10,6 +10,8 @@
 #         that one check, whole: defects, defects-macos, campaigns, mutation,
 #         sanitizers-macos or sanitizers-linux-arm64. No change selects the last.
 # only    numbers of planted defects, for check=defects.
+# platform  all (the default) or one runner of exhaustive.yml, which leaves out the
+#         jobs of every other. The checks left out are still needed.
 # matrix  gets matrix=JSON, the jobs of exhaustive.yml. That workflow runs what
 #         this file selects, so the rules are here and nowhere else.
 cmake_minimum_required(VERSION 4.5)
@@ -25,6 +27,12 @@ if(NOT check STREQUAL "affected" AND NOT check IN_LIST checks)
 endif()
 if(NOT "${only}" STREQUAL "" AND NOT (check STREQUAL "defects" AND only MATCHES "^[0-9]+(;[0-9]+)*$"))
   message(FATAL_ERROR "only is a list of numbers, for check=defects")
+endif()
+if(NOT platform)
+  set(platform all)
+endif()
+if(NOT platform MATCHES "^(all|ubuntu-24\\.04|ubuntu-24\\.04-arm|macos-26|macos-26-intel)$")
+  message(FATAL_ERROR "platform is all or a runner of exhaustive.yml")
 endif()
 function(git result)
   execute_process(COMMAND git ${ARGN} OUTPUT_VARIABLE got OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -221,8 +229,8 @@ if(check STREQUAL "affected")
     if(file MATCHES "^(driver|runtime|interpreter)/")
       need(sanitizers-macos "${file}")
     endif()
-    # The build engine knows macOS only, so the job of a pull request has no
-    # suite of it.
+    # The build engine has code for each system, and the job of a pull request runs
+    # only that for Linux.
     if(file MATCHES "^tooling/(build/|bootstrap\\.sh|sources\\.txt|erydan/(plan|macho_object)\\.ery)")
       need(sanitizers-macos "${file}")
     endif()
@@ -238,6 +246,9 @@ endif()
 # --- Its jobs ---------------------------------------------------------------
 set(jobs "")
 function(job name os part)
+  if(NOT platform STREQUAL "all" AND NOT platform STREQUAL os)
+    return()
+  endif()
   list(JOIN files " " text)
   list(JOIN only " " numbers)
   cmake_parse_arguments(PARSE_ARGV 3 with "" "system;shard;shards" "")

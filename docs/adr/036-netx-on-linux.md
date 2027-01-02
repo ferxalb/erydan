@@ -1,6 +1,6 @@
 # ADR 036 · Accepted
 
-Native programs for `x86_64-linux` have `std::netx`, by an archive of their own that needs no C library. They have no names of hosts and no TLS. Extends [ADR 030](030-darwin-native-core.md), which did the same for macOS with libSystem. How it is built and checked: [native backend](../internals/native.md#stdnetx-on-linux).
+Native programs for `x86_64-linux` have `std::netx`, by an archive of their own that needs no C library. They have no TLS. [ADR 043](043-names-on-linux.md) later gave them names of hosts. Extends [ADR 030](030-darwin-native-core.md), which did the same for macOS with libSystem. How it is built and checked: [native backend](../internals/native.md#stdnetx-on-linux).
 
 ## Context
 

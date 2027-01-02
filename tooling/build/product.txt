@@ -1,4 +1,4 @@
-# How ery-build puts Erydan together on macOS. The sources and every setting
+# How ery-build puts Erydan together. The sources and every setting
 # that CMake shares are in tooling/sources.txt. Here is only what CMake states
 # in its own terms: the optimization of its Release build, the compiler that the
 # driver calls, the include directories and the targets. The suite `equivalence`
@@ -17,8 +17,12 @@
 #                                   archive as @/NAME, of which the link takes
 #                                   what it needs, as with CMake's libraries
 #   frameworks NAME...              linked into a program that has netx
+#   libraries NAME...               the same, for what is linked as -lNAME
+#   apart GROUP                     its sources are compiled for it alone, as
+#                                   another group has them with other settings
 #   archive NAME MEMBER...
 #   goal NAME...                    what is built if nothing is named
+# A line that begins with `macos`, `linux` or `openssl` is as in tooling/sources.txt.
 # Values: @arch@, @target@, @version@, @keys@.
 include tooling/sources.txt
 version CMakeLists.txt
@@ -26,11 +30,14 @@ keys tooling/release.pub
 cflags -std=c17 -O3 -DNDEBUG
 template library library.c compiler/std/library.c.in
 template starters starter.c driver/starter.c.in cli_posix
-flags netx -Iruntime/netx
+flags netx,netx_linux -Iruntime/netx
+flags netx_linux -I@/made
+apart netx_linux
 define driver/identity.c ERYDAN_VERSION="@version@"
 define driver/identity.c RELEASE_KEYS="@keys@"
-# CMake names the compiler that it was configured with.
+# CMake names the compiler and the linker that it was configured with.
 define cli,cli_unix,cli_posix HOST_CC="/usr/bin/cc"
+linux define cli,cli_unix,cli_posix HOST_LD="/usr/bin/ld"
 maker stage
 program stage tooling/stage.c core c_writers library
 archive made/libwasm.a wasm
@@ -38,4 +45,6 @@ archive made/libself.a core ery_writers library
 program erydan cli cli_unix cli_posix starters @/made/libwasm.a @/made/libself.a @/libery_netx.a
 program ery-build builder driver/sha256.c
 archive libery_netx.a netx
+linux archive libery_netx_linux.a netx_linux
 goal erydan libery_netx.a ery-build
+linux goal libery_netx_linux.a

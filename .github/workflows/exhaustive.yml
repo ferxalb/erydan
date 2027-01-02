@@ -2,7 +2,7 @@
 # started by hand on its last commit. tooling/affected.cmake selects them from
 # the files that changed. Nothing starts this by itself, and no release needs it.
 name: Exhaustive
-run-name: Exhaustive ${{ inputs.check }} on ${{ github.ref_name }}
+run-name: Exhaustive ${{ inputs.check }} on ${{ github.ref_name }} (${{ inputs.platform }})
 on:
   workflow_dispatch:
     inputs:
@@ -16,10 +16,15 @@ on:
         type: string
         required: false
         default: ''
+      platform:
+        description: Runner. One other than all leaves out the jobs of the rest
+        type: choice
+        options: [all, ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+        default: all
 permissions:
   contents: read
 concurrency:
-  group: exhaustive-${{ github.ref }}-${{ inputs.check }}
+  group: exhaustive-${{ github.ref }}-${{ inputs.check }}-${{ inputs.platform }}
   cancel-in-progress: true
 jobs:
   select:
@@ -38,10 +43,11 @@ jobs:
         env:
           CHECK: ${{ inputs.check }}
           ONLY: ${{ inputs.only }}
+          PLATFORM: ${{ inputs.platform }}
         run: |
           set -euo pipefail
           { echo '```'
-            cmake "-Dcheck=$CHECK" "-Donly=$ONLY" "-Dmatrix=$GITHUB_OUTPUT" -P tooling/affected.cmake
+            cmake "-Dcheck=$CHECK" "-Donly=$ONLY" "-Dplatform=$PLATFORM" "-Dmatrix=$GITHUB_OUTPUT" -P tooling/affected.cmake
             echo '```'; } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
   run:
     name: ${{ matrix.name }}

@@ -18,6 +18,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -28,6 +29,10 @@ static int *host_errno(void) { return &errno; }
 #define __sysv_signal(...) own_signal(__VA_ARGS__)
 #define memcpy(...) own_memcpy(__VA_ARGS__)
 #define memset(...) own_memset(__VA_ARGS__)
+#define memmove(...) own_memmove(__VA_ARGS__)
+#define memcmp(...) own_memcmp(__VA_ARGS__)
+#define open(...) own_open(__VA_ARGS__)
+#define getrandom(...) own_getrandom(__VA_ARGS__)
 #define strlen(...) own_strlen(__VA_ARGS__)
 #define strcmp(...) own_strcmp(__VA_ARGS__)
 #define free(...) own_free(__VA_ARGS__)
@@ -89,10 +94,13 @@ extern FILE *stdout, *stderr;
 #undef in6addr_loopback
 #undef memcpy
 #undef memset
+#undef memmove
+#undef memcmp
 #undef strlen
 #undef strcmp
 #undef snprintf
 #undef inet_pton
+#undef inet_ntop
 #undef __errno_location
 #undef free
 #define REQUIRE(x)                                                             \
@@ -203,7 +211,7 @@ static void addresses(void) {
       unsigned char raw[16];
       for (unsigned i = 0; i < 16; i++)
         raw[i] = (unsigned char)(random_of(3) ? 0 : random_of(256));
-      REQUIRE((inet_ntop)(k % 4 ? AF_INET : AF_INET6, raw, text, sizeof text));
+      REQUIRE(inet_ntop(k % 4 ? AF_INET : AF_INET6, raw, text, sizeof text));
       if (random_of(2))
         text[random_of((uint32_t)strlen(text))] =
             any[random_of(sizeof any - 1)];
@@ -211,6 +219,36 @@ static void addresses(void) {
     address(text);
   }
   REQUIRE(read_as > 20000);
+}
+/* An address is written as the host does, and only where there is room. */
+static void written(void) {
+  for (unsigned k = 0; k < 400000; k++) {
+    const int family = k % 4 ? AF_INET6 : AF_INET;
+    const size_t size = family == AF_INET ? 4 : 16;
+    unsigned char raw[16] = {0};
+    const unsigned first = random_of(9) * 2; /* zeros, as in ::ffff:1.2.3.4 */
+    for (unsigned i = k % 8 > 4 ? first : 0; i < size; i++)
+      raw[i] = (unsigned char)(random_of(3) ? random_of(256) : random_of(2));
+    if (k % 8 == 5) {
+      memset(raw, 0, 10);
+      memset(raw + 10, random_of(2) ? 255 : 0, 2);
+    }
+    for (unsigned i = 0; k % 8 == 6 && i < 4; i++)
+      memset(raw + 2 * random_of(8), 0, 2);
+    char a[48], b[48];
+    memset(a, 7, sizeof a);
+    memset(b, 7, sizeof b);
+    REQUIRE(own_inet_ntop(family, raw, a, sizeof a) == a &&
+            inet_ntop(family, raw, b, sizeof b));
+    if (memcmp(a, b, sizeof a)) {
+      fprintf(stderr, "written `%s` and `%s`\n", a, b);
+      exit(1);
+    }
+    const socklen_t n = (socklen_t)strlen(b);
+    REQUIRE(!own_inet_ntop(family, raw, a, n) &&
+            *own_errno_location() == ENOSPC &&
+            own_inet_ntop(family, raw, a, n + 1));
+  }
 }
 static void texts(void) {
   char a[64], b[64];
@@ -233,6 +271,19 @@ static void texts(void) {
           own_strcmp("a\xff", "a") > 0 && own_strcmp("", "a") < 0);
 }
 static void memory(void) {
+  /* Bytes that move over themselves, either way. */
+  for (unsigned from = 0; from < 12; from++)
+    for (unsigned to = 0; to < 12; to++)
+      for (unsigned n = 0; n < 12; n++) {
+        unsigned char a[24], b[24];
+        for (unsigned k = 0; k < sizeof a; k++)
+          a[k] = b[k] = (unsigned char)k;
+        REQUIRE(own_memmove(a + to, a + from, n) == a + to);
+        memmove(b + to, b + from, n);
+        REQUIRE(!memcmp(a, b, sizeof a));
+      }
+  REQUIRE(!own_memcmp("ab", "ac", 1) && own_memcmp("ab", "ac", 2) < 0 &&
+          own_memcmp("\xff", "a", 1) > 0);
   /* It grows as the table does and keeps what was there. */
   unsigned char *p = NULL;
   size_t had = 0;
@@ -285,14 +336,18 @@ static void kernel(void) {
   REQUIRE(!own_clock_gettime(CLOCK_MONOTONIC, &a) &&
           !(clock_gettime)(CLOCK_MONOTONIC, &b));
   REQUIRE(b.tv_sec - a.tv_sec >= 0 && b.tv_sec - a.tv_sec < 5);
-  int count = 9;
-  REQUIRE(nx_resolve_addrs("localhost", 80, 0, 0, NULL, NULL, &count) ==
-              NET_FAILED &&
-          !count);
+  const int file = own_open("/dev/zero", O_RDONLY);
+  REQUIRE(file >= 0 && own_read(file, &byte, 1) == 1 && !byte &&
+          !own_close(file));
+  REQUIRE(own_open("/none", O_RDONLY) == -1 && *own_errno_location() == ENOENT);
+  uint64_t one = 0, two = 0;
+  REQUIRE(own_getrandom(&one, 8, 0) == 8 && own_getrandom(&two, 8, 0) == 8 &&
+          one != two);
 }
 int main(void) {
   order();
   addresses();
+  written();
   texts();
   memory();
   kernel();

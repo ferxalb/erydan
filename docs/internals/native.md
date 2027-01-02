@@ -25,7 +25,7 @@ The native backend accepts the following EryIR 16 operations on the types allowe
 | streams | READ_IN, WRITE_OUT, WRITE_ERR |
 | arguments, files | ARG_COUNT, ARG_GET, READ_FILE, CREATE_FILE |
 | sockets, clock | CLOCK, NET_LISTEN, NET_CONNECT, NET_WAIT, NET_READABLE, NET_WRITABLE, NET_ACCEPT, NET_RECEIVE, NET_SEND, NET_CLOSE |
-| scalable networking and TLS ([on Linux](#stdnetx-on-linux) without TLS and names) | NETX_BIND, NETX_CONNECT, NETX_ACCEPT, NETX_RECV, NETX_SEND, NETX_WAIT, NETX_CTL, NETX_TLS_CONFIG, NETX_RESOLVE |
+| scalable networking and TLS ([on Linux](#stdnetx-on-linux) without TLS) | NETX_BIND, NETX_CONNECT, NETX_ACCEPT, NETX_RECV, NETX_SEND, NETX_WAIT, NETX_CTL, NETX_TLS_CONFIG, NETX_RESOLVE |
 | snapshot store (not in a library: `E504`) | STORE_READ, STORE_COMMIT |
 | random bytes, time of day and settings (not in a library) | ENTROPY, WALL_CLOCK, SETTING |
 | bulk bytes | PUT_BYTES, FIND_BYTE, COUNT_BYTE, EQUAL_BYTES, PREFIX_BYTES, COUNT_WORDS, FIND_PAIR |
@@ -383,9 +383,9 @@ The driver takes the option on every host with files, also where no linker for t
 
 ## std::netx on Linux
 
-The nine operations are calls of functions `ery_netx_*` by [System V AMD64](#libraries), as on macOS. The object names each of them that is called as an undefined global symbol, after its own, and a program without them has the object that it always had. The functions are in `libery_netx_linux.a`, which is made when Erydan is built: the files of runtime/netx that macOS has too, without those for names of hosts, compiled without a C library, stack protector or thread storage, over runtime/netx/netx_linux.c, which has what they take from the system as calls of the kernel. The driver finds it beside itself or, from where it was installed, in the directory of libraries that CMake was given, `../lib/erydan` unless that was `lib64` or another, and gives it to the linker. The decision is [ADR 036](../adr/036-netx-on-linux.md).
+The nine operations are calls of functions `ery_netx_*` by [System V AMD64](#libraries), as on macOS. The object names each of them that is called as an undefined global symbol, after its own, and a program without them has the object that it always had. The functions are in `libery_netx_linux.a`, which is made when Erydan is built: the files of runtime/netx that macOS has too, without the one for names of hosts, compiled without a C library, stack protector or thread storage, over runtime/netx/netx_linux.c, which has what they take from the system as calls of the kernel. The driver finds it beside itself or, from where it was installed, in the directory of libraries that CMake was given, `../lib/erydan` unless that was `lib64` or another, and gives it to the linker. Names of hosts are found by runtime/netx/netx_names.c, which has the files, the sockets and the time, and by tooling/erydan/resolver.ery, which reads what they give. That one is a part in Erydan, compiled by `stage` to machine code that the witness accepts, and lies in the archive too. The decisions are [ADR 036](../adr/036-netx-on-linux.md) and [ADR 043](../adr/043-names-on-linux.md).
 
-A program is refused with E504 where `main` reaches `NETX_RESOLVE` or `NETX_TLS_CONFIG`, and with `--no-linker`. `needs_names` in compiler/ir/streams.c says which programs the driver gives to C if no backend is named. It is a choice and no rule: what it takes for native works or says `Failed`.
+A program is refused with E504 where `main` reaches `NETX_TLS_CONFIG`, and with `--no-linker`. `needs_tls` in compiler/ir/streams.c says which programs the driver gives to C if no backend is named. It is a choice and no rule: what it takes for native works or says `Failed`.
 
 `witness_object` accepts undefined symbols of these nine names alone, each once, and requires that each call names the function that the operation means. Calls from the runtime of Erydan, whose digests are what they were, are refused. The file of the linker has more in it than the object, so `witness_image` requires:
 

@@ -375,11 +375,10 @@ bool uses_ambient(const Program *);
 /* Whether these give all that the program has operations for. Otherwise E030 for
    random bytes, E031 for the time of day or E032 for the settings. */
 bool ambient_permitted(const Program *, const Ambient *, Error *);
-/* Whether main can reach what std::netx has only with the names of hosts and
-   the TLS of a system: a connection, a resolution, a TLS setting, or a listener
-   whose host is not a literal address. A connection counts whatever its host
-   is. */
-bool needs_names(const Program *);
+/* Whether the program may use the TLS of std::netx, which only the system has:
+   main can reach a setting of TLS, or a connection whose flags are not known to
+   be without it. A listener has TLS only after such a setting. */
+bool needs_tls(const Program *);
 /* Runs a program. One that uses anything of the host is refused before it
    starts, as nothing here permits that. */
 bool evaluate(const Program *, uint64_t *, Error *);

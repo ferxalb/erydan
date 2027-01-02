@@ -193,7 +193,7 @@ Every module is [written in Erydan](compiler/std/).
 
 | System | Interpreter and C backend | Native backend |
 | --- | --- | --- |
-| Linux x86_64 | yes | yes, except names of hosts and TLS |
+| Linux x86_64 | yes | yes, except TLS |
 | Linux arm64 | yes | no |
 | macOS x86_64 | yes | yes |
 | macOS arm64 | yes | yes |

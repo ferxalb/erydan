@@ -1,0 +1,361 @@
+fn nowhere() -> u64 { 0xffffffff }
+fn ignored() -> u64 { 1 << 32 }
+fn cut_short() -> u64 { 2 << 32 }
+fn no_such() -> u64 { 3 << 32 }
+fn trouble() -> u64 { 4 << 32 }
+
+fn lower(c: u8) -> u8 {
+    if c >= 65u8 && c <= 90u8 { return c + 32u8 }
+    c
+}
+
+fn same_text(a: u8[], b: u8[]) -> bool {
+    if len(a) != len(b) { return false }
+    let mut i = 0
+    while i < len(a) {
+        if lower(a[i]) != lower(b[i]) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn two(b: u8[], at: u64) -> u64 {
+    (cast(u64, b[at]) << 8) | cast(u64, b[at + 1])
+}
+
+pub fn question(host: u8[], kind: u64, id: u64, out: mut u8[]) -> u64 {
+    let mut n = len(host)
+    if n > 0 {
+        if host[n - 1] == 46u8 { n = n - 1 }
+    }
+    if n == 0 || n > 253 || len(out) < n + 18 || kind > 65535 { return 0 }
+    let mut i = 0
+    while i < 12 {
+        out[i] = 0u8
+        i = i + 1
+    }
+    out[0] = cast(u8, (id >> 8) & 255)
+    out[1] = cast(u8, id & 255)
+    out[2] = 1u8
+    out[5] = 1u8
+    let mut head = 12
+    let mut size = 0
+    i = 0
+    while i < n {
+        let c = host[i]
+        if c == 46u8 {
+            if size == 0 { return 0 }
+            out[head] = cast(u8, size)
+            head = head + size + 1
+            size = 0
+        } else {
+            if c <= 32u8 || c >= 127u8 || size == 63 { return 0 }
+            size = size + 1
+            out[head + size] = c
+        }
+        i = i + 1
+    }
+    if size == 0 { return 0 }
+    out[head] = cast(u8, size)
+    let end = head + size + 1
+    out[end] = 0u8
+    out[end + 1] = cast(u8, kind >> 8)
+    out[end + 2] = cast(u8, kind & 255)
+    out[end + 3] = 0u8
+    out[end + 4] = 1u8
+    end + 5
+}
+
+fn label(b: u8[], from: u64) -> u64 {
+    let mut at = from
+    while at < len(b) {
+        let c = b[at]
+        if c < 64u8 { return at }
+        if c < 192u8 || at + 1 >= len(b) { return nowhere() }
+        let to = ((cast(u64, c) & 63) << 8) | cast(u64, b[at + 1])
+        if to >= at { return nowhere() }
+        at = to
+    }
+    nowhere()
+}
+
+fn past(b: u8[], from: u64) -> u64 {
+    let mut at = from
+    while at < len(b) {
+        let c = b[at]
+        if c == 0u8 { return at + 1 }
+        if c >= 192u8 {
+            if at + 1 < len(b) { return at + 2 }
+            return nowhere()
+        }
+        if c >= 64u8 { return nowhere() }
+        at = at + 1 + cast(u64, c)
+    }
+    nowhere()
+}
+
+fn same_name(b: u8[], first: u64, second: u64) -> bool {
+    let mut p = first
+    let mut q = second
+    let mut labels = 0
+    while labels < 128 {
+        p = label(b, p)
+        q = label(b, q)
+        if p == nowhere() || q == nowhere() { return false }
+        if b[p] != b[q] { return false }
+        let n = cast(u64, b[p])
+        if n == 0 { return true }
+        if p + 1 + n > len(b) || q + 1 + n > len(b) { return false }
+        if !same_text(b[p + 1..p + 1 + n], b[q + 1..q + 1 + n]) { return false }
+        p = p + 1 + n
+        q = q + 1 + n
+        labels = labels + 1
+    }
+    false
+}
+
+pub fn answer(b: u8[], sent: u8[], out: mut u8[]) -> u64 {
+    let n = len(sent)
+    if n < 17 || len(b) < n { return ignored() }
+    if b[0] != sent[0] || b[1] != sent[1] { return ignored() }
+    if b[2] & 0xf8u8 != 0x80u8 || two(b, 4) != 1 { return ignored() }
+    if !same_text(b[12..n], sent[12..n]) { return ignored() }
+    if b[2] & 2u8 != 0u8 { return cut_short() }
+    let code = b[3] & 15u8
+    if code == 3u8 { return no_such() }
+    if code != 0u8 { return trouble() }
+    let kind = two(sent, n - 4)
+    let mut size = 4
+    if kind == 28 { size = 16 }
+    let records = two(b, 6)
+    let mut name = 12
+    let mut hops = 0
+    while hops < 16 {
+        let mut at = n
+        let mut count = 0
+        let mut alias = nowhere()
+        let mut k = 0
+        while k < records {
+            let head = past(b, at)
+            if head == nowhere() || head + 10 > len(b) { return trouble() }
+            let data = head + 10
+            let bytes = two(b, head + 8)
+            if data + bytes > len(b) { return trouble() }
+            if two(b, head + 2) == 1 && same_name(b, at, name) {
+                let what = two(b, head)
+                if what == kind && bytes == size && (count + 1) * size <= len(out) {
+                    let mut i = 0
+                    while i < size {
+                        out[count * size + i] = b[data + i]
+                        i = i + 1
+                    }
+                    count = count + 1
+                }
+                if what == 5 && alias == nowhere() && past(b, data) == data + bytes { alias = data }
+            }
+            at = data + bytes
+            k = k + 1
+        }
+        if count > 0 { return count }
+        if alias == nowhere() { return no_such() }
+        name = alias
+        hops = hops + 1
+    }
+    trouble()
+}
+
+fn blank(c: u8) -> bool { c == 32u8 || c == 9u8 || c == 13u8 }
+
+fn line_end(t: u8[], from: u64) -> u64 {
+    let mut at = from
+    while at < len(t) {
+        if t[at] == 10u8 { return at }
+        at = at + 1
+    }
+    at
+}
+
+fn word(t: u8[], from: u64, end: u64) -> u64 {
+    let mut at = from
+    while at < end && blank(t[at]) { at = at + 1 }
+    let start = at
+    if at < end {
+        if t[at] == 35u8 { return 0 }
+    }
+    while at < end && !blank(t[at]) && t[at] != 35u8 { at = at + 1 }
+    (start << 32) | (at - start)
+}
+fn begin(w: u64) -> u64 { w >> 32 }
+fn behind(w: u64) -> u64 { (w >> 32) + (w & 0xffffffff) }
+
+pub fn listed(t: u8[], host: u8[], from: u64) -> u64 {
+    let mut n = len(host)
+    if n > 1 {
+        if host[n - 1] == 46u8 { n = n - 1 }
+    }
+    let mut at = 0
+    if from > 0 {
+        if from >= len(t) { return 0 }
+        at = line_end(t, from) + 1
+    }
+    while at < len(t) {
+        let end = line_end(t, at)
+        let first = word(t, at, end)
+        let mut w = first
+        while w & 0xffffffff != 0 {
+            w = word(t, behind(w), end)
+            if w & 0xffffffff != 0 {
+                if same_text(t[begin(w)..behind(w)], host[..n]) { return first }
+            }
+        }
+        at = end + 1
+    }
+    0
+}
+
+pub fn nameserver(t: u8[], from: u64) -> u64 {
+    let mut at = 0
+    if from > 0 {
+        if from >= len(t) { return 0 }
+        at = line_end(t, from) + 1
+    }
+    while at < len(t) {
+        let end = line_end(t, at)
+        let first = word(t, at, end)
+        if same_text(t[begin(first)..behind(first)], b"nameserver") {
+            let w = word(t, behind(first), end)
+            if w & 0xffffffff != 0 { return w }
+        }
+        at = end + 1
+    }
+    0
+}
+
+pub fn search_domain(t: u8[], nth: u64) -> u64 {
+    let mut at = 0
+    let mut found = 0
+    while at < len(t) {
+        let end = line_end(t, at)
+        let first = word(t, at, end)
+        let domain = same_text(t[begin(first)..behind(first)], b"domain")
+        if domain || same_text(t[begin(first)..behind(first)], b"search") {
+            let mut w = word(t, behind(first), end)
+            if w & 0xffffffff != 0 {
+                found = 0
+                let mut seen = 0
+                while w & 0xffffffff != 0 {
+                    if seen == nth { found = w }
+                    seen = seen + 1
+                    w = word(t, behind(w), end)
+                    if domain { w = 0 }
+                }
+            }
+        }
+        at = end + 1
+    }
+    found
+}
+
+fn setting(t: u8[], what: u8[], nth: u64) -> u64 {
+    let mut at = 0
+    let mut seen = 0
+    while at < len(t) {
+        let end = line_end(t, at)
+        let mut w = word(t, at, end)
+        if same_text(t[begin(w)..behind(w)], what) {
+            w = word(t, behind(w), end)
+            while w & 0xffffffff != 0 {
+                if seen == nth { return w }
+                seen = seen + 1
+                w = word(t, behind(w), end)
+            }
+        }
+        at = end + 1
+    }
+    0
+}
+
+fn zeros(a: u8[], n: u64) -> bool {
+    let mut i = 0
+    while i < n {
+        if a[i] != 0u8 { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn mapped(a: u8[]) -> bool { zeros(a, 10) && a[10] == 255u8 && a[11] == 255u8 }
+
+fn scope(a: u8[]) -> u64 {
+    if mapped(a) {
+        if a[12] == 127u8 || a[12] == 169u8 && a[13] == 254u8 { return 2 }
+        return 14
+    }
+    if a[0] == 255u8 { return cast(u64, a[1] & 15u8) }
+    if zeros(a, 15) && a[15] == 1u8 { return 2 }
+    if a[0] == 254u8 {
+        if a[1] & 0xc0u8 == 0x80u8 { return 2 }
+        if a[1] & 0xc0u8 == 0xc0u8 { return 5 }
+    }
+    14
+}
+
+fn policy(a: u8[]) -> u64 {
+    if mapped(a) { return (35 << 8) | 4 }
+    if zeros(a, 12) {
+        if zeros(a, 15) && a[15] == 1u8 { return 50 << 8 }
+        return (1 << 8) | 3
+    }
+    let head = two(a, 0)
+    if head == 0x2002 { return (30 << 8) | 2 }
+    if head == 0x2001 && two(a, 2) == 0 { return (5 << 8) | 5 }
+    if head & 0xfe00 == 0xfc00 { return (3 << 8) | 13 }
+    if head & 0xffc0 == 0xfec0 { return (1 << 8) | 11 }
+    if head == 0x3ffe { return (1 << 8) | 12 }
+    (40 << 8) | 1
+}
+
+pub fn rank(source: u8[], to: u8[]) -> u64 {
+    if len(source) != 16 || len(to) != 16 { return 1 << 32 }
+    let mut r = 0
+    if scope(source) != scope(to) { r = 1 << 17 }
+    let p = policy(to)
+    if policy(source) & 255 != p & 255 { r = r | (1 << 16) }
+    r | ((255 - (p >> 8)) << 8) | scope(to)
+}
+
+pub fn option(t: u8[], name: u8[], otherwise: u64, most: u64) -> u64 {
+    let mut value = otherwise
+    let mut nth = 0
+    let mut w = setting(t, b"options", 0)
+    while w != 0 {
+        let from = begin(w)
+        let end = behind(w)
+        let digits = from + len(name) + 1
+        if digits < end {
+            if t[digits - 1] == 58u8 && same_text(t[from..digits - 1], name) {
+                let mut v = 0
+                let mut right = true
+                let mut i = digits
+                while i < end {
+                    let c = t[i]
+                    if c < 48u8 || c > 57u8 {
+                        right = false
+                    } else {
+                        if v <= most { v = v * 10 + cast(u64, c - 48u8) }
+                    }
+                    i = i + 1
+                }
+                if right {
+                    value = v
+                    if v > most { value = most }
+                }
+            }
+        }
+        nth = nth + 1
+        w = setting(t, b"options", nth)
+    }
+    value
+}
+
+fn main() { 0 }

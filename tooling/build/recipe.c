@@ -26,8 +26,8 @@ typedef struct {
   bool archive;
 } Product;
 /* A file of C that holds files as bytes. With `as` its compile has the settings
-   of that group and it holds the files of the `starter` lines, and otherwise the
-   standard library. */
+   of that group and it holds the files of the `starter` lines, and otherwise
+   the standard library. */
 typedef struct {
   const char *group, *out, *in, *as;
 } Template;
@@ -41,8 +41,8 @@ typedef struct {
   Product product[16];
   unsigned nsources, nparts, nflags, nproducts, nstd, ngoals;
   const char *cflag[TOKENS], *std[TOKENS], *goal[16];
-  unsigned ncflags, nframeworks;
-  const char *framework[16];
+  unsigned ncflags, nframeworks, nlibraries;
+  const char *framework[16], *library[16], *apart;
   const char *version, *keys, *maker;
   char version_text[32], keys_text[320];
 } Recipe;
@@ -98,11 +98,22 @@ static bool read_keys(Recipe *r, char *text) {
   return true;
 }
 static bool read_lines(Build *, Recipe *, const char *file, unsigned depth);
+/* Whether a line holds here, without the word that says where it does. */
+static bool of_this_host(const Build *b, char **line) {
+  static const char *const words[] = {"macos ", "linux ", "openssl "};
+  const bool holds[] = {b->macos, !b->macos, b->openssl};
+  for (unsigned k = 0; k < 3; k++)
+    if (!strncmp(*line, words[k], strlen(words[k]))) {
+      *line += strlen(words[k]);
+      return holds[k];
+    }
+  return true;
+}
 static bool one_line(Build *b, Recipe *r, char *line, unsigned depth) {
   char *token[TOKENS];
   unsigned n = 0;
-  if (!strncmp(line, "macos ", 6)) /* which is the host of this build */
-    line += 6;
+  if (!of_this_host(b, &line))
+    return true;
   /* The value of a definition is the rest of the line, blanks and all. */
   if (!strncmp(line, "define ", 7)) {
     char *who = line + 7, *value = strchr(who, ' ');
@@ -180,12 +191,27 @@ static bool one_line(Build *b, Recipe *r, char *line, unsigned depth) {
     return true;
   }
   if (!strcmp(verb, "frameworks")) {
-    for (unsigned k = 1; k < n && r->nframeworks < 16; k++)
+    if (n - 1 > 16 - r->nframeworks)
+      return false;
+    for (unsigned k = 1; k < n; k++)
       r->framework[r->nframeworks++] = token[k];
     return true;
   }
+  if (!strcmp(verb, "libraries")) {
+    if (n - 1 > 16 - r->nlibraries)
+      return false;
+    for (unsigned k = 1; k < n; k++)
+      r->library[r->nlibraries++] = token[k];
+    return true;
+  }
+  if (!strcmp(verb, "apart") && n == 2 && !r->apart) {
+    r->apart = token[1];
+    return true;
+  }
   if (!strcmp(verb, "goal")) {
-    for (unsigned k = 1; k < n && r->ngoals < 16; k++)
+    if (n - 1 > 16 - r->ngoals)
+      return false;
+    for (unsigned k = 1; k < n; k++)
       r->goal[r->ngoals++] = token[k];
     return true;
   }
@@ -275,12 +301,15 @@ static const Part *part_of(const Recipe *r, const char *wrapper) {
       return &r->part[k];
   return NULL;
 }
-/* The compile of a source, made once however many programs have it. */
+/* The compile of a source, made once however many programs have it, and once
+   more for the group that is apart. */
 static bool compile_of(Build *b, const Recipe *r, const char *source,
                        const char *group, uint32_t *object) {
   char name[1024];
   const bool product = !strncmp(source, "@/", 2);
-  snprintf(name, sizeof name, "@/obj/%s.o", product ? source + 2 : source);
+  const bool apart = r->apart && !strcmp(r->apart, group);
+  snprintf(name, sizeof name, "@/obj/%s%s%s.o", apart ? group : "",
+           apart ? "/" : "", product ? source + 2 : source);
   const uint32_t before = b->npaths;
   *object = path_of(b, name);
   if (*object < before)
@@ -418,6 +447,9 @@ static bool graph_of(Build *b, Recipe *r) {
       network |= !strcmp(p->member[j], "@/libery_netx.a");
     for (unsigned j = 0; !p->archive && network && j < r->nframeworks; j++)
       if (!add_word(b, "-framework") || !add_word(b, r->framework[j]))
+        return false;
+    for (unsigned j = 0; !p->archive && network && j < r->nlibraries; j++)
+      if (!add_word(b, filled(b, r, r->library[j], "-l")))
         return false;
     a->nflag = b->nwords - a->flag;
     snprintf(path, sizeof path, "@/%s", p->name);

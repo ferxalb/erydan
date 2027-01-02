@@ -147,6 +147,13 @@ and `built_parts` (`3.52 s`) passed on `macOS 26 x86_64`, Release (incremental
 `tests/defects.cmake`, and the `exhaustive.yml` jobs named by
 `tooling/affected.cmake`.
 
+`tests/conformance/store_race.c` of 95e3b4f did not compile on Linux: `usleep`
+was not declared and the result of `read` was ignored, so the gates stopped at
+the build. With both corrected, the 107 suites of the `local` profile passed on
+`Ubuntu 24 x86_64`, Release. Not run there: sanitizers, `bootstrap`, and what
+`tooling/affected.cmake` names for ADR 038. The correction was not built on
+macOS.
+
 A review of the store then found, and the suites named now cover:
 
 - `templates/api` took a slot for each note for good, so the 65th creation was

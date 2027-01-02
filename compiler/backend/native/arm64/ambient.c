@@ -1,6 +1,6 @@
 /* What a program for ARM64 on macOS has for std::random, std::time and
    std::config (ADR 039). x64/ambient.c says what each routine promises. Here
-   the operands are in x0 to x3 and the result is in x0, and they keep x19 to x29
+   the operands are in x0 to x3 and the result is in x8, and they keep x19 to x29
    and the stack. They were written as instructions, from no other language.
    check/runtimes.c knows each by its digest. */
 #include "backend/native/arm64/arm64.h"
@@ -25,9 +25,9 @@ static const uint32_t entropy[] = {
     0xd10006d6, /* 44: sub x22, x22, #0x1 */
     0x38366abf, /* 48: strb wzr, [x21, x22] */
     0x17fffffd, /* 4c: b 0x40 */
-    0xd2c000e0, /* 50: mov x0, #0x700000000 */
+    0xd2c000e8, /* 50: mov x8, #0x700000000 */
     0x14000002, /* 54: b 0x5c */
-    0xaa1603e0, /* 58: mov x0, x22 */
+    0xaa1603e8, /* 58: mov x8, x22 */
     0xa9425bf5, /* 5c: ldp x21, x22, [sp, #0x20] */
     0xa94153f3, /* 60: ldp x19, x20, [sp, #0x10] */
     0xa8c37bfd, /* 64: ldp x29, x30, [sp], #0x30 */
@@ -48,9 +48,9 @@ static const uint32_t wall_clock[] = {
     0x540000a2, /* 2c: b.hs 0x40 */
     0x5299400a, /* 30: mov w10, #0xca00 */
     0x72a7734a, /* 34: movk w10, #0x3b9a, lsl #16 */
-    0x9b0a2500, /* 38: madd x0, x8, x10, x9 */
+    0x9b0a2508, /* 38: madd x8, x8, x10, x9 */
     0x14000002, /* 3c: b 0x44 */
-    0xd2800000, /* 40: mov x0, #0x0 */
+    0xd2800008, /* 40: mov x8, #0x0 */
     0xa9417bfd, /* 44: ldp x29, x30, [sp, #0x10] */
     0x910083ff, /* 48: add sp, sp, #0x20 */
     0xd65f03c0, /* 4c: ret */
@@ -115,7 +115,7 @@ static const uint32_t setting[] = {
     0x91000400, /* e0: add x0, x0, #0x1 */
     0xf140401f, /* e4: cmp x0, #0x10, lsl #12 */
     0x54ffff89, /* e8: b.ls 0xd8 */
-    0xd2c00060, /* ec: mov x0, #0x300000000 */
+    0xd2c00068, /* ec: mov x8, #0x300000000 */
     0xd65f03c0, /* f0: ret */
     0xeb03001f, /* f4: cmp x0, x3 */
     0x54000128, /* f8: b.hi 0x11c */
@@ -126,13 +126,15 @@ static const uint32_t setting[] = {
     0x382a684b, /* 10c: strb w11, [x2, x10] */
     0x9100054a, /* 110: add x10, x10, #0x1 */
     0x17fffffb, /* 114: b 0x100 */
-    0xd65f03c0, /* 118: ret */
-    0xb25f0000, /* 11c: orr x0, x0, #0x200000000 */
+    0x14000007, /* 118: b 0x134 */
+    0xb25f0008, /* 11c: orr x8, x0, #0x200000000 */
     0xd65f03c0, /* 120: ret */
-    0xd2c00020, /* 124: mov x0, #0x100000000 */
+    0xd2c00028, /* 124: mov x8, #0x100000000 */
     0xd65f03c0, /* 128: ret */
-    0xd2c00080, /* 12c: mov x0, #0x400000000 */
+    0xd2c00088, /* 12c: mov x8, #0x400000000 */
     0xd65f03c0, /* 130: ret */
+    0xaa0003e8, /* 134: mov x8, x0 */
+    0xd65f03c0, /* 138: ret */
 };
 static const ArmJoint random_joint[] = {{0x38, EXTERNAL_GETENTROPY}},
                       time_joint[] = {{0x10, EXTERNAL_CLOCK}},

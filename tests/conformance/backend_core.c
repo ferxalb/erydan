@@ -205,7 +205,7 @@ static void test_web_and_netx_contracts(void) {
   REQUIRE(run_ok(
       "import std::http import std::web import std::text fn main(){"
       "let raw=b\"GET /users/7?x=1 HTTP/1.1\\r\\nHost: a\\r\\nContent-Type: application/json; charset=utf-8\\r\\n\\r\\n\" "
-      "let req=http::parse(raw) let ctx=web::context(req,raw,99) "
+      "let req=http::parse(raw) let ctx=web::context(req,raw,18446744073709551615) "
       "if !web::is_route(ctx,raw,http::Method::Get,b\"/users/:id\"){return 1} "
       "let id=web::param(ctx,raw,b\"/users/:id\",0) "
       "if !id.ok || !text::equals(raw[id.start..id.end],b\"7\"){return 2} "
@@ -213,8 +213,15 @@ static void test_web_and_netx_contracts(void) {
       "let mut out=array(u8,256) "
       "let r=web::send_error(out,ctx,422,b\"bad\") "
       "if r.status!=http::Status::Ok {return 4} "
-      "if !text::contains(out[..r.count],b\"X-Request-Id: 99\"){return 5} "
+      "if !text::contains(out[..r.count],b\"Content-Type: application/json\\r\\n"
+      "X-Request-Id: 18446744073709551615\\r\\n"
+      "X-Content-Type-Options: nosniff\\r\\n\"){return 5} "
       "if !text::contains(out[..r.count],b\"{\\\"error\\\":\\\"bad\\\",\\\"status\\\":422}\"){return 6} "
+      "let t=web::send_text(out,ctx,200,b\"plain\") "
+      "if t.status!=http::Status::Ok || "
+      "!text::contains(out[..t.count],b\"Content-Type: text/plain\\r\\n"
+      "X-Request-Id: 18446744073709551615\\r\\n"
+      "X-Content-Type-Options: nosniff\\r\\n\"){return 7} "
       "0}") == 0);
   /* std::netx requires net permission (E017), and is native wherever there is a
      native backend. */

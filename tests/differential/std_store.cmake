@@ -237,6 +237,23 @@ foreach(mode IN LISTS modes)
   # no such call (45 ENOTSUP, 25 ENOTTY, 22 EINVAL) does fsync take its place. An
   # error of the disk (5 EIO) is one of the commit, and fsync cannot hide it.
   if(sync_tool)
+    set(first "${work}/first-open-${mode}")
+    file(MAKE_DIRECTORY "${first}")
+    foreach(error 2 5)
+      if(error STREQUAL "2")
+        set(want 3)
+      else()
+        set(want 6)
+      endif()
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+        "DYLD_INSERT_LIBRARIES=${sync_tool}" "STORE_LOCK_OPEN_ERROR=${error}"
+        "STORE_SYNC_LOG=${first}.log" "ERYDAN_STORE_DIR=${first}"
+        ${run_cmd} init TIMEOUT 15 RESULT_VARIABLE rc)
+      if(NOT rc STREQUAL want OR EXISTS "${first}.log" OR
+         EXISTS "${first}/snapshot.ery" OR EXISTS "${first}/snapshot.tmp")
+        message(FATAL_ERROR "${mode}: lock open error ${error} expected ${want} before publication, got ${rc}")
+      endif()
+    endforeach()
     foreach(case "none 0 FF" "45 0 FsFs" "25 0 FsFs" "22 0 FsFs" "5 6 F")
       string(REPLACE " " ";" case "${case}")
       list(GET case 0 error)

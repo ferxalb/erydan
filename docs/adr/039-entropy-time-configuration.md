@@ -76,3 +76,5 @@ The runtimes exist in forms for what a program uses, and one more choice would d
 1. The C backend refuses these operations, with the price above.
 2. A built program is not held to the names. Its operator chooses its environment, and a list inside of the program would be a second copy of the manifest.
 3. Random bytes need a grant. They give a program no access, but its runs no longer repeat, and `inspect` should say so.
+4. Importing all standard modules fits the program's declaration budget. The
+   declaration limit is now 80. The EryIR type encoding is unchanged.

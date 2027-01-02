@@ -85,7 +85,7 @@ static unsigned found(const IR *p, unsigned op) {
   for (unsigned j = 0; j < p->count; j++)
     if (p->ins[j].op == op)
       return j;
-  REQUIRE(!"the operation is there");
+  REQUIRE(false);
   return 0;
 }
 static void test_validator(void) {

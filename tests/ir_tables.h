@@ -60,4 +60,14 @@ static inline bool lacks_arguments(const Program *p, const Error *e) {
          (e->code == 31 && uses_effect(p, EFFECT_WALL_CLOCK)) ||
          (e->code == 32 && uses_effect(p, EFFECT_SETTING));
 }
+/* The C backend must refuse ambient operations without writing any output. */
+static inline bool emits_or_refuses_ambient(const Program *p, FILE *sink) {
+  bool ambient = false;
+  for (unsigned j = 0; j < p->ir.count; j++) {
+    const unsigned op = p->ir.ins[j].op;
+    ambient |= op == ENTROPY || op == WALL_CLOCK || op == SETTING;
+  }
+  const bool emitted = emit_c(p, sink);
+  return ambient ? !emitted && ftell(sink) == 0 : emitted;
+}
 #endif

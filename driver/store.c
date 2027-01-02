@@ -97,6 +97,11 @@ static StoreMoved store_commit(void *ctx, uint64_t expected,
     return (StoreMoved){STORE_FAILED, 0};
   const int lock_fd =
       open_rel(dirfd, "snapshot.lock", O_WRONLY | O_CREAT, 0600);
+#ifdef __APPLE__
+  /* Concurrent first opens can report ENOENT even with O_CREAT. */
+  if (lock_fd < 0 && errno == ENOENT)
+    return (StoreMoved){STORE_BUSY, 0};
+#endif
   if (lock_fd < 0)
     return (StoreMoved){errno == ELOOP || errno == ENXIO ? STORE_INVALID
                                                          : STORE_FAILED,

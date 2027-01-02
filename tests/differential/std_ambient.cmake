@@ -267,7 +267,7 @@ macro(goes mode name)
   elseif("${mode}" STREQUAL "native")
     set(command "${work}/${name}-native" ${ARGN})
   else()
-    set(command "${cli}" run "${work}/${name}.ery" ${${name}_needs} -- ${ARGN})
+    set(command "${cli}" run "${work}/${name}.ery" --edition classic ${${name}_needs} -- ${ARGN})
   endif()
   # CMake itself cannot give a variable without a value.
   execute_process(COMMAND env EMPTY= ${command} TIMEOUT 60 RESULT_VARIABLE rc

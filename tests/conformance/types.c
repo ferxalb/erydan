@@ -347,9 +347,12 @@ static void limit_types(void) {
     n = 0;
     for (unsigned k = 0; k < TYPES + extra; k++)
       n += (size_t)snprintf(s + n, sizeof s - n, "enum E%u:u8{A=0}", k);
-    snprintf(s + n, sizeof s - n, M "0}");
+    snprintf(s + n, sizeof s - n, M "cast(u64,cast(u8,E%u::A))}", TYPES - 1);
     Program *p = build(s, &e);
-    REQUIRE(extra ? !p && e.code == 2 : !!p);
+    uint64_t value = 1;
+    REQUIRE(extra ? !p && e.code == 2
+                  : p && p->ir.nt == TYPES && evaluate(p, &value, &e) &&
+                        value == 0);
     release(p);
   }
   /* Fields per struct. */

@@ -260,7 +260,7 @@ static const uint32_t store[] = {
     0xaa1503e0, /* 3bc: mov x0, x21 */
     0x97ffffbc, /* 3c0: bl 0x2b0 */
     0xaa0003f4, /* 3c4: mov x20, x0 */
-    0xb7f801a0, /* 3c8: tbnz x0, #0x3f, 0x3fc */
+    0xb7f82200, /* 3c8: tbnz x0, #0x3f, 0x808 */
     0x910023e1, /* 3cc: add x1, sp, #0x8 */
     0xaa1403e0, /* 3d0: mov x0, x20 */
     0x94000000, /* 3d4: bl _fstat */
@@ -534,6 +534,11 @@ static const uint32_t store[] = {
     0xa9417bfd, /* 7fc: ldp x29, x30, [sp, #0x10] */
     0xa8c24ff4, /* 800: ldp x20, x19, [sp], #0x20 */
     0xd65f03c0, /* 804: ret */
+    /* A concurrent first open of snapshot.lock can report ENOENT on macOS. */
+    0xb1000a9f, /* 808: cmn x20, #ENOENT */
+    0x54ffdf81, /* 80c: b.ne 0x3fc */
+    0xd2c00060, /* 810: mov x0, #0x300000000 (STORE_BUSY) */
+    0x17ffff7b, /* 814: b 0x600 */
 };
 static const ArmJoint store_joint[] = {
     {0x4c, EXTERNAL_SIGACTION},

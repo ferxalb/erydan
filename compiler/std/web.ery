@@ -55,16 +55,18 @@ fn base_headers(buf: mut u8[], req_id: u64, ctype: u8[]) {
     text::append(buf, at, b"\r\nX-Content-Type-Options: nosniff\r\n")
 }
 
-pub fn send_json(out: mut u8[], ctx: Context, code: u64, body: u8[]) {
-    let mut hdr = array(u8, 160)
-    let hn = base_headers(hdr, ctx.req_id, b"application/json")
+fn send_body(out: mut u8[], ctx: Context, code: u64, body: u8[], ctype: u8[]) {
+    let mut hdr = array(u8, 101)
+    let hn = base_headers(hdr, ctx.req_id, ctype)
     http::respond(out, code, hdr[..hn], body, ctx.head, ctx.close)
 }
 
+pub fn send_json(out: mut u8[], ctx: Context, code: u64, body: u8[]) {
+    send_body(out, ctx, code, body, b"application/json")
+}
+
 pub fn send_text(out: mut u8[], ctx: Context, code: u64, body: u8[]) {
-    let mut hdr = array(u8, 160)
-    let hn = base_headers(hdr, ctx.req_id, b"text/plain")
-    http::respond(out, code, hdr[..hn], body, ctx.head, ctx.close)
+    send_body(out, ctx, code, body, b"text/plain")
 }
 
 pub fn send_error(out: mut u8[], ctx: Context, code: u64, msg: u8[]) {
@@ -89,7 +91,7 @@ pub fn send_allow(out: mut u8[], ctx: Context, allow: u8[]) {
 
 pub fn send_parse_error(out: mut u8[], st: http::Status) {
     let code = http::code_of(st)
-    let mut body = array(u8, 128)
+    let mut body = array(u8, 64)
     let mut w = json::writer_new()
     w = json::begin_obj(body, w)
     w = json::field_string(body, w, b"error", b"bad request")

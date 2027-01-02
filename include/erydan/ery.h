@@ -30,7 +30,7 @@ enum {
   HEAP_CELLS = 1 << 20,   /* live buffer elements, part of program meaning */
   ALLOCS = 4096,          /* live buffer allocations, part of program meaning */
   FUEL = 10000000,        /* interpreter only, not part of program meaning */
-  TYPES = 64,             /* struct and enum declarations */
+  TYPES = 80,             /* struct and enum declarations */
   FIELDS = 256,           /* struct fields */
   MEMBERS = 32,           /* fields per struct */
   VARIANTS = 256,         /* enum variants */

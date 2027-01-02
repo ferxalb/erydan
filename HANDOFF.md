@@ -167,18 +167,41 @@ states, a log of records) is recommended for a later version. Nothing of it is
 built. Its first step is the budget of memory.
 
 [ADR 039](docs/adr/039-entropy-time-configuration.md) (random bytes, time of day,
-settings, EryIR 16) is **written and has never been compiled or run**. No suite,
-gate or planted defect has seen it, on any host. What is known: the bytes of the
-nine routines are those of their listings, their digests were computed from them,
-and every planted defect of `tests/defects*.cmake` finds its text once. Before it
-counts as done: a build without warnings, `ambient`, `std_ambient`, `command`,
-`inspect`, `modules`, `witness`, `runtime`, `sockets`, `macho`, `darwin` and
-`project`, then the `local` gates, a run on macOS arm64 and the checks that
-`tooling/affected.cmake` names. The routines are `ambient.c` in
-`compiler/backend/native/x64` and `arm64`, the host of the interpreter is
-`driver/ambient.c`, and the planted defects are in `tests/defects_ambient.cmake`.
-Not done: sessions and signed tokens in `templates/api`, and `aarch64-linux`,
-which the maintainer left out.
+settings, EryIR 16) builds on `macOS 26 x86_64` in Release. The `std_ambient`
+suite passes on that host with the interpreter, the native program and
+`ery run`. Its launcher case selects Classic explicitly so it reaches the
+developer command. The routines are `ambient.c` in `compiler/backend/native/x64`
+and `arm64`, the host of the interpreter is `driver/ambient.c`, and the planted
+defects are in `tests/defects_ambient.cmake`. The first local run found the
+ARM64 routines returning in `x0` where the private convention reads `x8`.
+After correction, `ambient` passes with modeled execution of all three
+targets on the Intel host. Sessions and signed tokens in
+`templates/api` remain pending. Linux arm64 is outside this native backend work.
+
+Importing all standard modules had exceeded both the fixed array element and
+type declaration limits. `std::web` now shares its fixed response header buffer
+between JSON and text and uses a smaller buffer for its fixed parse error.
+The header uses 101 bytes: 65 for fixed text, at most 16 for the content type
+and 20 for the request ID. The declaration limit is 80 with the same type
+encoding, as recorded in ADR 039 and the grammar. `modules`, `backend_core`,
+`macho_netx`, `types` and `direct` passed in Release on `macOS 26 x86_64`.
+The declared type boundary has a planted validator defect for `types`.
+Review of the C test files above 700 lines found that `modules.c`,
+`resource.c` and `types.c` still cover their existing responsibilities.
+
+Before the store correction, `project` returned 500 for a concurrent first
+creation on `macOS 26 x86_64`. The opening of `snapshot.lock` could report
+`ENOENT` with `O_CREAT`. The macOS host adapters and both native runtimes report
+`Busy` in that case so the existing caller can retry. The rule belongs to the
+host operation since Erydan cannot observe the failed lock open. `project`,
+`store`, `store_darwin` and `std_store` pass on `macOS 26 x86_64`, Release. `std_store`
+compares the interpreter, generated C and native results against the expected
+status for `ENOENT` and `EIO` and checks that neither touches a snapshot.
+Execution on macOS arm64 and Linux x86_64 is pending. The next step of ADR 040
+is still a declared memory budget with startup admission checks.
+The final Release `local` profile passed all 111 suites on `macOS 26 x86_64`.
+`tooling/affected.cmake` selects defects, campaigns, mutation and both macOS
+sanitizer jobs. Those jobs remain pending.
 
 Corrected with them:
 

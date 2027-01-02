@@ -367,6 +367,10 @@ BODY u64 store_commit_body(u64 expected, const u8 *from, u64 n,
   if (at < 0)
     return SAY(FAILED);
   const long lock = opened(at, LOCK, TO_LOCK);
+#ifdef __APPLE__
+  if (lock == -ENOENT)
+    return SAY(BUSY);
+#endif
   if (lock < 0)
     return SAY(unopened(lock));
   Status status;

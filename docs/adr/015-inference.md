@@ -4,7 +4,7 @@ Extends [ADR 013](013-memory.md), whose "no mutable slices" now means no named o
 
 **Whole signatures, one per function.** A function's types may be decided by its body or by its callers, and all calls share them. This needs no copies of functions and no choice among them. The cost is that one function cannot serve two types.
 
-**Candidate sets with unification.** There are 9 primitive types, slices of them and at most 64 declared types, and at most 1,088 unknowns, so a set of candidates per unknown and a table of representatives is enough. It runs inside the existing single pass. A separate typed tree would cost memory and a second walk with nothing yet to use it.
+**Candidate sets with unification.** The original profile had 9 primitive types, slices of them, at most 64 declared types and at most 1,088 unknowns. A set of candidates per unknown and a table of representatives fits in the single pass. [ADR 039](039-entropy-time-configuration.md) raises the declaration limit. A separate typed tree would cost memory and a second walk with nothing yet to use it.
 
 **Numbers do not take a type from context.** [ADR 020](020-context.md) changed this for sources that this rule refuses. A number without a suffix is `u64`, as ADR 014 decided, so it is evidence and never an unknown. A function over `u8` writes `1u8`. Letting numbers adapt would change which programs trap when a distant line changes.
 

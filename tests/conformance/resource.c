@@ -676,7 +676,7 @@ static void random_ir(void) {
       if (!balanced(q, 5000, 0, &v, &e, NULL))
         REQUIRE(expected(e.code) || lacks_arguments(q, &e));
       rewind(sink);
-      REQUIRE(emit_c(q, sink));
+      REQUIRE(emits_or_refuses_ambient(q, sink));
     }
   }
   REQUIRE(accepted > 100 && accepted < 40000);

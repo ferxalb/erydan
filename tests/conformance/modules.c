@@ -367,8 +367,11 @@ static void library_limit(void) {
   uint64_t v;
   Error e;
   Program *p = build(f, 2, &e);
-  REQUIRE(p && p->ir.nm == 2 + STANDARD_MODULES && !evaluate(p, &v, &e) &&
-          e.code == 15);
+  if (!p)
+    fprintf(stderr, "all standard modules: E%03u %s in %u at %u\n",
+            e.code, e.message, e.source, e.at.start);
+  REQUIRE(p && p->ir.nm == 2 + STANDARD_MODULES);
+  REQUIRE(!evaluate(p, &v, &e) && e.code == 15);
   release(p);
 }
 /* `GENERICS` and `GENERICS + 1` declarations across modules. */

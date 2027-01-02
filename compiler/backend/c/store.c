@@ -96,6 +96,9 @@ void store_functions(FILE *out, Reach r) {
             "lock_fd=openat(ery_store_fd,\"snapshot.lock\","
             "O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC,0600);\n"
             "if(lock_fd<0&&errno==EINTR)goto lock_open;\n"
+            "#ifdef __APPLE__\n"
+            "if(lock_fd<0&&errno==ENOENT)return UINT64_C(%" PRIu64 ");\n"
+            "#endif\n"
             "if(lock_fd<0)return (uint64_t)(errno==ELOOP||errno==ENXIO?%d:%d)"
             "<<%d;\n"
             "if(fstat(lock_fd,&st)!=0){why=%d;goto out;}\n"
@@ -162,7 +165,8 @@ void store_functions(FILE *out, Reach r) {
             "return why<<%d|(why==%d?n:0);\n"
             "}\n",
             STORE_FAILED, (uint64_t)STORE_INVALID << OUTCOME_SHIFT,
-            (uint64_t)STORE_FAILED << OUTCOME_SHIFT, STORE_INVALID,
+            (uint64_t)STORE_FAILED << OUTCOME_SHIFT,
+            (uint64_t)STORE_BUSY << OUTCOME_SHIFT, STORE_INVALID,
             STORE_FAILED, OUTCOME_SHIFT, STORE_FAILED, STORE_INVALID,
             STORE_BUSY, STORE_FAILED, STORE_INVALID, STORE_FAILED, STORE_FAILED,
             STORE_INVALID, STORE_FAILED, STORE_INVALID, STORE_FAILED,

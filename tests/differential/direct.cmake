@@ -84,6 +84,21 @@ elseif(target STREQUAL "aarch64-macos")
   set(to ${arm64})
 endif()
 
+# The highest declaration must retain its type through native lowering.
+set(type_limit "${work}/type-limit.ery")
+set(declarations "")
+foreach(k RANGE 1 80)
+  string(APPEND declarations "enum E${k}:u8{Value=${k}}\n")
+endforeach()
+set(body "fn main(){cast(u64,cast(u8,E80::Value))}\n")
+file(WRITE "${type_limit}" "${declarations}${body}")
+expect(0 "\"value\":\"80\"" run "${type_limit}" --json)
+expect(0 "^$" build "${type_limit}" ${to})
+run_native("${exe}" 0 80)
+file(REMOVE "${exe}")
+file(WRITE "${type_limit}" "${declarations}enum E81:u8{Value=81}\n${body}")
+refused(1 "E002.*type limit" build "${type_limit}" ${to})
+
 # result as in compare: a decimal value or a trap.
 function(built source result)
   set(status 0)

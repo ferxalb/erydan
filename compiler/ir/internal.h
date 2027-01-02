@@ -31,6 +31,7 @@ enum {
   TYPE_FIRST = 16,
   BUFFER = 128 /* above every declared type */
 };
+_Static_assert(TYPE_FIRST + TYPES <= BUFFER, "declared type codes fit");
 enum { STRUCT = 1, ENUM };
 enum {
   PARAM = 1,

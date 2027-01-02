@@ -718,6 +718,9 @@ use notes
 def main()
     made = notes.create(web.request(\"POST\", \"/notes\", \"\\{\\\"title\\\":\\\"from-worker\\\"\\}\"))
     print(\"{made.code}\")
+    if made.code == 500
+        print(Text(made.content()))
+    end
     0
 end
 ")

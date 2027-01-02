@@ -184,7 +184,7 @@ void x64_access_runtime(bool with_files, bool with_network, Runtime64 *r,
    needs.store is true: with store_part on macOS and with the bytes of
    store_linux.c, which are fewer, on Linux. */
 enum {
-  STORE_PART = 0x6cf,
+  STORE_PART = 0x6e3,
   STORE_LINUX = 0x654,
   STORE_RUNTIME = ACCESS_RUNTIME + 5 + STORE_PART
 };

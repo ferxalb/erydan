@@ -1,12 +1,14 @@
 /* Stands between a program and the two calls of macOS that bring a file to its
    disk, for std_store (ADR 038). STORE_SYNC_LOG names a file that gets `F` for
    each F_FULLFSYNC and `s` for each fsync. STORE_SYNC_ERROR is the error that
-   every F_FULLFSYNC then has. All other calls go on unchanged. */
+   every F_FULLFSYNC then has. STORE_LOCK_OPEN_ERROR fails the lock open by
+   that error. All other calls go on unchanged. */
 #define _DARWIN_C_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 static void note(char what) {
   const char *path = getenv("STORE_SYNC_LOG");
@@ -33,7 +35,22 @@ static int own_fsync(int fd) {
   note('s');
   return fsync(fd);
 }
+static int own_openat(int fd, const char *name, int flags, ...) {
+  const char *error = getenv("STORE_LOCK_OPEN_ERROR");
+  if (error && !strcmp(name, "snapshot.lock")) {
+    errno = atoi(error);
+    return -1;
+  }
+  if (!(flags & O_CREAT))
+    return openat(fd, name, flags);
+  va_list more;
+  va_start(more, flags);
+  const int mode = va_arg(more, int);
+  va_end(more);
+  return openat(fd, name, flags, mode);
+}
 __attribute__((used, section("__DATA,__interpose"))) static const struct {
   const void *own, *theirs;
 } instead[] = {{(const void *)own_fcntl, (const void *)fcntl},
-               {(const void *)own_fsync, (const void *)fsync}};
+               {(const void *)own_fsync, (const void *)fsync},
+               {(const void *)own_openat, (const void *)openat}};

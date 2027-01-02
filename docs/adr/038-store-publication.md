@@ -28,6 +28,9 @@ the header subset necessary for publication and treats the payload as bytes.
 Compare the live generation under the writer lock. A mismatch returns
 `Conflict`, contention returns `Busy`, and invalid current metadata aborts
 publication. Readers can retain an old snapshot while a writer publishes.
+On macOS the first concurrent opens of the writer lock can return `ENOENT`
+even with `O_CREAT`. The lock open treats that result as `Busy` before
+touching the live or temporary snapshot.
 
 The snapshot example implements the header check and generation comparison
 in Erydan. The check takes the current generation as an input. The native

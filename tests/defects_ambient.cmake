@@ -1,4 +1,6 @@
 # Planted defects for ADR 039, random bytes, the time of day and settings (EryIR 16).
+set(f compiler/ir/validate.c)
+plant(${f} "p->nt > TYPES || p->nfields > FIELDS" "p->nt >= TYPES || p->nfields > FIELDS")
 set(f compiler/ir/rules.c)
 plant(${f} "return i->op == SETTING && i->n == 2 && i->arg[0] != i->arg[1] &&" "return i->op == SETTING && i->n == 2 &&")
 plant(${f} "bytes(p, f, at, i->arg[0], false) && bytes(p, f, at, i->arg[1], true);" "bytes(p, f, at, i->arg[0], false) && bytes(p, f, at, i->arg[1], false);")

@@ -559,6 +559,11 @@ static const char *followed(On *on, const char *system, bool drive) {
       why = holds(on, system, &d, &ask);                                       \
   } while (0)
   TRY(none, "a read of nothing", false, SPACE, MISSING, "o");
+  Disk opening = none;
+  opening.fails = 1;
+  opening.how = NO_FILE;
+  TRY(opening, "a racing first open of the writer lock", true, 0,
+      drive ? BUSY : FAILED, "l");
   TRY(none, "a commit after none", true, 1, CONFLICT, "ltkoc");
   TRY(one, "a second first commit", true, 0, CONFLICT, "ltkotrcc");
   Disk other = one;

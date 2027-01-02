@@ -817,19 +817,122 @@ foreach(place /tmp /var/tmp)
     message(FATAL_ERROR "a program was left behind")
   endif()
 endforeach()
-# Permissions are asked for, never assumed.
+# Human commands (`ery run`, `ery FILE.ery`, `ery dev`) grant host permissions
+# by default; ery.toml can opt out with false and the tool protocol stays strict.
 file(WRITE ${at}/reads.ery "use fs\n\ndef main()\n    room = own(Byte, 8)\n    _ = fs.read_file(\"a\", room)\nend\n")
 ery(run reads.ery)
-expect(1 "no permission for files")
+expect(0 "reads without flag")
+ery(reads.ery)
+expect(0 "file shortcut for reads")
+ery(run reads.ery --app)
+expect(2 "tool protocol still requires permission for files")
 says("E016")
-ery(run reads.ery --allow-files)
-expect(0 "with permission")
 file(WRITE ${at}/stores.ery "use std.store\n\ndef main()\n    room = own(Byte, 8)\n    _ = store.read(room)\nend\n")
 ery(run stores.ery)
-expect(1 "no permission for store")
+expect(0 "stores without flag")
+ery(stores.ery)
+expect(0 "file shortcut for stores")
+ery(run stores.ery --app)
+expect(2 "tool protocol still requires permission for store")
 says("E029")
-ery(run stores.ery --allow-store)
-expect(0 "with store permission")
+ery(tour.ery)
+expect(0 "file shortcut for tour")
+same("${out}" "${want}")
+
+# Explicit opt-out in ery.toml still denies permissions until overridden.
+set(deny ${work}/deny-proj)
+file(MAKE_DIRECTORY ${deny}/src)
+file(WRITE ${deny}/ery.toml "name = \"deny\"\nversion = \"0.1.0\"\nedition = \"2026\"\nentry = \"src/main.ery\"\n")
+file(WRITE ${deny}/src/main.ery "use fs\n\ndef main()\n    room = own(Byte, 8)\n    _ = fs.read_file(\"a\", room)\nend\n")
+set(at ${deny})
+ery(run)
+expect(0 "project without [permissions] allows files")
+file(WRITE ${deny}/ery.toml "name = \"deny\"\nversion = \"0.1.0\"\nedition = \"2026\"\nentry = \"src/main.ery\"\n[permissions]\nfiles = false\nstore = false\nnetwork = false\n")
+ery(run)
+expect(1 "files = false denies files")
+says("E016")
+ery(run --allow-files)
+expect(0 "flag overrides files = false")
+file(WRITE ${deny}/src/main.ery "use std.store\n\ndef main()\n    room = own(Byte, 8)\n    _ = store.read(room)\nend\n")
+ery(run)
+expect(1 "store = false denies store")
+says("E029")
+ery(run --allow-store)
+expect(0 "flag overrides store = false")
+file(WRITE ${deny}/src/main.ery "use std.net\n\ndef main()\n    _ = net.now()\nend\n")
+ery(run)
+expect(1 "network = false denies network")
+says("E017")
+ery(run --allow-net)
+expect(0 "flag overrides network = false")
+
+# run --app explains E003 while preserving the protocol line and exit status 121.
+set(at ${work})
+file(WRITE ${at}/spin.ery "def main()\n    while true\n    end\nend\n")
+ery(run spin.ery --app --edition 2026)
+expect(121 "interpreter budget exhausted on run --app")
+if(NOT err MATCHES "^E003 [0-9]+ [0-9]+\nnote: run --app uses the interpreter.*ery run")
+  message(FATAL_ERROR "unexpected E003 stderr: ${err}")
+endif()
+
+# ery dev runs natively, keeps the previous process on build errors, restarts on
+# valid saves, and stops cleanly on SIGTERM without leaving temporary binaries.
+set(devdir ${work}/dev-test)
+file(MAKE_DIRECTORY ${devdir})
+file(WRITE ${devdir}/app.ery "def main()\n    print(\"v1\")\n    while true\n    end\nend\n")
+file(WRITE ${work}/test-dev.sh "#!/bin/sh
+set -eu
+cli=\"$1\"
+dir=\"$2\"
+out=\"$dir/out\"
+err=\"$dir/err\"
+: >\"$out\"
+: >\"$err\"
+\"$cli\" dev \"$dir/app.ery\" >\"$out\" 2>\"$err\" &
+pid=$!
+trap 'kill -TERM \"$pid\" 2>/dev/null || true; wait \"$pid\" 2>/dev/null || true' EXIT
+i=0
+while ! grep -q '^v1$' \"$out\"; do
+  i=$((i + 1))
+  [ \"$i\" -lt 100 ] || { echo 'timed out waiting for v1'; cat \"$out\" \"$err\"; exit 1; }
+  sleep 0.1
+done
+printf 'def main( broken\\n' >\"$dir/app.ery.tmp\"
+mv \"$dir/app.ery.tmp\" \"$dir/app.ery\"
+i=0
+while ! grep -q 'build failed, keeping previous process' \"$err\"; do
+  i=$((i + 1))
+  [ \"$i\" -lt 100 ] || { echo 'timed out waiting for build failure note'; cat \"$out\" \"$err\"; exit 1; }
+  sleep 0.1
+done
+kill -0 \"$pid\"
+if grep -q 'exited' \"$err\"; then
+  echo 'previous process exited on failed rebuild'
+  cat \"$out\" \"$err\"
+  exit 1
+fi
+sleep 0.1
+printf 'def main()\\n    print(\"v2\")\\n    while true\\n    end\\nend\\n' >\"$dir/app.ery.tmp\"
+mv \"$dir/app.ery.tmp\" \"$dir/app.ery\"
+i=0
+while ! grep -q '^v2$' \"$out\" || ! grep -q 'restarted' \"$err\"; do
+  i=$((i + 1))
+  [ \"$i\" -lt 100 ] || { echo 'timed out waiting for v2 restart'; cat \"$out\" \"$err\"; exit 1; }
+  sleep 0.1
+done
+trap - EXIT
+kill -TERM \"$pid\"
+wait \"$pid\"
+")
+execute_process(COMMAND /bin/sh ${work}/test-dev.sh ${cli} ${devdir}
+  TIMEOUT 30 RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+expect(0 "ery dev watch, keep-alive on error, restart, clean stop")
+foreach(place /tmp /var/tmp)
+  file(GLOB left "${place}/ery-??????/program")
+  if(left)
+    message(FATAL_ERROR "a program was left behind after ery dev: ${left}")
+  endif()
+endforeach()
 
 # Every program in the documents for people is one.
 file(MAKE_DIRECTORY ${work}/documents)

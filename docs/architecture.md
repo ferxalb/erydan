@@ -102,7 +102,7 @@ Each subsystem owns its data alone. "Writes" names everyone who may change it.
 | ir/validate.c, rules.c | tables, order and limits, each instruction by itself |
 | ir/graph.c, arena.c, streams.c | imports and identities, where the tables live, which streams, arguments, files and sockets a program can reach |
 | driver/main.c, command.c, modules.c, inspect.c, sha256.c, posix.c, streams.c, files.c, network.c, store.c, ambient.c, archive.c | commands, what a command line asks for, module files, observations, revisions, the C compiler and the linker, a run with `--app` and its streams, its files, its sockets, its snapshot store, random bytes, time and settings, the archive of a library |
-| driver/develop.c, act.c, human.c | the commands for [projects](projects.md), building and running for both kinds of commands, errors for people |
+| driver/develop.c, watch.c, act.c, human.c | the commands for [projects](projects.md), watching and restarting for `ery dev`, building and running for both kinds of commands, errors for people |
 | driver/project.c, cache.c, start.c, format.c | the manifest and new projects, what a project is built to and what `clean` may remove, programs with a deadline, the comparison before a file is replaced |
 | driver/update.c, release.c, minisign.c, ed25519.c, digest64.c | the steps of `ery update`, the index of a release, the format of a signature, the call into Ed25519 verification in Erydan, the calls of SHA-512 and BLAKE2b in Erydan |
 | driver/identity.c | the version, the keys of releases and where they are. The build gives the first two, by cmake/identity.cmake |

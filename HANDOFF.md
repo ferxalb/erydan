@@ -210,6 +210,38 @@ The final Release `local` profile passed all 111 suites on `macOS 26 x86_64`.
 `tooling/affected.cmake` selects defects, campaigns, mutation and both macOS
 sanitizer jobs. Those jobs remain pending.
 
+Human CLI shortcuts, default permissions and `E003` guidance (keeping
+`ery.toml` and keeping the tool protocol deny-by-default):
+
+- `driver/streams.c` keeps `E003 start end [mN]` and exit status `121` on
+  `run FILE --app`, and adds a `note:` line on stderr pointing to `ery run`.
+  `driver/human.c` adds an explanation for code `3`.
+- `driver/project.{h,c}` keeps tri-state permission cells (`PERM_UNSET`,
+  `PERM_DENY`, `PERM_ALLOW`) from `ery.toml`. `write_project()` writes
+  `[permissions]` entries only for permissions a template enables.
+  `driver/develop.c` grants `files`, `network`, `store`, `random` and `time` by
+  default in `ery run`, `ery dev`, `ery test`, `ery build` and `ery FILE.ery`
+  unless `ery.toml` explicitly sets one to `false` (overridable with
+  `--allow-*`). `[settings]` remains explicit everywhere, and the tool protocol
+  (`erydan ... --app`, `--json`, `build --out`) stays deny-by-default.
+- `driver/watch.{h,c}` (registered in `tooling/sources.txt`) implements
+  `ery dev`: polls `.ery` files beside the entry (and `ery.toml` in a project),
+  rebuilds natively via `start_program()` (extracted in `driver/start.{h,c}`),
+  keeps the previous process running on build failure, restarts cleanly in its
+  own process group on valid saves, and stops cleanly on `SIGINT`/`SIGTERM`.
+- `driver/develop.c` is 903 lines and keeps one responsibility (human CLI
+  command dispatch and compilation); watching and restarting live in
+  `driver/watch.{h,c}`.
+- On `macOS 26 x86_64`, Release (incremental `erydan` build, `--parallel 2`,
+  `-j1`): `project` (`41.06 s`), `std_ambient` (`13.17 s`), `std_store`
+  (`10.47 s`), `streams` (`0.06 s`), `access` (`0.08 s`), `network` (`0.20 s`),
+  `network_programs` (`50.06 s`), `update` (`28.77 s`), `command` (`2.27 s`),
+  `access_programs` (`64.83 s`), `streams_programs` (`52.07 s`) and `protocol`
+  (`22.46 s`) passed, plus `public.cmake`. Not run: full `local` profile,
+  `bootstrap`, Linux, `arm64`, sanitizers, and the three `exhaustive.yml` jobs
+  selected by `tooling/affected.cmake` (`defects` for `driver/streams.c`,
+  `sanitizers-macos` for `driver/develop.c` and the other changed host files).
+
 Corrected with them:
 
 - A client of HTTP/1.0 that asked for `keep-alive` was not told that it got it, and

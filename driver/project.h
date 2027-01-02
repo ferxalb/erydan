@@ -4,10 +4,12 @@
    Reading it runs nothing and opens no other file. */
 #include "ambient.h"
 enum { PATH_ROOM = 4096, CLASSIC_MODULES = 16 };
+/* Tri-state permission cell from ery.toml (matches tooling/erydan/manifest.ery). */
+enum { PERM_UNSET, PERM_DENY, PERM_ALLOW };
 typedef struct {
   char name[65], version[40], entry[201];
-  bool wasm;              /* the target is the module, not a program */
-  bool files, net, store, random, time; /* what its programs may use */
+  bool wasm; /* the target is the module, not a program */
+  unsigned char files, net, store, random, time; /* PERM_* */
   char setting[SETTING_NAMES][SETTING_NAME_BYTES + 1]; /* and may ask for */
   unsigned settings;
   Edition edition;

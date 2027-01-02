@@ -10,6 +10,8 @@ static const struct {
     {1, "A source file has at most 1048576 bytes.", "Split it into modules."},
     {2, "The program needs more than the compiler allows for one part.",
      "Split the function or the module."},
+    {3, "The interpreter stopped at its fixed 10000000-unit budget.",
+     "Use `ery run` or `ery dev` for native execution with no budget."},
     {10, "The file is missing, or is no ordinary file.", "Check the path."},
     {11, "A source is UTF-8.", "Save the file as UTF-8."},
     {12, "", "See `ery help`."},

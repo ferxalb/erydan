@@ -94,11 +94,11 @@ bool open_project(Project *p, unsigned char **text, size_t *bytes, Error *e) {
   p->edition = strcmp(word, "classic") ? EDITION_2026 : EDITION_CLASSIC;
   text_of(all, cell + TARGET, word, sizeof word);
   p->wasm = !strcmp(word, "wasm");
-  p->net = cell[NETWORK] == 2;
-  p->files = cell[FILES] == 2;
-  p->store = cell[STORE] == 2;
-  p->random = cell[RANDOM] == 2;
-  p->time = cell[TIME] == 2;
+  p->net = (unsigned char)cell[NETWORK];
+  p->files = (unsigned char)cell[FILES];
+  p->store = (unsigned char)cell[STORE];
+  p->random = (unsigned char)cell[RANDOM];
+  p->time = (unsigned char)cell[TIME];
   /* A name that is none, or is there twice, is wrong where it stands. */
   Allowed named = {0};
   for (; p->settings < cell[SETTING_COUNT]; p->settings++) {
@@ -259,23 +259,21 @@ static bool say_permissions(const Starter *s) {
   return true;
 }
 bool write_project(const char *name, const Starter *s) {
-  const char *const manifest[] = {"name = \"",
-                                  name,
-                                  "\"\n"
-                                  "version = \"0.1.0\"\n"
-                                  "edition = \"2026\"\n"
-                                  "entry = \"src/main.ery\"\n"
-                                  "target = ",
-                                  s->wasm ? "\"wasm\"\n" : "\"native\"\n",
-                                  "\n"
-                                  "[permissions]\n"
-                                  "network = ",
-                                  s->net ? "true\n" : "false\n",
-                                  "files = ",
-                                  s->files ? "true\n" : "false\n",
-                                  "store = ",
-                                  s->store ? "true\n" : "false\n",
-                                  NULL};
+  const bool any_perm = s->net || s->files || s->store;
+  const char *const manifest[] = {
+      "name = \"",
+      name,
+      "\"\n"
+      "version = \"0.1.0\"\n"
+      "edition = \"2026\"\n"
+      "entry = \"src/main.ery\"\n"
+      "target = ",
+      s->wasm ? "\"wasm\"\n" : "\"native\"\n",
+      any_perm ? "\n[permissions]\n" : "",
+      s->net ? "network = true\n" : "",
+      s->files ? "files = true\n" : "",
+      s->store ? "store = true\n" : "",
+      NULL};
   const char *const readme[] = {
       "# ",
       name,

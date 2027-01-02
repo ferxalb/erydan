@@ -75,7 +75,7 @@ erydan run hello.ery --app
 | `main` returns more | 120 | nothing |
 | a trap | 121 | `E401 start end` and a line end on standard error, with ` m1` for a module that is not the root |
 
-A trap has status 121 even if standard error is closed. The interpreter ends with 121 and `E003` too when its budget is exhausted, which a program that reads much input does. A built program has no budget. What is wrong before the program starts, such as an error in the source, is reported as by every other command.
+A trap has status 121 even if standard error is closed. The interpreter ends with 121 and `E003` too when its budget is exhausted, which a program that reads much input or serves many requests does; `run FILE --app` adds a `note:` line on standard error naming the interpreter budget and pointing to `ery run`. A built program has no budget. What is wrong before the program starts, such as an error in the source, is reported as by every other command.
 
 Without `--app` a built program keeps the protocol it always had: its result as a decimal line on standard output and status 0, or the trap there and status 1. A program that uses the streams may be built so too. The line then follows what the program wrote. A program may be an application without using the streams.
 

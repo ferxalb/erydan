@@ -102,7 +102,7 @@ In the interpreter a call costs one unit for each 8 bytes, or part of them, of t
 * `store::read(buffer: mut u8[]) -> Result` reads `snapshot.ery` inside the directory named by `ERYDAN_STORE_DIR` (opened once at startup with `O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`).
 * `store::commit(expected: u64, data: u8[]) -> Result` acquires a nonblocking writer lock on `snapshot.lock`, verifies both the proposed and live snapshot header subsets, compares the live generation with `expected`, publishes through `snapshot.tmp` by syncing the file, `renameat` and syncing the directory ([how](../adr/038-store-publication.md#confirmation)), and returns `Result { count, status }`.
 * `Status` values are `Ok`, `Missing`, `Small`, `Busy`, `Conflict`, `Invalid`, `Failed` and `UnknownCommit` (failure after replacement).
-* Requires `--app --allow-store` (`E029` otherwise), or `[permissions] store = true` in `ery.toml` for project commands (`ery run`, `ery build`, `ery test`), and `ERYDAN_STORE_DIR` in the host environment. Every native target has it. A library for C does not (`E504`), and neither has WebAssembly (`E507`).
+* Requires `--app --allow-store` (`E029` otherwise) in the tool protocol. In `ery run`, `ery dev`, `ery test` and `ery build`, store access defaults to allowed unless `ery.toml` sets `[permissions] store = false`. `ERYDAN_STORE_DIR` is still required in the host environment. Every native target has it. A library for C does not (`E504`), and neither has WebAssembly (`E507`).
 
 ## Not provided
 

@@ -43,7 +43,7 @@ The native backend uses no C compiler or assembler. It refuses what it does not 
 | --- | --- |
 | `--out PATH` | where the result goes. An existing file is never replaced (E501) |
 | `--app` | the program is an [application](language/streams.md#applications): the streams are its own and its result is the exit status |
-| `--allow-files`, `--allow-net`, `--allow-store` | permission for [files](language/files.md#permission), the [network](language/network.md#permission) and [snapshot store publication](language/files.md#snapshot-store). Only with `--app` (or on `ery` project commands, where `ery.toml` can also set them under `[permissions]`) |
+| `--allow-files`, `--allow-net`, `--allow-store` | permission for [files](language/files.md#permission), the [network](language/network.md#permission) and [snapshot store publication](language/files.md#snapshot-store). Required by the tool protocol with `--app` or `build`; on `ery` project and file commands these default to allowed unless `ery.toml` sets one to `false`, and the flags override `false` |
 | `--allow-random`, `--allow-time` | permission for [random bytes and the time of day](language/ambient.md). As above |
 | `--allow-setting NAME` | permission for [settings](language/ambient.md#settings), and the name of one that `run` hands over. Once for each, at most 32 |
 | `--opt 0`, `--opt 2` | the level for the C compiler, 2 unless stated. Only for `--backend c` |
@@ -59,7 +59,7 @@ Permissions limit what a program may ask for. They are [no sandbox](security-mod
 | `main` returns | the result as a decimal line on standard output, status 0 | the result is the status, or 120 if it is over 119 |
 | a trap | `E401 start end` on standard output, status 1 | the same on standard error, status 121 |
 
-`start` and `end` are byte offsets in the source. A module that is not the root is named after them, as in `E401 10 15 m2`. The traps are E401 to E409, listed with every other code under [stable codes](internals/frontend.md). The interpreter also ends with E003 when its budget is used up.
+`start` and `end` are byte offsets in the source. A module that is not the root is named after them, as in `E401 10 15 m2`. The traps are E401 to E409, listed with every other code under [stable codes](internals/frontend.md). The interpreter also ends with `E003` when its budget is used up; `run FILE --app` follows that line with a `note:` line on standard error pointing to `ery run` for native execution with no budget.
 
 ## Exit status of `erydan`
 

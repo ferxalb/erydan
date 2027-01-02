@@ -56,12 +56,12 @@ Settings are where a secret comes in: an argument can be read by other users of 
 
 ## Permission
 
-| Uses | `ery.toml` | For one command | Without it |
+| Uses | `ery.toml` | Tool protocol / override | Without it |
 | --- | --- | --- | --- |
-| `std::random` | `[permissions] random = true` | `--allow-random` | E030 |
-| `std::time` | `[permissions] time = true` | `--allow-time` | E031 |
+| `std::random` | defaults allowed in `ery`; `random = false` denies | `--allow-random` | E030 |
+| `std::time` | defaults allowed in `ery`; `time = false` denies | `--allow-time` | E031 |
 | `std::config` | `[settings] names = ["PORT"]` | `--allow-setting PORT` | E032 |
 
-`ery run` and `ery test` hand over the variables that are named, and no others. **A built program reads the environment that it is started with**, by any name that is one of a setting. Who starts it chooses what is in there.
+`ery run`, `ery dev` and `ery test` hand over the variables that are named, and no others. **A built program reads the environment that it is started with**, by any name that is one of a setting. Who starts it chooses what is in there.
 
 Native programs for `x86_64-linux`, `x86_64-macos` and `aarch64-macos` have all three, and so has the interpreter. The C backend refuses them with E504, so they are not there for `aarch64-linux`, nor for a program on Linux that needs the C backend for TLS. A [library](library.md) and [WebAssembly](portable.md) have no operations on a host.

@@ -63,5 +63,9 @@ int run_application(const Program *p, const Files *files, const Net *net,
   if (m < root)
     fprintf(stderr, " m%u", m);
   fputc('\n', stderr);
+  if (e.code == 3)
+    fputs("note: run --app uses the interpreter with a fixed 10000000-unit "
+          "budget; for servers and long runs use `ery run` (native)\n",
+          stderr);
   return STATUS_TRAP;
 }

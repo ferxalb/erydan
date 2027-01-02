@@ -17,7 +17,7 @@ Build command-line tools and HTTP servers, export functions to C, or run the sam
 * **During native compilation**, an independent [checker](docs/internals/native.md#witness) decodes the machine instructions and follows them alongside the validated program. If the compiler removes a bounds check, the checker must establish for itself that the index is in range. This structural check has [limits](docs/security-model.md#native-code) and gives no formal proof of equivalence.
 * **At run time**, an invalid index, integer overflow or lossy cast traps at the first failing operation. The trap identifies its source span. Explicit wrapping operations let you choose modular arithmetic.
 
-Programs need permission to access files and the network. The [command line](docs/cli.md) also exposes [versioned JSON](schemas/) so tools can inspect a program and its use of host services without running it.
+Tools require explicit permission to access files and the network, and projects can opt out in `ery.toml`. The [command line](docs/cli.md) also exposes [versioned JSON](schemas/) so tools can inspect a program and its use of host services without running it.
 
 Erydan already [builds parts of its own toolchain](docs/architecture.md#what-is-written-in-erydan). The standard library, formatter, project manifest reader and WebAssembly encoder and checker are written in Erydan. A fresh build starts from C17.
 

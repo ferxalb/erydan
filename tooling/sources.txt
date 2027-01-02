@@ -195,6 +195,7 @@ source cli_unix driver/netx.c
 source cli_posix driver/posix.c
 source cli_posix driver/archive.c
 source cli_posix driver/develop.c
+source cli_posix driver/watch.c
 source cli_posix driver/project.c
 source cli_posix driver/cache.c
 source cli_posix driver/start.c

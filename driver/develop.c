@@ -12,6 +12,7 @@
 #include "project.h"
 #include "start.h"
 #include "update.h"
+#include "watch.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -55,6 +56,7 @@ static const char help[] =
     "  --template T | --web     the kind of project, cli if not said\n"
     "  ery templates            the kinds there are\n"
     "  ery run [-- WORDS]       build and run the project\n"
+    "  ery dev [-- WORDS]       watch files, rebuild natively and restart\n"
     "  ery check                find errors without a build\n"
     "  ery build                a native program in build/debug\n"
     "  ery build --release      release profile, native by default\n"
@@ -65,9 +67,10 @@ static const char help[] =
     "  ery clean                remove what was built\n"
     "\n"
     "Files\n"
-    "  ery run FILE [-- WORDS]  with --allow-files, --allow-net, --allow-store,\n"
-    "                           --allow-random, --allow-time and\n"
-    "                           --allow-setting NAME, once for each name\n"
+    "  ery FILE.ery [-- WORDS]  shortcut for ery run FILE.ery\n"
+    "  ery run FILE [-- WORDS]  native by default; host permissions are on\n"
+    "  ery dev FILE [-- WORDS]  unless ery.toml sets one to false. Settings\n"
+    "                           still need [settings] names or --allow-setting\n"
     "  ery check FILE\n"
     "\n"
     "About\n"
@@ -101,9 +104,9 @@ static bool number_of(const char *s, unsigned *out) {
   return !*s && *out > 0 && *out <= 3600;
 }
 /* False for a word that no command has. */
-static bool options(int argc, char **argv, Options *o) {
+static bool options(int argc, char **argv, Options *o, int from) {
   *o = (Options){.seconds = 10};
-  for (int k = 2; k < argc; k++) {
+  for (int k = from; k < argc; k++) {
     const char *w = argv[k], *next = k + 1 < argc ? argv[k + 1] : "";
     if (!strcmp(w, "--")) {
       o->arguments = argv + k + 1;
@@ -230,6 +233,11 @@ static bool enter(Work *w, int *status) {
   w->path = w->about.entry;
   return w->project;
 }
+/* For people (`ery`), host permissions are granted by default unless ery.toml
+   explicitly sets one to false (PERM_DENY), or overridden by --allow-*. */
+static bool permitted(bool flag, bool project, unsigned char setting) {
+  return flag || !project || setting != PERM_DENY;
+}
 static Plan plan_of(const Work *w) {
   Backend b = w->how.backend;
   if (w->how.wasm)
@@ -237,18 +245,18 @@ static Plan plan_of(const Work *w) {
   else if (b == BACKEND_AUTO && w->project && w->about.wasm)
     b = BACKEND_WASM;
   Allowed allowed = w->how.allowed;
+  allowed.random = permitted(allowed.random, w->project, w->about.random);
+  allowed.time = permitted(allowed.time, w->project, w->about.time);
   if (w->project) {
-    allowed.random |= w->about.random;
-    allowed.time |= w->about.time;
     /* One that is in both is there once. */
     for (unsigned k = 0; k < w->about.settings; k++)
       (void)allow_setting(&allowed, w->about.setting[k]);
   }
   return (Plan){.backend = b,
                 .profile = w->how.release ? PROFILE_RELEASE : PROFILE_DEBUG,
-                .files = w->how.files || (w->project && w->about.files),
-                .net = w->how.net || (w->project && w->about.net),
-                .store = w->how.store || (w->project && w->about.store),
+                .files = permitted(w->how.files, w->project, w->about.files),
+                .net = permitted(w->how.net, w->project, w->about.net),
+                .store = permitted(w->how.store, w->project, w->about.store),
                 .allowed = allowed};
 }
 /* What the process of a program has in its environment, for what it uses. */
@@ -294,6 +302,63 @@ static int run_private(Work *w, const Program *p, const Plan *plan) {
   const Given given = given_to(p, plan);
   return run_program(program, w->how.arguments, w->how.count, directory,
                      &given);
+}
+static bool dev_build(void *context, const char *out, bool reload_manifest,
+                      Given *given, const char **entry_out) {
+  Work *w = context;
+  Error e;
+  if (reload_manifest && w->project) {
+    struct stat st;
+    if (lstat("ery.toml", &st) || !S_ISREG(st.st_mode)) {
+      explain((Error){18, {0, 0}, "ery.toml cannot be read", 0}, "ery.toml",
+              NULL, 0, w->how.json);
+      return false;
+    }
+    const int root_fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    Project fresh;
+    unsigned char *text = NULL;
+    size_t bytes = 0;
+    const bool opened = open_project(&fresh, &text, &bytes, &e);
+    if (!opened) {
+      if (root_fd >= 0) {
+        (void)fchdir(root_fd);
+        close(root_fd);
+      }
+      const bool placed = text && e.at.end;
+      explain(e, text ? "ery.toml" : NULL, placed ? text : NULL,
+              placed ? bytes : 0, w->how.json);
+      free(text);
+      return false;
+    }
+    if (root_fd >= 0)
+      close(root_fd);
+    free(text);
+    w->about = fresh;
+    w->path = w->about.entry;
+  }
+  *entry_out = w->path;
+  Program *p = compiled(w, NULL, 0, &e);
+  if (!p) {
+    wrong(w, e);
+    return false;
+  }
+  Plan plan = plan_of(w);
+  if (plan.backend == BACKEND_WASM)
+    plan.backend = BACKEND_AUTO;
+  const bool ok = make_program(p, &plan, w->sources->source, out, NULL, &e);
+  if (ok)
+    *given = given_to(p, &plan);
+  else
+    wrong(w, e);
+  release(p);
+  return ok;
+}
+static int dev(Work *w) {
+  const WatchSpec spec = {.entry = w->path,
+                          .project = w->project,
+                          .context = w,
+                          .build = dev_build};
+  return watch_run(&spec, w->how.arguments, w->how.count);
 }
 static int run(Work *w) {
   Error e;
@@ -712,10 +777,10 @@ static int doctor(void) {
 }
 /* Whether each option means something to the command. */
 static bool sensible(const char *c, const Options *o) {
-  const bool runs = !strcmp(c, "run"), builds = !strcmp(c, "build"),
-             tests = !strcmp(c, "test"), formats = !strcmp(c, "fmt"),
-             checks = !strcmp(c, "check"), makes = !strcmp(c, "new"),
-             begins = !strcmp(c, "init");
+  const bool runs = !strcmp(c, "run"), devs = !strcmp(c, "dev"),
+             builds = !strcmp(c, "build"), tests = !strcmp(c, "test"),
+             formats = !strcmp(c, "fmt"), checks = !strcmp(c, "check"),
+             makes = !strcmp(c, "new"), begins = !strcmp(c, "init");
   if (makes)
     return o->file && !o->release && !o->debug && !o->wasm && !o->backend &&
            !o->out_json && !o->check && !o->count;
@@ -727,12 +792,19 @@ static bool sensible(const char *c, const Options *o) {
     return false;
   if (o->out_json && !builds)
     return false;
-  if (o->backend == BACKEND_WASM && runs)
+  if (o->backend == BACKEND_WASM && (runs || devs))
     return false;
-  return (!o->file || runs || tests || formats || checks) &&
-         (!(o->release || o->debug || o->backend) || builds || runs) &&
+  return (!o->file || runs || devs || tests || formats || checks) &&
+         (!(o->release || o->debug || o->backend) || builds || runs || devs) &&
          (!o->wasm || builds) && (!o->check || formats) &&
-         (!o->arguments || runs) && (!(o->files || o->net) || runs || tests);
+         (!o->arguments || runs || devs) &&
+         (!(o->files || o->net || o->store || o->allowed.random ||
+            o->allowed.time || o->allowed.settings) ||
+          runs || devs || tests);
+}
+static bool is_ery_file(const char *s) {
+  const size_t n = strlen(s);
+  return s[0] != '-' && n > 4 && !strcmp(s + n - 4, ".ery");
 }
 /* A file that shows by itself that it is Classic. The protocol has its own way
    to run one, and answers any other with E012. */
@@ -755,8 +827,8 @@ static bool shows_classic(const char *path) {
 }
 bool develop(int argc, char **argv, int *status) {
   static const char *const commands[] = {
-      "new",   "init",   "run",     "check", "build",   "test",  "fmt",
-      "clean", "doctor", "targets", "version", "templates"};
+      "new",  "init",  "run",    "dev",     "check",   "build", "test",
+      "fmt",  "clean", "doctor", "targets", "version", "templates"};
   if (argc == 1 ||
       (argc == 2 && (!strcmp(argv[1], "help") || !strcmp(argv[1], "--help") ||
                      !strcmp(argv[1], "-h")))) {
@@ -769,27 +841,34 @@ bool develop(int argc, char **argv, int *status) {
     *status = update(argc, argv);
     return true;
   }
+  bool shortcut = false;
   size_t k = 0;
   while (k < sizeof commands / sizeof *commands && strcmp(c, commands[k]) != 0)
     k++;
   if (k == sizeof commands / sizeof *commands) {
-    /* Inspection and explicit machine requests use the protocol. */
-    if (!strcmp(c, "inspect"))
-      return false;
-    for (int i = 2; i < argc && strcmp(argv[i], "--"); i++)
-      if (!strcmp(argv[i], "--json") || !strcmp(argv[i], "--diagnostics") ||
-          !strcmp(argv[i], "--app") || !strcmp(argv[i], "--backend"))
+    if (is_ery_file(c)) {
+      shortcut = true;
+      c = "run";
+    } else {
+      /* Inspection and explicit machine requests use the protocol. */
+      if (!strcmp(c, "inspect"))
         return false;
-    fputs("error[E012]: invalid command or options\n"
-          "Run 'ery help' to see available commands.\n", stderr);
-    *status = exit_status(12);
-    return true;
+      for (int i = 2; i < argc && strcmp(argv[i], "--"); i++)
+        if (!strcmp(argv[i], "--json") || !strcmp(argv[i], "--diagnostics") ||
+            !strcmp(argv[i], "--app") || !strcmp(argv[i], "--backend"))
+          return false;
+      fputs("error[E012]: invalid command or options\n"
+            "Run 'ery help' to see available commands.\n",
+            stderr);
+      *status = exit_status(12);
+      return true;
+    }
   }
   /* The protocol has its own form of these, which begins with a file. */
   Work w = {0};
-  if (!options(argc, argv, &w.how) || !sensible(c, &w.how) ||
-      (!strcmp(c, "run") && w.how.file && !w.how.edition &&
-       shows_classic(w.how.file)))
+  if (!options(argc, argv, &w.how, shortcut ? 1 : 2) || !sensible(c, &w.how) ||
+      ((!strcmp(c, "run") || !strcmp(c, "dev")) && w.how.file &&
+       !w.how.edition && shows_classic(w.how.file)))
     return false;
   w.path = w.how.file;
   *status = 0;
@@ -813,6 +892,7 @@ bool develop(int argc, char **argv, int *status) {
                          "build");
     } else
       *status = !strcmp(c, "run")     ? run(&w)
+                : !strcmp(c, "dev")   ? dev(&w)
                 : !strcmp(c, "check") ? check(&w)
                 : !strcmp(c, "build") ? build(&w)
                 : !strcmp(c, "test")  ? test(&w)

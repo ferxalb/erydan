@@ -57,21 +57,49 @@ static void pass_on(int signal_) {
 static int status_of(int status) {
   return WIFEXITED(status) ? WEXITSTATUS(status) : 121;
 }
-int run_program(const char *path, char **arguments, int count,
-                const char *once, const Given *given) {
+static void drop_once(const char *path, const char *once) {
+  if (once) {
+    unlink(path);
+    rmdir(once);
+  }
+}
+pid_t start_program(const char *path, char **arguments, int count,
+                    const char *once, const Given *given,
+                    const sigset_t *child_mask, bool own_group) {
   char **args = calloc((size_t)count + 2, sizeof *args);
   Environment env;
   build_env(given, &env);
   int ends[2];
   if (!args || pipe(ends)) {
     free(args);
-    return 126;
+    drop_once(path, once);
+    return -1;
   }
   fcntl(ends[0], F_SETFD, FD_CLOEXEC);
   fcntl(ends[1], F_SETFD, FD_CLOEXEC);
   args[0] = (char *)path;
   for (int k = 0; k < count; k++)
     args[k + 1] = arguments[k];
+  const pid_t child = fork();
+  if (!child) {
+    if (own_group)
+      setpgid(0, 0);
+    if (child_mask)
+      sigprocmask(SIG_SETMASK, child_mask, NULL);
+    execve(path, args, env.entry);
+    _exit(126);
+  }
+  close(ends[1]);
+  char unused;
+  while (read(ends[0], &unused, 1) < 0 && errno == EINTR) {
+  }
+  close(ends[0]);
+  drop_once(path, once);
+  free(args);
+  return child;
+}
+int run_program(const char *path, char **arguments, int count,
+                const char *once, const Given *given) {
   /* A signal for this process is for the program, whose status is then the
      answer. One from a terminal reaches it by itself, and twice is once. */
   struct sigaction to = {.sa_handler = pass_on}, before[2];
@@ -81,33 +109,23 @@ int run_program(const char *path, char **arguments, int count,
   sigaddset(&both, SIGTERM);
   sigaddset(&both, SIGINT);
   sigprocmask(SIG_BLOCK, &both, &usual);
-  const pid_t child = fork();
-  if (!child) {
+  const pid_t child =
+      start_program(path, arguments, count, once, given, &usual, false);
+  if (child < 0) {
     sigprocmask(SIG_SETMASK, &usual, NULL);
-    execve(path, args, env.entry);
-    _exit(126);
+    return 126;
   }
   running = child;
   sigaction(SIGTERM, &to, &before[0]);
   sigaction(SIGINT, &to, &before[1]);
   sigprocmask(SIG_SETMASK, &usual, NULL);
-  close(ends[1]);
-  char unused;
-  while (read(ends[0], &unused, 1) < 0 && errno == EINTR) {
-  }
-  close(ends[0]);
-  if (once) { /* it runs, or never will */
-    unlink(path);
-    rmdir(once);
-  }
   int status = 126 << 8;
-  while (child > 0 && waitpid(child, &status, 0) < 0 && errno == EINTR) {
+  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
   }
   running = 0;
   sigaction(SIGTERM, &before[0], NULL);
   sigaction(SIGINT, &before[1], NULL);
-  free(args);
-  return child < 0 ? 126 : status_of(status);
+  return status_of(status);
 }
 static long long milliseconds(void) {
   struct timespec t;

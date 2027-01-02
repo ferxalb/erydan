@@ -3,14 +3,24 @@
 /* Starting a program that was built here, with an argument vector and a small
    environment: a fixed one, and what a program was given. */
 #include "ambient.h"
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 /* What a program finds of the environment of this process: ERYDAN_STORE_DIR, and
    the settings that are named. Never more. */
 typedef struct {
   bool store;
   const Allowed *allowed; /* or NULL */
 } Given;
+/* Starts `path` without waiting, with the streams of this process and the
+   environment from `given`. With `once`, a private directory holding only the
+   program, both are removed once exec finishes (or on failure). If `child_mask`
+   is non-NULL, it is restored in the child before execve. If `own_group` is
+   true, the child starts its own process group. Returns the pid or -1. */
+pid_t start_program(const char *path, char **arguments, int count,
+                    const char *once, const Given *, const sigset_t *child_mask,
+                    bool own_group);
 /* Runs it with the streams of this process and gives its exit status, or 121 if
    a signal ended it. With `once`, a private directory that holds only the
    program, both are removed as soon as it has started. */

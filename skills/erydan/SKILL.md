@@ -97,13 +97,13 @@ list or remove a file.
 
 ## Permissions
 
-A program reaches files, the network, the snapshot store, random bytes and the
-time of day only with permission: `[permissions]` (`files`, `network`, `store`,
-`random`, `time`) in `ery.toml`, or `--allow-files`, `--allow-net`,
-`--allow-store`, `--allow-random` and `--allow-time` for one command. Variables
-of the environment are named in `[settings] names = ["PORT"]` or with
-`--allow-setting PORT`. Never write a secret into a file or print it. Ask before
-you give a program a permission that it did not have.
+In `ery run`, `ery dev`, `ery test` and `ery build`, `files`, `network`,
+`store`, `random` and `time` default to allowed unless `ery.toml` sets a key
+under `[permissions]` to `false`. The tool protocol (`erydan ... --app`,
+`erydan build --out`) still requires `--allow-files`, `--allow-net`,
+`--allow-store`, `--allow-random` and `--allow-time`. Variables of the
+environment always need `[settings] names = ["PORT"]` or `--allow-setting
+PORT`. Never write a secret into a file or print it.
 
 ## When something is refused
 

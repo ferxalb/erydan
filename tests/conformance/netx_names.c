@@ -213,7 +213,8 @@ static void config_of(const char *t, size_t nth, const char *server,
                       const char *domain, unsigned dots) {
   const unsigned char *b = (const unsigned char *)t;
   uint64_t at = 0, v = 0;
-  REQUIRE(!ery_nameserver(b, strlen(t), nth, &at).code);
+  for (size_t k = 0; k <= nth && (at || !k); k++)
+    REQUIRE(!ery_nameserver(b, strlen(t), begins(at) + length(at), &at).code);
   REQUIRE(length(at) == strlen(server) &&
           !memcmp(t + begins(at), server, length(at)));
   REQUIRE(!ery_search_domain(b, strlen(t), nth, &at).code);
@@ -235,8 +236,95 @@ static void configs(void) {
   config_of(some, 3, "", "", 3);
   config_of("domain e\noptions ndots:999999999999999999999999", 0, "", "e", 15);
   config_of("domain e\nsearch f", 0, "", "f", 1);
+  /* The last line that names something, of either kind. */
+  config_of("search e f\ndomain g h\nsearch\ndomain\t# i", 0, "", "g", 1);
+  config_of("search e f\ndomain g h", 1, "", "", 1);
+  /* What is behind the address is no server. */
+  config_of("nameserver\nnameserver 1.1.1.1 ; 8.8.8.8 b\nnameserver 2.2.2.2", 0,
+            "1.1.1.1", "", 1);
+  config_of("nameserver\nnameserver 1.1.1.1 ; 8.8.8.8 b\nnameserver 2.2.2.2", 1,
+            "2.2.2.2", "", 1);
   config_of("options ndots:", 0, "", "", 1);
   config_of("", 0, "", "", 1);
+}
+
+/* The servers of a file: with a zone by name and by number, and with lines that
+   are none, which take no place. */
+static void servers(void) {
+  static const char some[] =
+      "nameserver fe80::1%lo\nnameserver fe80::2%no-such\nnameserver x\n"
+      "nameserver 1.1.1.1%lo\nnameserver fe80::3%4294967296\n"
+      "nameserver fe80::4%\nnameserver fe80::5%7\nnameserver 2.2.2.2 ; a b\n"
+      "nameserver 3.3.3.3\n";
+  struct sockaddr_storage to[SERVERS];
+  socklen_t len[SERVERS];
+  const struct sockaddr_in6 *six = (const void *)to;
+  memcpy(config, some, sizeof some - 1);
+  REQUIRE(servers_of(sizeof some - 1, to, len) == 3);
+  REQUIRE(six->sin6_family == AF_INET6 && six->sin6_addr.s6_addr[15] == 1 &&
+          six->sin6_scope_id == if_nametoindex("lo") && six->sin6_scope_id &&
+          six->sin6_port == htons(53) && len[0] == sizeof *six);
+  six = (const void *)&to[1];
+  REQUIRE(six->sin6_addr.s6_addr[15] == 5 && six->sin6_scope_id == 7);
+  REQUIRE(to[2].ss_family == AF_INET && len[2] == sizeof(struct sockaddr_in) &&
+          ((const struct sockaddr_in *)&to[2])->sin_addr.s_addr ==
+              htonl(0x02020202));
+  REQUIRE(servers_of(0, to, len) == 1 &&
+          ((const struct sockaddr_in *)to)->sin_addr.s_addr ==
+              htonl(INADDR_LOOPBACK));
+}
+/* What an address is worth, from the one of this host that it is reached from.
+   An IPv4 address is written as the file of hosts has it. */
+static uint64_t worth(const char *source, const char *to) {
+  struct sockaddr_storage a;
+  unsigned char b[2][16];
+  const char *text[2] = {source, to};
+  for (unsigned k = 0; k < 2; k++) {
+    REQUIRE(server_of((const unsigned char *)text[k], strlen(text[k]), &a));
+    bytes_of(&a, b[k]);
+  }
+  uint64_t rank = 0;
+  REQUIRE(!ery_rank(b[0], 16, b[1], 16, &rank).code);
+  return rank;
+}
+static void ranks(void) {
+  static const struct {
+    const char *source, *first, *from, *second;
+  } some[] = {
+      /* A source that reaches as far as the address. */
+      {"2001:db8:1::2", "2001:db8:1::1", "169.254.13.78", "198.51.100.121"},
+      {"198.51.100.117", "198.51.100.121", "fe80::1", "2001:db8:1::1"},
+      {"10.0.0.2", "192.0.2.1", "::1", "2001:db8:1::1"},
+      {"10.0.0.2", "192.0.2.1", "fec0::2", "2001:db8:1::1"},
+      /* One of the same kind: a private one leads to no global one. */
+      {"10.0.0.2", "192.0.2.1", "fd00::2", "2001:db8:1::1"},
+      {"2002:c633:6401::2", "2002:c633:6401::1", "2002:c633:6401::2",
+       "2001:db8:1::1"},
+      {"10.0.0.2", "192.0.2.1", "2001::2", "2001:db8:1::1"},
+      {"10.0.0.2", "192.0.2.1", "3ffe::2", "2001:db8:1::1"},
+      {"10.0.0.2", "192.0.2.1", "::5", "2001:db8:1::1"},
+      /* Then IPv6, and behind IPv4 what is a detour or of one site. */
+      {"2001:db8:1::2", "2001:db8:1::1", "10.1.2.4", "10.1.2.3"},
+      {"::1", "::1", "127.0.0.1", "127.0.0.1"},
+      {"10.0.0.2", "192.0.2.1", "2002:c633:6401::2", "2002:c633:6401::1"},
+      {"10.0.0.2", "192.0.2.1", "fd00::2", "fd00::1"},
+      {"10.0.0.2", "192.0.2.1", "2001::2", "2001::1"},
+      /* Then what is nearer. */
+      {"fe80::2", "fe80::1", "2001:db8:1::2", "2001:db8:1::1"},
+      {"169.254.1.1", "169.254.1.2", "10.0.0.2", "192.0.2.1"},
+      {"fe80::2", "ff02::1", "2001:db8:1::2", "2001:db8:1::1"},
+  };
+  for (size_t k = 0; k < sizeof some / sizeof *some; k++)
+    if (worth(some[k].source, some[k].first) >=
+        worth(some[k].from, some[k].second)) {
+      fprintf(stderr, "%s is not before %s\n", some[k].first, some[k].second);
+      exit(1);
+    }
+  REQUIRE(worth("10.0.0.2", "192.0.2.1") == worth("10.0.0.2", "192.0.2.9"));
+  uint64_t rank = 0;
+  const unsigned char few[16] = {0};
+  REQUIRE(!ery_rank(few, 15, few, 16, &rank).code && rank >> 32);
+  REQUIRE(!ery_rank(few, 16, few, 4, &rank).code && rank >> 32);
 }
 
 /* The server. The first label of a name says how it is answered. */
@@ -261,7 +349,9 @@ static size_t respond(unsigned char *q, size_t n, bool tcp) {
   const unsigned kind = q[n - 3];
   q[2] = 0x81;
   q[3] = 0x80;
-  if (begins_with(q, "fails") || (begins_with(q, "half") && kind == 28))
+  if (strstr((const char *)q + 12, "\4corp")) /* a domain that it refuses */
+    q[3] = 0x85;
+  else if (begins_with(q, "fails") || (begins_with(q, "half") && kind == 28))
     q[3] = 0x82;
   else if (begins_with(q, "none") || begins_with(q, "short"))
     q[3] = 0x83;
@@ -307,7 +397,10 @@ static void serve(int udp, int tcp, int told) {
 #define BACK(b, size)                                                          \
   REQUIRE(sendto(udp, b, size, 0, (struct sockaddr *)&from, len) ==            \
           (ssize_t)(size))
-    if (begins_with(q, "silent") || (begins_with(q, "lone") && q[n - 3] == 28))
+    if (begins_with(q, "silent") ||
+        (begins_with(q, "lone") && q[n - 3] == 28) ||
+        (begins_with(q, "drops") && q[n - 3] == 28) ||
+        (begins_with(q, "holds") && q[n - 3] == 1))
       continue;
     if (begins_with(q, "forged")) { /* before the right one */
       unsigned char lie[2048];
@@ -494,9 +587,18 @@ static void names(int told) {
           is(15, "192.0.2.16") && asked == 2);
   /* Also where the other question has no answer and would take all the time. */
   REQUIRE(find("lone.test", 0, 0) == NET_OK && count == 16);
+  /* One kind that nobody answers costs neither the other one nor the time. */
+  uint64_t from = nx_now();
+  REQUIRE(find("drops.test", 0, 4000) == NET_OK && count == 1 &&
+          is(0, "192.0.2.7"));
+  REQUIRE(find("holds.test", 0, 4000) == NET_OK && count == 1 &&
+          is(0, "2001:db8::7"));
+  REQUIRE(find("drops.test", 0, 100) == NET_OK && count == 1);
+  REQUIRE(nx_now() - from < 900000000);
   heard(told,
         "victim. both.test. four.test. half.test. forged.test. none.test. "
-        "fails.test. broken.test. many.test. cut.test. lone.test. ");
+        "fails.test. broken.test. many.test. cut.test. lone.test. "
+        "drops.test. holds.test. drops.test. ");
   /* The search list: first for a name without a dot, last for another, and not
      for one that ends with a dot. */
   put("resolv.conf", "nameserver 127.0.0.2\nnameserver 127.0.0.1\n"
@@ -509,9 +611,26 @@ static void names(int told) {
   heard(told, "none. ");
   REQUIRE(find("four", 0, 0) == NET_OK && count == 1);
   heard(told, "four.x.test. ");
+  /* A domain that a server cannot say anything about does not end the search.
+   */
+  put("resolv.conf", "nameserver 127.0.0.1\nsearch a.corp y.test\n"
+                     "options ndots:5 timeout:1 attempts:1\n");
+  REQUIRE(find("four", 4, 0) == NET_OK && count == 1);
+  heard(told, "four.a.corp. four.y.test. ");
+  put("resolv.conf", "nameserver 127.0.0.1\nsearch a.corp\n"
+                     "options ndots:5 timeout:1 attempts:1\n");
+  REQUIRE(find("four.x", 0, 0) == NET_OK && count == 1);
+  heard(told, "four.x.a.corp. four.x. ");
+  /* With an address no other server is asked for the other kind. */
+  put("resolv.conf", "nameserver 127.0.0.1\nnameserver 127.0.0.1\n");
+  asked = 0;
+  REQUIRE(find("drops.test", 0, 0) == NET_OK && count == 1 && asked == 1);
+  heard(told, "drops.test. ");
+  put("resolv.conf", "nameserver 127.0.0.2\nnameserver 127.0.0.1\n"
+                     "search x.test y.test\noptions timeout:1 attempts:1\n");
   /* Time: that of the caller, of the file, and a program that is told to end.
    */
-  uint64_t from = nx_now();
+  from = nx_now();
   REQUIRE(find("silent.test", 0, 200) == NET_EXPIRED && !count);
   REQUIRE(nx_now() - from >= 200000000 && nx_now() - from < 900000000);
   from = nx_now();
@@ -552,6 +671,8 @@ int main(void) {
   questions();
   answers();
   configs();
+  servers();
+  ranks();
   REQUIRE(mkdtemp(directory));
   atexit(end);
   names(begin());

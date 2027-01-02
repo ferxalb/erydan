@@ -7,15 +7,19 @@
    that the kernel chose at random, with the 16 random bits of the question and
    the question itself. One that was cut is asked for again over TCP. Nothing is
    kept from one look to the next, and DNSSEC is left to the server. */
-#define _POSIX_C_SOURCE 200809L
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE /* struct ifreq */
+#endif
 #include "netx_internal.h"
 #include "resolver_part.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/random.h>
 #include <unistd.h>
 
@@ -27,6 +31,8 @@ enum {
   PACKET = 65535, /* the most that TCP carries */
 };
 /* What `answer` gives if it is no number of addresses. */
+/* How long one kind of address waits for the other, in nanoseconds. */
+#define GRACE UINT64_C(200000000)
 #define IGNORED (UINT64_C(1) << 32)
 #define CUT (UINT64_C(2) << 32)
 #define NO_SUCH (UINT64_C(3) << 32)
@@ -43,6 +49,7 @@ typedef struct {
   unsigned char text[QUESTION];
   size_t n;
   uint64_t said; /* IGNORED until there is an answer */
+  int failed;    /* whether a server answered that it cannot say */
   unsigned char address[NX_MAX_ADDRS * 16];
   unsigned size; /* of an address, 0 if this kind is not asked for */
 } Query;
@@ -245,6 +252,9 @@ static int over_tcp(Query *q, const struct sockaddr_storage *server,
   return is < 0 ? -1 : 1;
 }
 static int waits(const Query *q) { return q->size && q->said == IGNORED; }
+static int found(const Query *q) {
+  return q->size && q->said && q->said < IGNORED;
+}
 /* Both questions to one server. -1 if the program's wait was ended. */
 static int ask(Query q[2], const struct sockaddr_storage *server, socklen_t len,
                uint64_t until) {
@@ -256,7 +266,7 @@ static int ask(Query q[2], const struct sockaddr_storage *server, socklen_t len,
       close(fd);
       return 0;
     }
-  int is = 1;
+  int is = 1, late = 0;
   while ((waits(&q[0]) || waits(&q[1])) &&
          (is = ready(fd, POLLIN, until)) == 1) {
     const ssize_t n = read(fd, packet, PACKET);
@@ -277,51 +287,113 @@ static int ask(Query q[2], const struct sockaddr_storage *server, socklen_t len,
           return -1;
         }
       }
+    /* A kind that nobody answers must not cost the addresses that are here. */
+    if (!late && (found(&q[0]) || found(&q[1]))) {
+      const uint64_t at = nx_now(), left = until > at ? until - at : 0;
+      until = at + (left / 2 < GRACE ? left / 2 : GRACE);
+      late = 1;
+    }
   }
   close(fd);
   for (unsigned k = 0; k < 2; k++) /* the next server may know */
-    if (q[k].said == TROUBLE)
+    if (q[k].said == TROUBLE) {
       q[k].said = IGNORED;
+      q[k].failed = 1;
+    }
   return is < 0 ? -1 : 0;
 }
-/* Asks the servers in turn until both questions have an answer, all had their
-   tries or the time is over. -1 if the program's wait was ended. */
+/* The number of an interface, which a zone gives by its name or as it is. */
+static uint32_t interface_of(const unsigned char *t, size_t n) {
+  uint64_t v = 0;
+  size_t k = 0;
+  struct ifreq r;
+  memset(&r, 0, sizeof r);
+  if (!n || n >= sizeof r.ifr_name)
+    return 0;
+  memcpy(r.ifr_name, t, n);
+  const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  const int is = fd < 0 ? -1 : ioctl(fd, SIOCGIFINDEX, &r);
+  if (fd >= 0)
+    close(fd);
+  if (!is)
+    return (uint32_t)r.ifr_ifindex;
+  while (k < n && t[k] >= '0' && t[k] <= '9')
+    v = v * 10 + (t[k++] - '0'); /* at most 15 digits */
+  return k == n && v <= UINT32_MAX ? (uint32_t)v : 0;
+}
+/* A server as the file writes it, with a zone if it is one of the link. */
+static socklen_t server_of(const unsigned char *t, size_t n,
+                           struct sockaddr_storage *to) {
+  unsigned char is[16];
+  socklen_t len = 0;
+  size_t end = 0;
+  while (end < n && t[end] != '%')
+    end++;
+  const unsigned size = address_of(t, end, is);
+  if (!size)
+    return 0;
+  Found one = {to, &len, 0, 53, 0};
+  keep(&one, is, size);
+  if (end < n) {
+    const uint32_t zone = interface_of(t + end + 1, n - end - 1);
+    if (size != 16 || !zone)
+      return 0;
+    ((struct sockaddr_in6 *)to)->sin6_scope_id = zone;
+  }
+  return len;
+}
+/* The servers that the file names and this host can ask, or else the one of
+   this host. Lines that are no address take no place. */
+static unsigned servers_of(size_t configured,
+                           struct sockaddr_storage server[SERVERS],
+                           socklen_t len[SERVERS]) {
+  unsigned n = 0;
+  uint64_t at = 0;
+  while (
+      n < SERVERS &&
+      !ery_nameserver(config, configured, begins(at) + length(at), &at).code &&
+      at)
+    if ((len[n] = server_of(config + begins(at), length(at), &server[n])))
+      n++;
+  if (!n) {
+    static const unsigned char here[] = "127.0.0.1";
+    len[n] = server_of(here, sizeof here - 1, &server[n]);
+    n++;
+  }
+  return n;
+}
+/* Asks the servers in turn until both questions have an answer or one has an
+   address, all had their tries or the time is over. -1 if the program's wait
+   was ended. */
 static int ask_all(const Found *f, Query q[2], size_t configured) {
+  struct sockaddr_storage server[SERVERS];
+  socklen_t len[SERVERS];
+  const unsigned servers = servers_of(configured, server, len);
   const uint64_t seconds = option(configured, "timeout", 5, 30);
   const uint64_t tries = option(configured, "attempts", 2, 5);
   for (uint64_t round = 0; round < tries; round++)
-    for (unsigned s = 0; s < SERVERS; s++) {
-      unsigned char is[16] = {127, 0, 0, 1};
-      unsigned size = 4; /* without a server that is named, the one here */
-      uint64_t at = 0;
-      if (ery_nameserver(config, configured, s, &at).code || (!at && s))
-        break;
-      if (at && !(size = address_of(config + begins(at), length(at), is)))
-        continue;
-      struct sockaddr_storage server;
-      socklen_t len;
-      Found one = {&server, &len, 0, 53, 0};
-      keep(&one, is, size);
+    for (unsigned s = 0; s < servers; s++) {
       if (ended(f->deadline))
         return 0;
       uint64_t until = nx_now() + (seconds ? seconds : 1) * 1000000000u;
       if (f->deadline && f->deadline < until)
         until = f->deadline;
-      if (ask(q, &server, len, until) < 0)
+      if (ask(q, &server[s], len[s], until) < 0)
         return -1;
-      if (!waits(&q[0]) && !waits(&q[1]))
+      if (found(&q[0]) || found(&q[1]) || (!waits(&q[0]) && !waits(&q[1])))
         return 0;
     }
   return 0;
 }
-/* 1 if the name has an address, 0 if it has none, 2 if no server said so and -1
-   if the program's wait was ended. */
+/* 1 if the name has an address, 0 if it has none or a server could not say, 2
+   if no server answered and -1 if the program's wait was ended. */
 static int look_up(Found *f, const char *host, size_t n, Query q[2],
                    size_t configured) {
   for (unsigned k = 0; k < 2; k++) {
     uint16_t id;
     uint64_t made = 0;
     q[k].said = IGNORED;
+    q[k].failed = 0;
     if (!q[k].size)
       continue;
     if (getrandom(&id, sizeof id, 0) != (ssize_t)sizeof id ||
@@ -339,7 +411,10 @@ static int look_up(Found *f, const char *host, size_t n, Query q[2],
       keep(f, q[k].address + j * q[k].size, q[k].size);
   if (f->count)
     return 1;
-  return (!q[0].size || waits(&q[0])) && (!q[1].size || waits(&q[1])) ? 2 : 0;
+  for (unsigned k = 0; k < 2; k++)
+    if (q[k].size && (!waits(&q[k]) || q[k].failed))
+      return 0;
+  return 2;
 }
 /* The same with each domain of the search list, as C libraries do: a name with
    fewer dots than `ndots` is looked for there first, any other last. */
@@ -383,26 +458,51 @@ static int is_local(const char *host) {
       return 0;
   return 1;
 }
-/* IPv6 first, and behind all others what this host has no way to. */
+/* The sixteen bytes of an address. One of IPv4 is mapped into IPv6. */
+static void bytes_of(const struct sockaddr_storage *a, unsigned char out[16]) {
+  if (a->ss_family == AF_INET) {
+    memset(out, 0, 10);
+    memset(out + 10, 255, 2);
+    memcpy(out + 12, &((const struct sockaddr_in *)a)->sin_addr, 4);
+  } else
+    memcpy(out, &((const struct sockaddr_in6 *)a)->sin6_addr, 16);
+}
+/* How far back an address belongs: by the one of this host that the kernel
+   would send from, and behind all others where it has no way. */
+static uint64_t rank_of(const struct sockaddr_storage *to, socklen_t len) {
+  const int fd = open_to(to, len, SOCK_DGRAM);
+  if (fd < 0)
+    return UINT64_MAX;
+  struct sockaddr_storage from;
+  socklen_t n = sizeof from;
+  unsigned char a[16], b[16];
+  uint64_t rank = 0;
+  const int is = getsockname(fd, (struct sockaddr *)&from, &n);
+  close(fd);
+  if (is)
+    return UINT64_MAX;
+  bytes_of(&from, a);
+  bytes_of(to, b);
+  return ery_rank(a, sizeof a, b, sizeof b, &rank).code ? UINT64_MAX : rank;
+}
+/* The best address first. Equal ones stay as the server had them. */
 static void sort(Found *f) {
-  struct sockaddr_storage was[NX_MAX_ADDRS];
-  socklen_t len[NX_MAX_ADDRS];
-  unsigned char rank[NX_MAX_ADDRS];
-  int n = 0;
+  uint64_t rank[NX_MAX_ADDRS];
   for (int k = 0; k < f->count; k++) {
-    memcpy(&was[k], &f->addr[k], sizeof was[k]);
-    len[k] = f->len[k];
-    const int fd = open_to(&was[k], len[k], SOCK_DGRAM);
-    rank[k] = (unsigned char)((fd < 0) * 2 + (was[k].ss_family == AF_INET));
-    if (fd >= 0)
-      close(fd);
+    const uint64_t r = rank_of(&f->addr[k], f->len[k]);
+    struct sockaddr_storage a;
+    memcpy(&a, &f->addr[k], sizeof a);
+    const socklen_t len = f->len[k];
+    int at = k;
+    for (; at && rank[at - 1] > r; at--) {
+      memcpy(&f->addr[at], &f->addr[at - 1], sizeof a);
+      f->len[at] = f->len[at - 1];
+      rank[at] = rank[at - 1];
+    }
+    memcpy(&f->addr[at], &a, sizeof a);
+    f->len[at] = len;
+    rank[at] = r;
   }
-  for (unsigned r = 0; r < 4; r++)
-    for (int k = 0; k < f->count; k++)
-      if (rank[k] == r) {
-        memcpy(&f->addr[n], &was[k], sizeof was[k]);
-        f->len[n++] = len[k];
-      }
 }
 NetOutcome nx_resolve_addrs(const char *host, uint16_t port, uint64_t flags,
                             uint64_t deadline,

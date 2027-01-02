@@ -213,25 +213,41 @@ pub fn listed(t: u8[], host: u8[], from: u64) -> u64 {
     0
 }
 
-fn setting(t: u8[], what: u8[], nth: u64, every: bool) -> u64 {
+pub fn nameserver(t: u8[], from: u64) -> u64 {
     let mut at = 0
-    let mut seen = 0
+    if from > 0 {
+        if from >= len(t) { return 0 }
+        at = line_end(t, from) + 1
+    }
+    while at < len(t) {
+        let end = line_end(t, at)
+        let first = word(t, at, end)
+        if same_text(t[begin(first)..behind(first)], b"nameserver") {
+            let w = word(t, behind(first), end)
+            if w & 0xffffffff != 0 { return w }
+        }
+        at = end + 1
+    }
+    0
+}
+
+pub fn search_domain(t: u8[], nth: u64) -> u64 {
+    let mut at = 0
     let mut found = 0
     while at < len(t) {
         let end = line_end(t, at)
-        let mut w = word(t, at, end)
-        if same_text(t[begin(w)..behind(w)], what) {
-            if !every {
-                seen = 0
+        let first = word(t, at, end)
+        let domain = same_text(t[begin(first)..behind(first)], b"domain")
+        if domain || same_text(t[begin(first)..behind(first)], b"search") {
+            let mut w = word(t, behind(first), end)
+            if w & 0xffffffff != 0 {
                 found = 0
-            }
-            let mut more = true
-            while more {
-                w = word(t, behind(w), end)
-                more = w & 0xffffffff != 0
-                if more {
+                let mut seen = 0
+                while w & 0xffffffff != 0 {
                     if seen == nth { found = w }
                     seen = seen + 1
+                    w = word(t, behind(w), end)
+                    if domain { w = 0 }
                 }
             }
         }
@@ -240,19 +256,78 @@ fn setting(t: u8[], what: u8[], nth: u64, every: bool) -> u64 {
     found
 }
 
-pub fn nameserver(t: u8[], nth: u64) -> u64 { setting(t, b"nameserver", nth, true) }
+fn setting(t: u8[], what: u8[], nth: u64) -> u64 {
+    let mut at = 0
+    let mut seen = 0
+    while at < len(t) {
+        let end = line_end(t, at)
+        let mut w = word(t, at, end)
+        if same_text(t[begin(w)..behind(w)], what) {
+            w = word(t, behind(w), end)
+            while w & 0xffffffff != 0 {
+                if seen == nth { return w }
+                seen = seen + 1
+                w = word(t, behind(w), end)
+            }
+        }
+        at = end + 1
+    }
+    0
+}
 
-pub fn search_domain(t: u8[], nth: u64) -> u64 {
-    let listed = setting(t, b"search", nth, false)
-    if listed != 0 || setting(t, b"search", 0, false) != 0 { return listed }
-    if nth > 0 { return 0 }
-    setting(t, b"domain", 0, false)
+fn zeros(a: u8[], n: u64) -> bool {
+    let mut i = 0
+    while i < n {
+        if a[i] != 0u8 { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn mapped(a: u8[]) -> bool { zeros(a, 10) && a[10] == 255u8 && a[11] == 255u8 }
+
+fn scope(a: u8[]) -> u64 {
+    if mapped(a) {
+        if a[12] == 127u8 || a[12] == 169u8 && a[13] == 254u8 { return 2 }
+        return 14
+    }
+    if a[0] == 255u8 { return cast(u64, a[1] & 15u8) }
+    if zeros(a, 15) && a[15] == 1u8 { return 2 }
+    if a[0] == 254u8 {
+        if a[1] & 0xc0u8 == 0x80u8 { return 2 }
+        if a[1] & 0xc0u8 == 0xc0u8 { return 5 }
+    }
+    14
+}
+
+fn policy(a: u8[]) -> u64 {
+    if mapped(a) { return (35 << 8) | 4 }
+    if zeros(a, 12) {
+        if zeros(a, 15) && a[15] == 1u8 { return 50 << 8 }
+        return (1 << 8) | 3
+    }
+    let head = two(a, 0)
+    if head == 0x2002 { return (30 << 8) | 2 }
+    if head == 0x2001 && two(a, 2) == 0 { return (5 << 8) | 5 }
+    if head & 0xfe00 == 0xfc00 { return (3 << 8) | 13 }
+    if head & 0xffc0 == 0xfec0 { return (1 << 8) | 11 }
+    if head == 0x3ffe { return (1 << 8) | 12 }
+    (40 << 8) | 1
+}
+
+pub fn rank(source: u8[], to: u8[]) -> u64 {
+    if len(source) != 16 || len(to) != 16 { return 1 << 32 }
+    let mut r = 0
+    if scope(source) != scope(to) { r = 1 << 17 }
+    let p = policy(to)
+    if policy(source) & 255 != p & 255 { r = r | (1 << 16) }
+    r | ((255 - (p >> 8)) << 8) | scope(to)
 }
 
 pub fn option(t: u8[], name: u8[], otherwise: u64, most: u64) -> u64 {
     let mut value = otherwise
     let mut nth = 0
-    let mut w = setting(t, b"options", 0, true)
+    let mut w = setting(t, b"options", 0)
     while w != 0 {
         let from = begin(w)
         let end = behind(w)
@@ -278,7 +353,7 @@ pub fn option(t: u8[], name: u8[], otherwise: u64, most: u64) -> u64 {
             }
         }
         nth = nth + 1
-        w = setting(t, b"options", nth, true)
+        w = setting(t, b"options", nth)
     }
     value
 }

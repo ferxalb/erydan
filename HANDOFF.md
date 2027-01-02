@@ -441,6 +441,9 @@ What remains there:
   program with TLS cannot have `std::random`, `std::time` or `std::config`.
 - Dynamic libraries are made for macOS alone, and `aarch64-linux` stays refused.
 - Names have no DNSSEC, no cache and no services but the two files and DNS.
+- `nx_connect` keeps the first address that can start a connection, in every
+  engine. It does not try the next one if that one never answers. RFC 6724 orders
+  the addresses, which avoids the usual case, but there is no race of two.
 
 ## Loops over bytes and `ewc`
 

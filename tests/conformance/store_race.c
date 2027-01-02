@@ -6,6 +6,7 @@
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
@@ -50,7 +51,8 @@ static int run_race(const char *exe, const char *dir) {
     if (pid[k] == 0) {
       close(p[1]);
       char ch;
-      (void)read(p[0], &ch, 1);
+      if (read(p[0], &ch, 1) < 0)
+        _exit(98);
       close(p[0]);
       char *arg = k == 0 ? "A" : "B";
       char *argv[] = {(char *)exe, "race", arg, NULL};
